@@ -61,6 +61,8 @@ app.init()
 
 Run `vite dev` to start, `vite build` for production.
 
+`vite build` targets `node20` — the oldest Node.js line Vite 8 runs on — whichever Node runs the build, so the built server runs on Node 20.19+ and every newer version; set `build.target` to target another one. Up to and including `0.7.12` the default was a bare `'node'`, which Vite 8 rejects with `All version numbers must be in the format "X", "X.Y", or "X.Y.Z"`: on those versions set `build.target` yourself (e.g. `'node22'`).
+
 ## Middleware Mode
 
 For fullstack apps where Vite serves the frontend (Vue, React, Svelte) and Moost handles API routes. Set `middleware: true` — Moost handles matching routes, everything else falls through to Vite.

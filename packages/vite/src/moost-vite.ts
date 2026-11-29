@@ -821,7 +821,9 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
             cfg.optimizeDeps?.noDiscovery === undefined ? true : cfg.optimizeDeps.noDiscovery,
         },
         build: {
-          target: cfg.build?.target || 'node',
+          // Vite 8 rejects a bare 'node'. A fixed floor (the oldest Node line Vite 8 runs on)
+          // keeps the output the same whichever Node runs the build, and runs on any newer one.
+          target: cfg.build?.target ?? 'node20',
           outDir: cfg.build?.outDir || options.outDir || 'dist',
           ssr: cfg.build?.ssr ?? true,
           minify: cfg.build?.minify || false,

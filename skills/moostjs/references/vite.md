@@ -40,7 +40,7 @@ export default defineConfig({
 })
 ```
 
-`entry` is a standard Moost app that calls `.listen()`. In dev the plugin patches `MoostHttp.listen()` so Vite owns the server. `vite dev` to run, `vite build` for prod.
+`entry` is a standard Moost app that calls `.listen()`. In dev the plugin patches `MoostHttp.listen()` so Vite owns the server. `vite dev` to run, `vite build` for prod. Build target defaults to `node20` (fixed floor = Vite 8's minimum Node; same output on any build machine); `build.target` overrides. `≤ 0.7.12` defaulted to bare `'node'`, which Vite 8 rejects (`All version numbers must be in the format…`) → set `build.target` explicitly.
 
 ## Middleware mode
 
