@@ -1,3 +1,12 @@
+## [0.7.13](https://github.com/moostjs/moostjs/compare/v0.7.12...v0.7.13) (2026-11-29)
+
+
+### Bug Fixes
+
+* **vite:** backend builds target node20 instead of a bare 'node' that Vite 8 rejects ([e17b307](https://github.com/moostjs/moostjs/commit/e17b3072eec62c1d1e483c32d00b5a9067f31db0))
+
+
+
 ## [0.7.12](https://github.com/moostjs/moostjs/compare/v0.7.11...v0.7.12) (2026-11-29)
 
 
