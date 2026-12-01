@@ -175,11 +175,11 @@ importers:
         version: link:../../packages/moost
     devDependencies:
       '@atscript/core':
-        specifier: ^0.2.30
-        version: 0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
+        specifier: ^0.2.31
+        version: 0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
       '@atscript/typescript':
-        specifier: ^0.2.30
-        version: 0.2.30(@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)
+        specifier: ^0.2.31
+        version: 0.2.31(@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)
       '@moostjs/vite':
         specifier: workspace:^
         version: link:../../packages/vite
@@ -191,7 +191,7 @@ importers:
         version: 5.9.3
       unplugin-atscript:
         specifier: ^0.2.9
-        version: 0.2.9(@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@atscript/typescript@0.2.30(@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8))
+        version: 0.2.9(@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@atscript/typescript@0.2.31(@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8))
       unplugin-swc:
         specifier: ^1.5.9
         version: 1.5.9(@swc/core@1.10.15)(rollup@4.62.3)
@@ -491,14 +491,14 @@ importers:
 
 packages:
 
-  '@atscript/core@0.2.30':
-    resolution: {integrity: sha512-TKaa2b3P8ymllWh+rndxYp8a7Smn+CrQJ5/Kb/B4wyf3mIRcmE7z0nCxPgmpnGIqme/xza4LuNKbD2o5MANAaw==}
+  '@atscript/core@0.2.31':
+    resolution: {integrity: sha512-ICYOPLAsdz7kKYNjii5XlyGc20ujOIlk9LGQ1XqIR5YmJzDRJtvP4aFwIRD9CYK/4RgMzsaz/v8gjLI0H5VV5Q==}
 
-  '@atscript/typescript@0.2.30':
-    resolution: {integrity: sha512-AQe4Dx9zz1e93YF/8fG/pHQdlFCIT19brZgxqwl6ALwtHlrBwvub7iVnw9PECLAvGuBnUsqsuhE2vHdCAa2+7Q==}
+  '@atscript/typescript@0.2.31':
+    resolution: {integrity: sha512-sChB5rSkKa0qU0PSTNNKdiYQyTeuzCPTD7Gn2FFpZ+gNPm2cwLMeeC8K2UPTWDxzACQlLu4FHZdfUc5ZTLWBlw==}
     hasBin: true
     peerDependencies:
-      '@atscript/core': ^0.2.30
+      '@atscript/core': ^0.2.31
       '@atscript/db': ^0.1.159
     peerDependenciesMeta:
       '@atscript/db':
@@ -3323,7 +3323,7 @@ packages:
 
 snapshots:
 
-  '@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
+  '@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
     dependencies:
       '@prostojs/parser': 0.6.0
       defu: 6.1.7
@@ -3333,9 +3333,9 @@ snapshots:
       - '@emnapi/core'
       - '@emnapi/runtime'
 
-  '@atscript/typescript@0.2.30(@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)':
+  '@atscript/typescript@0.2.31(@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)':
     dependencies:
-      '@atscript/core': 0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
+      '@atscript/core': 0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
       '@moostjs/event-cli': 0.7.13(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(moost@0.7.13)(wooks@0.8.8)
       moost: 0.7.13
     transitivePeerDependencies:
@@ -5413,10 +5413,10 @@ snapshots:
       unist-util-is: 6.0.1
       unist-util-visit-parents: 6.0.2
 
-  unplugin-atscript@0.2.9(@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@atscript/typescript@0.2.30(@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)):
+  unplugin-atscript@0.2.9(@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@atscript/typescript@0.2.31(@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)):
     dependencies:
-      '@atscript/core': 0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
-      '@atscript/typescript': 0.2.30(@atscript/core@0.2.30(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)
+      '@atscript/core': 0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
+      '@atscript/typescript': 0.2.31(@atscript/core@0.2.31(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1))(@prostojs/logger@0.4.3)(@prostojs/router@0.3.7)(@wooksjs/event-core@0.8.8)(wooks@0.8.8)
       unplugin: 2.3.11
 
   unplugin-swc@1.5.9(@swc/core@1.10.15)(rollup@4.62.3):
