@@ -1,4 +1,18 @@
+/* Archivo (variable width, SIL OFL): display type for the landing-page titles. */
+@font-face {
+    font-family: 'Archivo';
+    font-style: normal;
+    font-weight: 100 900;
+    font-stretch: 62% 125%;
+    font-display: swap;
+    src: url('/fonts/archivo-var-latin.woff2') format('woff2');
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+        U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
+    --font-display: 'Archivo', var(--vp-font-family-base);
     --vp-home-hero-name-color: #577fe6;
     --vp-c-brand: #577fe6;
     --vp-c-brand-light: #6e91e7;

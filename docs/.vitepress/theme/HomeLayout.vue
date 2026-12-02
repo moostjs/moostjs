@@ -390,10 +390,12 @@ const features = [
 }
 .name,
 .text {
-    letter-spacing: -0.4px;
+    font-family: var(--font-display);
+    font-stretch: 110%;
+    letter-spacing: -0.02em;
     line-height: 40px;
     font-size: 32px;
-    font-weight: 700;
+    font-weight: 820;
     white-space: pre-wrap;
 }
 .VPHero.has-image .name,
@@ -431,6 +433,7 @@ const features = [
     padding-top: 8px;
     max-width: 392px;
     line-height: 28px;
+    font-family: var(--font-display);
     font-size: 18px;
     font-weight: 500;
     white-space: pre-wrap;
@@ -478,6 +481,11 @@ const features = [
 .action {
     flex-shrink: 0;
     padding: 6px;
+}
+.action .VPButton {
+    font-family: var(--font-display);
+    font-stretch: 112%;
+    font-weight: 650;
 }
 
 /* ---- Feature Tiles ---- */
@@ -567,8 +575,10 @@ html.dark .feature-card:hover {
     height: 100%;
 }
 .feature-title {
+    font-family: var(--font-display);
+    font-stretch: 108%;
     font-size: 15px;
-    font-weight: 600;
+    font-weight: 700;
     color: var(--vp-c-text-1);
     margin-bottom: 4px;
     line-height: 1.4;
@@ -616,8 +626,12 @@ html.dark .feature-card:hover {
     margin: 0 auto;
 }
 .section-heading {
+    font-family: var(--font-display);
+    font-stretch: 112%;
     font-size: 24px;
-    font-weight: 700;
+    font-weight: 760;
+    line-height: 1.06;
+    letter-spacing: -0.02em;
     color: var(--vp-c-text-1);
     margin-bottom: 24px;
 }
