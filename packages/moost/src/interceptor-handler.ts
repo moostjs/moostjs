@@ -32,7 +32,8 @@ interface TRegisteredHooks {
 export class InterceptorHandler {
   // Fields are `declare`d and assigned in the constructor — one plain store each, instead of
   // the per-field `defineProperty` helper class-field emit costs on every event.
-  // Lazy — undefined until a def with after/error is registered. Innermost (registered last) first.
+  // Lazy — undefined until a def with after/error is registered. In registration order: fired
+  // from the end, innermost (registered last) first.
   declare protected hooks: TRegisteredHooks[] | undefined
 
   declare public response?: unknown
@@ -87,7 +88,7 @@ export class InterceptorHandler {
     ci: ReturnType<typeof getContextInjector<string>>,
   ): PromiseLike<unknown> | undefined {
     if (def.after || def.error) {
-      ;(this.hooks ??= []).unshift({ spanName: entry.spanName, after: def.after, error: def.error })
+      ;(this.hooks ??= []).push({ spanName: entry.spanName, after: def.after, error: def.error })
     }
     if (def.before) {
       const result = ci
@@ -203,7 +204,7 @@ export class InterceptorHandler {
       return response
     }
     const ci = getContextInjector<string>()
-    for (let i = 0; i < hooks.length; i++) {
+    for (let i = hooks.length - 1; i >= 0; i--) {
       const pending = this.runHook(ci, hooks[i], response)
       if (pending) {
         return this._fireAfterAsync(ci, response, pending, i)
@@ -257,7 +258,7 @@ export class InterceptorHandler {
   ) {
     const hooks = this.hooks as TRegisteredHooks[]
     let current: PromiseLike<unknown> | undefined = pending
-    for (let i = startIndex + 1; ; i++) {
+    for (let i = startIndex - 1; ; i--) {
       if (current) {
         try {
           await current
@@ -265,7 +266,7 @@ export class InterceptorHandler {
           this.raise(error) // a rejected hook switches the chain to error mode
         }
       }
-      if (i >= hooks.length) {
+      if (i < 0) {
         return this.response
       }
       current = this.runHook(ci, hooks[i], original)

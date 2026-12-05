@@ -11,7 +11,6 @@ import {
   getConstructor,
   getMoostMate,
   globalKey,
-  useControllerContext,
 } from 'moost'
 import { httpKind } from '@moostjs/event-http'
 import { Socket } from 'net'
@@ -22,7 +21,6 @@ import {
   otelRouteKey,
   otelSpanKey,
   otelStartTimeKey,
-  useOtelContext,
 } from './context'
 import { getMoostMetrics } from './metrics'
 import type { TOtelMate } from './otel.mate'
@@ -130,20 +128,20 @@ function getMountRoute(req: IncomingMessage & { originalUrl?: string }, rpc: RPC
 }
 
 /**
+ * The slot `useControllerContext()` reads (moost-owned keys are interned by name, see `globalKey`):
+ * read directly — the composable would build its whole API for the three fields a span needs.
+ */
+const controllerContextKey = globalKey<{ instance: object; method: string; route: string }>(
+  'controller.context',
+)
+
+/**
  * The controller context of the current event, or `undefined` while no handler is resolved yet
  * (an unmatched route reports `Handler:not_found` before any controller context exists).
  */
 function readControllerContext() {
-  const cc = useControllerContext()
-  try {
-    return {
-      controller: cc.getController() as object | undefined,
-      method: cc.getMethod(),
-      route: cc.getRoute(),
-    }
-  } catch {
-    return undefined
-  }
+  const ctx = current()
+  return ctx.has(controllerContextKey) ? ctx.get(controllerContextKey) : undefined
 }
 
 /** Context injector that wraps Moost lifecycle hooks with OpenTelemetry spans and records metrics. */
@@ -189,7 +187,7 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
     if (eventType === 'init') {
       return cb()
     }
-    const { registerSpan } = useOtelContext()
+    const ctx = current()
     const isHttp = eventType === httpKind.name
     const req = isHttp ? this.getRequest() : undefined
     if (isHttp) {
@@ -209,9 +207,10 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
         isHttp && !active ? { kind: SpanKind.SERVER } : undefined,
       )
     claimedSpans.add(span)
-    registerSpan(span)
+    // the span belongs to this event — never overwrite a parent event's span
+    ctx.setOwn(otelSpanKey, span)
     if (host) {
-      current().set(otelHostSpanKey, host)
+      ctx.set(otelHostSpanKey, host)
     }
     const opts = { withMetrics: true, endSpan: !host }
     if (host && active && active !== host.span) {
@@ -230,13 +229,13 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
 
   getIgnoreSpan() {
     const cc = readControllerContext()
-    return readHandlerOtelMeta(cc?.controller, cc?.method).ignoreSpan
+    return readHandlerOtelMeta(cc?.instance, cc?.method).ignoreSpan
   }
 
   getControllerHandlerMeta() {
     const cc = readControllerContext()
     const methodName = cc?.method
-    const meta = readHandlerOtelMeta(cc?.controller, methodName)
+    const meta = readHandlerOtelMeta(cc?.instance, methodName)
     return {
       ignoreMeter: meta.ignoreMeter,
       ignoreSpan: meta.ignoreSpan,
@@ -267,7 +266,8 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
       return
     }
     const ctx = current()
-    if (!ctx.hasOwn(otelSpanKey) && ctx.has(otelSpanKey)) {
+    const hasOwnSpan = ctx.hasOwn(otelSpanKey)
+    if (!hasOwnSpan && ctx.has(otelSpanKey)) {
       // A nested invocation (a child context such as `MoostHttp.invoke()`) sees its parent
       // event's span only through the parent — never rename or re-attribute that span, nor
       // start event metrics for it.
@@ -276,10 +276,10 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
       }
       return
     }
-    const { getSpan } = useOtelContext(ctx)
+    // past the guard, a span is this event's own or there is none
     if (name === 'Handler:not_found') {
       const chm = this.getControllerHandlerMeta()
-      const span = getSpan()
+      const span = hasOwnSpan ? ctx.getOwn(otelSpanKey) : undefined
       if (span) {
         const eventType = this.getEventType()
         if (eventType === httpKind.name) {
@@ -294,7 +294,7 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
       if (!chm.ignoreMeter) {
         this.startEventMetrics(chm.attrs, _route)
       }
-      const span = getSpan()
+      const span = hasOwnSpan ? ctx.getOwn(otelSpanKey) : undefined
       if (span) {
         span.setAttributes(chm.attrs)
         if (chm.attrs['moost.event_type'] === httpKind.name) {

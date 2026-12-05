@@ -9,7 +9,10 @@ import { getDefaultLogger } from '../logger'
 import { getMoostInfact, getMoostMate } from '../metadata'
 import { globalKey } from './global-key'
 
-/** The controller context of an event — one slot, written once per dispatch. */
+/**
+ * The controller context of an event — one slot, written once per dispatch. `@moostjs/otel` reads
+ * it by name (`globalKey` interns it): keep the name and the `instance`/`method`/`route` fields.
+ */
 interface TControllerContextRecord {
   instance: unknown
   method: string

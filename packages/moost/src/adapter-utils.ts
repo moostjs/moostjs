@@ -114,6 +114,13 @@ function holdEventScope(scope: TEventScope, adapterHolds: boolean) {
 }
 
 /**
+ * What `finalize` returns for a raised response, which the handler's caller then throws once.
+ * A marker, not the response itself: a raised value may be a thenable (a promise would adopt
+ * it) or NaN (never `===` itself).
+ */
+const RAISED = Symbol('moost.raised')
+
+/**
  * Creates the complete event handler lifecycle processor used by adapters.
  * Handles scope registration, controller resolution, interceptors, argument resolution,
  * handler invocation, and cleanup — optimised for sync-first execution.
@@ -160,14 +167,23 @@ export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>
 
     // One guard releases the lifecycle hold on any failure, sync or from any async step
     // (release is idempotent, so paths that already released pass straight through).
+    // `finalize` returns RAISED instead of throwing a raised response: it is thrown once, here —
+    // at once when the lifecycle completed synchronously, else by the settled chain.
+    let result: unknown
     try {
-      const result = start()
-      return isThenable(result)
-        ? (result as PromiseLike<unknown>).then(undefined, failLifecycle)
-        : result
+      result = start()
     } catch (error) {
       return failLifecycle(error)
     }
+    if (result === RAISED) {
+      return failLifecycle(response)
+    }
+    return isThenable(result)
+      ? (result as PromiseLike<unknown>).then(
+          (value) => (value === RAISED ? failLifecycle(response) : value),
+          failLifecycle,
+        )
+      : result
 
     function start(): unknown {
       if (options.hooks?.init) {
@@ -219,7 +235,14 @@ export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>
           }
           response = initResult
           if (response !== undefined) {
-            return cleanup()
+            const replied = cleanup()
+            if (replied === RAISED) {
+              // the reply's after chain ended raised: rethrown into the catch below, as when
+              // `finalize` threw it (re-enters the interceptor error path)
+              // oxlint-disable-next-line no-throw-literal it is an Error instance
+              throw response as Error
+            }
+            return replied
           }
         } catch (error) {
           if (options.logErrors) {
@@ -315,7 +338,7 @@ export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>
       return cleanup()
     }
 
-    // cleanup runs after interceptors, unscopes, runs hooks, then returns or throws.
+    // cleanup fires the after chain, then finalizes; a raised response comes back as RAISED.
     function cleanup(): unknown {
       // fire the after/error chain (see InterceptorHandler.fireAfter): an error a hook raises
       // reaches the error hooks of the interceptors after it, a non-Error reply recovers
@@ -339,25 +362,16 @@ export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>
       return isThenable(chain) ? (chain as PromiseLike<unknown>).then(settle) : settle()
     }
 
+    // releases the lifecycle, runs `end`, returns the response — or RAISED for a raised one
     function finalize(): unknown {
       releaseLifecycle()
       if (options.hooks?.end) {
         const endResult = options.hooks.end(getHookOptions())
         if (isThenable(endResult)) {
-          return (endResult as PromiseLike<unknown>).then(() => {
-            if (raise) {
-              // oxlint-disable-next-line no-throw-literal it is an Error instance
-              throw response as Error
-            }
-            return response
-          })
+          return (endResult as PromiseLike<unknown>).then(() => (raise ? RAISED : response))
         }
       }
-      if (raise) {
-        // oxlint-disable-next-line no-throw-literal it is an Error instance
-        throw response as Error
-      }
-      return response
+      return raise ? RAISED : response
     }
   }
 }

@@ -366,6 +366,69 @@ describe('defineMoostEventHandler', () => {
     })
   })
 
+  describe('a raised value that is not a plain error', () => {
+    // WHY: the lifecycle marks a raised response internally and throws it once at the end. It
+    // must reach the caller as thrown: a thrown promise is not adopted (it rejects with the
+    // promise itself, and a pending one doesn't hang the event), and a thrown NaN still throws.
+    const handlerFor = (run: () => unknown, end?: () => unknown) =>
+      defineMoostEventHandler({
+        loggerTitle: 'test',
+        targetPath: '/raised',
+        handlerType: 'HTTP',
+        controllerMethod: 'run' as never,
+        getControllerInstance: () => ({ run }),
+        getIterceptorHandler: () => undefined,
+        hooks: end ? { end } : undefined,
+      })
+
+    it('throws a NaN thrown by a sync handler', () => {
+      const handler = handlerFor(() => {
+        // oxlint-disable-next-line no-throw-literal -- a non-Error throw on purpose
+        throw Number.NaN
+      })
+      let caught: unknown
+      try {
+        createEventContext({ logger: testLogger }, handler)
+      } catch (error) {
+        caught = error
+      }
+      expect(Number.isNaN(caught)).toBe(true)
+    })
+
+    it('rejects with a pending promise an async handler throws', async () => {
+      const pending = new Promise(() => {})
+      const handler = handlerFor(async () => {
+        throw pending
+      })
+      const result = createEventContext({ logger: testLogger }, handler) as Promise<unknown>
+      // wrapped: a promise returned from a `then` callback would be adopted
+      const settled = await result.then(
+        () => ({ error: 'resolved' as unknown }),
+        (error: unknown) => ({ error }),
+      )
+      expect(settled.error).toBe(pending)
+    })
+
+    it('rejects with the thrown promise itself, not its rejection, after an async end', async () => {
+      const inner = new Error('inner')
+      const thrown = Promise.reject(inner)
+      thrown.catch(() => {})
+      const handler = handlerFor(
+        () => {
+          throw thrown
+        },
+        async () => {},
+      )
+      const result = createEventContext({ logger: testLogger }, handler) as Promise<unknown>
+      // wrapped: a promise returned from a `then` callback would be adopted
+      const settled = await result.then(
+        () => ({ error: 'resolved' as unknown }),
+        (error: unknown) => ({ error }),
+      )
+      expect(settled.error).toBe(thrown)
+    })
+  })
+
   describe('error interceptor recovery', () => {
     it('must resolve with replied value when onError interceptor recovers (sync)', async () => {
       const def: TInterceptorDef = {
@@ -454,6 +517,58 @@ describe('defineMoostEventHandler', () => {
 
       expect(() => createEventContext({ logger: testLogger }, handler)).toThrow('not recovered')
       expect(def.error).toHaveBeenCalledWith(handlerError, expect.any(Function), handlerError)
+    })
+
+    it('a before reply whose after chain ends raised re-enters the interceptor error path', () => {
+      // WHY: pins the pre-existing behaviour of this path — the raised value re-enters the
+      // interceptor catch, so the error hooks, `end` and the log run a second time.
+      const calls: string[] = []
+      const boom = new Error('boom')
+      const handler = defineMoostEventHandler({
+        loggerTitle: 'test',
+        targetPath: '/overtaken',
+        handlerType: 'HTTP',
+        logErrors: true,
+        controllerMethod: 'run' as never,
+        getControllerInstance: () => ({ run: () => 'handler' }),
+        getIterceptorHandler: () =>
+          new InterceptorHandler([
+            {
+              handler: {
+                after: () => calls.push('outer.after'),
+                error: (e) => calls.push(`outer.error:${(e as Error).message}`),
+              },
+              name: 'Outer',
+              spanName: 'Interceptor:Outer',
+            },
+            {
+              handler: {
+                before: (reply) => reply('overtaken'),
+                after: () => {
+                  calls.push('inner.after')
+                  throw boom
+                },
+                error: (e) => calls.push(`inner.error:${(e as Error).message}`),
+              },
+              name: 'Inner',
+              spanName: 'Interceptor:Inner',
+            },
+          ]),
+        hooks: { end: () => calls.push('end') },
+      })
+      const logger = { ...testLogger, error: (m: unknown) => calls.push(`log:${String(m)}`) }
+
+      expect(() => createEventContext({ logger }, handler)).toThrow(boom)
+      expect(calls).toEqual([
+        'inner.after',
+        'outer.error:boom',
+        'log:Error: boom',
+        'end',
+        'log:Error: boom',
+        'inner.error:boom',
+        'outer.error:boom',
+        'end',
+      ])
     })
   })
 
