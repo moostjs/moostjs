@@ -1,3 +1,17 @@
+## [0.7.16](https://github.com/moostjs/moostjs/compare/v0.7.15...v0.7.16) (2026-12-05)
+
+
+### Bug Fixes
+
+* **moost:** a sync before reply runs its raised after chain's error hooks, end and log once ([4d7eb7a](https://github.com/moostjs/moostjs/commit/4d7eb7acf71e88f4f7ae658f8bfc6dc0ae4eb533))
+
+
+### Performance Improvements
+
+* **event-http:** attach the response-close scope hold only when a DI scope is registered; add getControllerContext() ([43253e8](https://github.com/moostjs/moostjs/commit/43253e8abc7f35edc6efd60439f6c95d62ab5565))
+
+
+
 ## [0.7.15](https://github.com/moostjs/moostjs/compare/v0.7.14...v0.7.15) (2026-12-05)
 
 
