@@ -1,3 +1,12 @@
+## [0.7.15](https://github.com/moostjs/moostjs/compare/v0.7.14...v0.7.15) (2026-12-05)
+
+
+### Performance Improvements
+
+* throw a raised response once, push interceptor hooks, otel reads context slots directly ([8879d4a](https://github.com/moostjs/moostjs/commit/8879d4ae298e6a5806903ee8952ee5d052dd465b))
+
+
+
 ## [0.7.14](https://github.com/moostjs/moostjs/compare/v0.7.13...v0.7.14) (2026-12-02)
 
 
