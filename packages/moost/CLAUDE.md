@@ -14,7 +14,7 @@ Core framework package. Contains the Moost class, decorator system, DI integrati
 - `src/metadata/infact.ts` — `getMoostInfact()`, DI container configuration (param/prop resolution via pipes)
 - `src/binding/bind-controller.ts` — `bindControllerMethods()` wiring methods to adapters
 - `src/pipes/` — Pipe system: `runPipes()`, `resolvePipe` (built-in RESOLVE pipe), `TPipePriority` enum
-- `src/composables/controller.composable.ts` — `useControllerContext()` for accessing current controller in event scope
+- `src/composables/controller.composable.ts` — `useControllerContext()` for accessing current controller in event scope; `getControllerContext()` the lean, non-throwing reader of the same record for hot callers
 
 ## Non-Obvious Patterns
 

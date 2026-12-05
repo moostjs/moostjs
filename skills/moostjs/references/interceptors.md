@@ -131,6 +131,8 @@ const svc  = await instantiate(SomeService)   // DI-resolved
 
 `instantiate(Class)` creates instances through the DI container respecting scopes and provide/replace registries.
 
+Hot path needing only the controller instance / method / route / prefix (permission interceptors, tracing, access checks called several times per request): `getControllerContext(ctx?)` from `moost` returns the current dispatch's record `{ instance, method, route, prefix }` — no API object, no throw inside an event context (outside one it throws, like every composable). `undefined` only before a handler is dispatched (e.g. a tracing hook ahead of routing) or in an event without a moost handler. 404s DO have a record: the app as `instance`, `method`/`route` `''` — guard with `cc?.method` to skip them. Replaced on each dispatch (forked children, fall-through handlers write their own); read-only, never mutate it. Keep `useControllerContext()` for metadata readers and `instantiate()`.
+
 ## Patterns
 
 ### Auth guard
@@ -196,7 +198,7 @@ class RoleGuard {
 ```ts
 import { Intercept, Interceptor, Before, After, OnError, Overtake, Response,
          defineBeforeInterceptor, defineAfterInterceptor, defineErrorInterceptor,
-         defineInterceptor, TInterceptorPriority, useControllerContext,
+         defineInterceptor, TInterceptorPriority, useControllerContext, getControllerContext,
          useInterceptOriginal } from 'moost'
 import type { TInterceptorDef, TOvertakeFn } from 'moost'
 import { HttpError } from '@moostjs/event-http'

@@ -9,6 +9,7 @@ import {
   current,
   eventTypeKey,
   getConstructor,
+  getControllerContext,
   getMoostMate,
   globalKey,
 } from 'moost'
@@ -127,23 +128,6 @@ function getMountRoute(req: IncomingMessage & { originalUrl?: string }, rpc: RPC
   return rpc.route.replace(/\/+$/, '')
 }
 
-/**
- * The slot `useControllerContext()` reads (moost-owned keys are interned by name, see `globalKey`):
- * read directly — the composable would build its whole API for the three fields a span needs.
- */
-const controllerContextKey = globalKey<{ instance: object; method: string; route: string }>(
-  'controller.context',
-)
-
-/**
- * The controller context of the current event, or `undefined` while no handler is resolved yet
- * (an unmatched route reports `Handler:not_found` before any controller context exists).
- */
-function readControllerContext() {
-  const ctx = current()
-  return ctx.has(controllerContextKey) ? ctx.get(controllerContextKey) : undefined
-}
-
 /** Context injector that wraps Moost lifecycle hooks with OpenTelemetry spans and records metrics. */
 export class SpanInjector extends ContextInjector<TContextInjectorHook> {
   metrics = getMoostMetrics()
@@ -228,12 +212,14 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
   }
 
   getIgnoreSpan() {
-    const cc = readControllerContext()
+    // `undefined` while no handler is resolved yet (an unmatched route reports
+    // `Handler:not_found` before any controller context exists)
+    const cc = getControllerContext<object>()
     return readHandlerOtelMeta(cc?.instance, cc?.method).ignoreSpan
   }
 
   getControllerHandlerMeta() {
-    const cc = readControllerContext()
+    const cc = getControllerContext<object>()
     const methodName = cc?.method
     const meta = readHandlerOtelMeta(cc?.instance, methodName)
     return {

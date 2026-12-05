@@ -57,6 +57,7 @@ export function capturingAdapter() {
             controllerMethod: opts.method,
             resolveArgs: opts.resolveArgs,
             targetPath: path,
+            controllerPrefix: opts.prefix,
             handlerType: 'FAKE',
           }),
         )

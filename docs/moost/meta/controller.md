@@ -252,3 +252,39 @@ An array of property keys (`string` or `symbol`). Always returns an array — em
 const props = getPropertiesList();
 console.log(props); // e.g., ['username', 'email']
 ```
+
+## Reading the controller context cheaply
+
+Code that runs on every request and only needs the controller instance, method, route or prefix (a permission interceptor, a tracing hook, an access check) can read the record directly with `getControllerContext()`:
+
+```ts
+import { defineBeforeInterceptor, getControllerContext } from 'moost'
+
+const audit = defineBeforeInterceptor(() => {
+  const cc = getControllerContext<object>()
+  // skip the 404 handler: it runs with the app as its controller and method ''
+  if (cc?.method) {
+    console.log(`${cc.instance.constructor.name}.${cc.method} → ${cc.route}`)
+  }
+})
+```
+
+It returns the record stored for the current dispatch, or `undefined` when there is none:
+
+```ts
+interface TControllerContext<T = unknown> {
+  readonly instance: T // the controller instance handling the event
+  readonly method: string // the handler method name ('' for adapter-level handlers, e.g. the 404 handler)
+  readonly route: string // the route the handler was bound to
+  readonly prefix: string | undefined // the controller prefix; undefined when none was ever set
+}
+
+function getControllerContext<T = unknown>(ctx?: EventContext): TControllerContext<T> | undefined
+```
+
+Which one to use:
+
+- **`getControllerContext()`** for the four fields. It builds nothing and never throws inside an event context (outside one, like every composable, it throws). It returns `undefined` before a handler is dispatched (a tracing hook that runs ahead of routing) or in an event without a moost handler. An unmatched route's 404 handler runs with the app as its controller and `method` / `route` `''`, so global interceptors see that record on 404s. Inside [`withControllerContext()`](/moost/di/#running-code-as-another-controller) it returns the child's record.
+- **`useControllerContext()`** for metadata (`getMethodMeta()`, `getControllerMeta()`, …) and `instantiate()`. Its getters throw a "not set" error when there is no controller context.
+
+The record belongs to the current dispatch and is replaced on the next one: a forked child (`withControllerContext()`, `invoke()`) and a handler the route falls through to (after an earlier handler for it threw) each write their own. Read it, never change it.

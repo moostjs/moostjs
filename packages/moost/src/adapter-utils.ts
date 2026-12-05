@@ -345,8 +345,11 @@ export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>
       // the chain never rejects: a hook's error becomes its raised value
       const settle = () => {
         response = handler.response
-        if (handler.raised && response !== original && options.logErrors) {
-          getLogger().error(String(response)) // raised by an after/error hook (the original was logged)
+        // raised by an after/error hook: log it unless it is the raised original (logged on entry).
+        // `raise` is still the entry state here — a returned value (a reply, a handler's Error)
+        // that a hook rethrows was never logged.
+        if (handler.raised && (!raise || response !== original) && options.logErrors) {
+          getLogger().error(String(response))
         }
         raise = handler.raised
         return finalize()

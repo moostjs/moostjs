@@ -36,11 +36,16 @@ export interface TEventScope {
   held: boolean
   /** Registered in the DI container (on demand, or directly — see {@link syncEventScope}). */
   registered: boolean
+  /** Runs once, right after the scope is first registered (see {@link whenEventScopeRegistered}). */
+  onRegistered: (() => void) | undefined
 }
 
-const eventScopeSlot = cached(
-  (): TEventScope => ({ id: nextScopeId(), held: false, registered: false }),
-)
+const eventScopeSlot = cached((): TEventScope => ({
+  id: nextScopeId(),
+  held: false,
+  registered: false,
+  onRegistered: undefined, // always present: one object shape for every event scope
+}))
 
 /**
  * The DI scope of an event (see {@link useScopeId}) — cached on the event context itself.
@@ -75,6 +80,35 @@ export function holdEventScopeLazily(scope: TEventScope): () => void {
 }
 
 /**
+ * For adapters: runs `fn` once the current event's DI scope is registered in the DI container —
+ * at once if it already is. An adapter that holds the scope until an outside signal (a response
+ * closing) attaches that signal here, so events that never register a scope pay nothing.
+ */
+export function whenEventScopeRegistered(fn: () => void): void {
+  const scope = getEventScope()
+  if (scope.registered) {
+    fn()
+    return
+  }
+  const prev = scope.onRegistered
+  scope.onRegistered = prev
+    ? () => {
+        prev()
+        fn()
+      }
+    : fn
+}
+
+/** Runs the scope's {@link whenEventScopeRegistered} callbacks — once: cleared before they run. */
+function fireEventScopeRegistered(scope: TEventScope): void {
+  const fn = scope.onRegistered
+  if (fn) {
+    scope.onRegistered = undefined
+    fn()
+  }
+}
+
+/**
  * The scope id a `FOR_EVENT` resolution in the current event uses: a held scope is registered
  * in the DI container now, on first use.
  * @internal
@@ -83,6 +117,7 @@ export function resolveEventScopeId(): string {
   const scope = getEventScope()
   if (scope.held && !scope.registered) {
     scope.registered = true
+    // MoostInfact.registerScope → syncEventScope(id, true) runs what waits for the registration
     getMoostInfact().registerScope(scope.id)
   }
   return scope.id
@@ -102,7 +137,10 @@ export function syncEventScope(scopeId: string | symbol, registered: boolean): v
   const scope = ctx?.hasOwn(eventScopeSlot) ? ctx.getOwn(eventScopeSlot) : undefined
   if (scope?.id === scopeId) {
     scope.registered = registered
-    if (!registered) {
+    if (registered) {
+      // every registration lands here, on-demand (`resolveEventScopeId`) or direct
+      fireEventScopeRegistered(scope)
+    } else {
       scope.held = false
     }
   }

@@ -193,12 +193,23 @@ const fn = defineMoostEventHandler({
     init: ({ unscope }) => {
       // MoostHttp's pattern: the RESPONSE closes once sent or on disconnect.
       // NOT useRequest().raw 'end'/'close' — they fire as soon as the body is read.
-      useResponse().getRawRes(true).once('close', unscope)
+      whenEventScopeRegistered(() => useResponse().onClose(unscope))
     },
   },
   // …
 })
 ```
+
+`whenEventScopeRegistered(fn)` (from `moost`) — runs `fn` once the current event's DI scope is registered in the DI container (on the first `FOR_EVENT` resolution, or a direct `registerEventScope(useScopeId())`), at once if it already is. Attach the adapter's release signal through it, as above, so events that never register a scope (singleton routes, 404s) skip the listener entirely:
+
+| #   | Rule                                                                                                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Call it from `hooks.init` (inside the event's context); `fn` runs synchronously inside the registering call                                                                     |
+| 2   | Only for an adapter hold (`manualUnscope: true`): an event that never registers keeps the adapter hold unreleased — harmless, nothing is in the DI container to drop            |
+| 3   | The signal it attaches must fire at once when the outside event already happened (a response closed before the late registration) — else that scope is never dropped            |
+| 4   | A callback the app registers on the same signal before the first `FOR_EVENT` resolution is attached first, so it runs while the scope is still alive                            |
+| 5   | `fn` must not throw: a throw leaves the scope registered forever and skips the callbacks chained after it (`useResponse().onClose()` never throws)                              |
+| 6   | Follows from 3: a direct `registerEventScope(useScopeId())` from a detached continuation (after the signal fired and the handler settled) is released at once, inside that call |
 
 ## Parameter resolvers
 
@@ -275,7 +286,7 @@ class MyAdapter implements TMoostAdapter<TMeta> {
 
 ### HTTP (MoostHttp)
 
-- `manualUnscope: true`, `unscope` hooked to the response `'close'` (keeps the scope through body parsing and streamed responses; `UPGRADE` handlers take no adapter hold — their scope ends with the handler).
+- `manualUnscope: true`, `unscope` hooked to the response close through `whenEventScopeRegistered` (keeps the scope through body parsing and streamed responses; `UPGRADE` handlers take no adapter hold — their scope ends with the handler).
 - `getProvideRegistry()` exposes `WooksHttp`, `'WooksHttp'`, `HttpServer`, `HttpsServer`.
 
 ### CLI (MoostCli)

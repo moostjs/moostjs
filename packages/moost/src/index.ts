@@ -10,6 +10,7 @@ export {
   forkEventContext,
   registerEventScope,
   useScopeId,
+  whenEventScopeRegistered,
   withControllerContext,
 } from './event-scope'
 export { getInstanceOwnMethods, getInstanceOwnProps } from './binding/utils'

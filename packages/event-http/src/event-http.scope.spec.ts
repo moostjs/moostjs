@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream'
 
-import { useResponse } from '@wooksjs/event-http'
+import { HttpResponse, useResponse } from '@wooksjs/event-http'
+import type { EventContext } from 'moost'
 import {
   clearGlobalWooks,
   Controller,
@@ -8,9 +9,11 @@ import {
   getMoostInfact,
   Injectable,
   Moost,
+  registerEventScope,
   run,
   useControllerContext,
   useScopeId,
+  withControllerContext,
 } from 'moost'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -32,6 +35,8 @@ function makeProbe() {
     handlerDone: Promise.withResolvers<string>(),
     streamClosed: Promise.withResolvers<boolean>(),
     scopeAliveWhileStreaming: [] as boolean[],
+    userOnClose: Promise.withResolvers<{ registered: boolean; principal: string }>(),
+    closedEvent: Promise.withResolvers<EventContext>(),
   }
 }
 let probe = makeProbe()
@@ -72,9 +77,56 @@ class ScopeController {
     return makeStream(5)
   }
 
+  @Get('close-first')
+  async closeFirst() {
+    const id = useScopeId()
+    const handler: { principal?: RequestPrincipal } = {}
+    // registered before the event's first FOR_EVENT resolution
+    useResponse().onClose(() => {
+      const registered = scopes().has(id)
+      void resolvePrincipal()
+        .then((p) => (p === handler.principal ? 'same' : 'other'))
+        .catch((error: Error) => error.message)
+        .then((principal) => probe.userOnClose.resolve({ registered, principal }))
+    })
+    handler.principal = await resolvePrincipal()
+    return 'ok'
+  }
+
+  @Get('direct')
+  direct() {
+    // registers its own scope directly and never resolves a FOR_EVENT class
+    registerEventScope(useScopeId())
+    return { registered: scopes().has(useScopeId()) }
+  }
+
+  @Get('shared-child')
+  async sharedChild() {
+    await withControllerContext({ name: 'other' }, 'check', resolvePrincipal)
+    return { registered: scopes().has(useScopeId()) }
+  }
+
+  @Get('plain')
+  plain() {
+    // resolves nothing; the raw 'close' creates no wooks close watch for this response
+    const ctx = current()
+    const res = useResponse().getRawRes(true)
+    res.once('close', () => probe.closedEvent.resolve(ctx))
+    return 'ok'
+  }
+
   @Post('stream')
   streamAfterBody(@Body() body: { chunks: number }) {
     return makeStream(body.chunks)
+  }
+}
+
+@Injectable('FOR_EVENT')
+@Controller('fe')
+class ForEventController {
+  @Get('')
+  get() {
+    return 'fe'
   }
 }
 
@@ -117,7 +169,7 @@ describe('MoostHttp event DI scope on a real server', () => {
     const app = new Moost()
     http = new MoostHttp()
     app.adapter(http)
-    app.registerControllers(ScopeController)
+    app.registerControllers(ScopeController, ForEventController)
     await app.init()
     await http.listen(0)
     const { port } = http.getHttpApp().getServer()!.address() as { port: number }
@@ -125,6 +177,7 @@ describe('MoostHttp event DI scope on a real server', () => {
     before = scopes().size
   })
   afterEach(async () => {
+    vi.restoreAllMocks()
     await http?.onDispose()
     http = undefined
   })
@@ -195,4 +248,53 @@ describe('MoostHttp event DI scope on a real server', () => {
       await released()
     },
   )
+
+  it('runs a response onClose registered before the first FOR_EVENT resolution while the scope is alive', async () => {
+    // WHY: the close hold is attached when the scope registers, so a user callback added earlier
+    // runs before the scope drops and can still resolve the event's FOR_EVENT instances (the
+    // approved C1 ordering). Before, the adapter's release ran first: the scope was gone.
+    const res = await fetch(`${base}/close-first`)
+    expect(await res.text()).toBe('ok')
+    expect(await probe.userOnClose.promise).toEqual({ registered: true, principal: 'same' })
+    await released()
+  })
+
+  it.each([
+    ['directly (registerEventScope(useScopeId()))', '/direct'],
+    ['first by a scope-sharing withControllerContext() child', '/shared-child'],
+  ])('releases a scope registered %s once the response closes', async (_, path) => {
+    // WHY: every registration must attach the close hold, also a direct one and one made in a
+    // scope-sharing child (the parent's callback runs there). Else the scope leaks.
+    const res = await fetch(`${base}${path}`)
+    expect(await res.json()).toEqual({ registered: true })
+    await released()
+  })
+
+  it('a FOR_EVENT resolution after the response closed and the handler ended fails without leaking', async () => {
+    // WHY: a scope registering after the close attaches its close hold to an already-closed
+    // response, which must release it at once. Otherwise the late registration stays forever.
+    const res = await fetch(`${base}/plain`)
+    expect(await res.text()).toBe('ok')
+    const ctx = await probe.closedEvent.promise
+    await new Promise((resolve) => setImmediate(resolve))
+    const late = await run(ctx, resolvePrincipal).catch((error: Error) => error.message)
+    expect(late).toMatch(/The requested scope "[^"]+" isn't registered\./)
+    expect(scopes().size).toBe(before)
+  })
+
+  it('attaches a response close listener only for events that register a DI scope', async () => {
+    // WHY: the per-request close watch and listener are the cost C1 removes. A singleton route
+    // and a 404 never register a scope, so they must not attach one; a FOR_EVENT route still does.
+    const onClose = vi.spyOn(HttpResponse.prototype, 'onClose')
+    const plain = await fetch(`${base}/plain`)
+    expect(await plain.text()).toBe('ok')
+    expect(onClose).not.toHaveBeenCalled()
+    const missing = await fetch(`${base}/missing`)
+    expect(missing.status).toBe(404)
+    expect(onClose).not.toHaveBeenCalled()
+    const forEvent = await fetch(`${base}/fe`)
+    expect(await forEvent.text()).toBe('fe')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    await released()
+  })
 })

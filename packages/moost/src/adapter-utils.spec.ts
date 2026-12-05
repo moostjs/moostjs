@@ -629,6 +629,57 @@ describe('defineMoostEventHandler', () => {
       expect(() => createEventContext({ logger: testLogger }, handler)).toThrow(endError)
       expect(end).toHaveBeenCalledTimes(1)
     })
+
+    it.each(['sync before reply', 'async before reply', 'handler return'] as const)(
+      'an Error that entered the after chain as a %s and an error hook rethrows is logged once',
+      async (entry) => {
+        // WHY: the value entered the chain returned, not raised, so nothing logged it on entry;
+        // an error hook rethrowing the same object raises it, and it must be logged then.
+        const calls: string[] = []
+        const denied = new Error('denied')
+        const replier = {
+          handler: {
+            before:
+              entry === 'sync before reply'
+                ? (reply: (r: unknown) => void) => reply(denied)
+                : async (reply: (r: unknown) => void) => reply(denied),
+          },
+          name: 'Replier',
+          spanName: 'Interceptor:Replier',
+        }
+        const handler = defineMoostEventHandler({
+          loggerTitle: 'test',
+          targetPath: '/rethrown',
+          handlerType: 'HTTP',
+          logErrors: true,
+          controllerMethod: 'run' as never,
+          getControllerInstance: () => ({
+            run: () => (entry === 'handler return' ? denied : 'handler'),
+          }),
+          getIterceptorHandler: () =>
+            new InterceptorHandler([
+              {
+                handler: {
+                  error: (e) => {
+                    calls.push(`rethrow:${(e as Error).message}`)
+                    throw e
+                  },
+                },
+                name: 'Rethrower',
+                spanName: 'Interceptor:Rethrower',
+              },
+              ...(entry === 'handler return' ? [] : [replier]),
+            ]),
+          hooks: { end: () => calls.push('end') },
+        })
+        const logger = { ...testLogger, error: (m: unknown) => calls.push(`log:${String(m)}`) }
+
+        await expect(
+          Promise.resolve().then(() => createEventContext({ logger }, handler)),
+        ).rejects.toBe(denied)
+        expect(calls).toEqual(['rethrow:denied', 'log:Error: denied', 'end'])
+      },
+    )
   })
 
   describe('context injector replaced after the handler was defined', () => {

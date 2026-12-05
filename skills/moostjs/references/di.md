@@ -183,6 +183,8 @@ const unscope = registerEventScope(scopeId)
 unscope() // cleans up FOR_EVENT instances
 ```
 
+In an HTTP event, a direct registration of the event's scope after its response closed (a detached continuation, the handler already settled) is released at once, inside `registerEventScope()` — resolve what you need before the response closes.
+
 ### Container utilities
 
 - `getMoostInfact()` — the shared Infact container Moost uses (e.g. `unregisterScope` in workflow adapters)

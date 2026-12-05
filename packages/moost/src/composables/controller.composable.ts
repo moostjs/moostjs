@@ -9,19 +9,24 @@ import { getDefaultLogger } from '../logger'
 import { getMoostInfact, getMoostMate } from '../metadata'
 import { globalKey } from './global-key'
 
-/**
- * The controller context of an event — one slot, written once per dispatch. `@moostjs/otel` reads
- * it by name (`globalKey` interns it): keep the name and the `instance`/`method`/`route` fields.
- */
-interface TControllerContextRecord {
-  instance: unknown
-  method: string
-  route: string
-  /** `undefined` = never set on this context chain (`getPrefix()` throws, as an unset key). */
-  prefix: string | undefined
+/** The controller context of an event, as `setControllerContext()` writes it. */
+export interface TControllerContext<T = unknown> {
+  /** The controller instance handling the event. */
+  readonly instance: T
+  /** The handler method name (`''` for adapter-level handlers, e.g. the 404 handler). */
+  readonly method: string
+  /** The route the handler was bound to. */
+  readonly route: string
+  /** The controller prefix; `undefined` when none was ever set on this context chain. */
+  readonly prefix: string | undefined
 }
 
-const controllerContextKey = globalKey<TControllerContextRecord>('controller.context')
+/**
+ * The controller context of an event — one slot, written once per dispatch. Read by name by
+ * `@moostjs/otel` ≤ 0.7.15 (`globalKey` interns it): keep the key name and the
+ * `instance`/`method`/`route` fields.
+ */
+const controllerContextKey = globalKey<TControllerContext>('controller.context')
 
 /**
  * Sets the controller context for the current event scope.
@@ -37,21 +42,39 @@ export function setControllerContext<T>(
   opts?: { prefix?: string; ctx?: EventContext },
 ) {
   const _ctx = opts?.ctx || current()
-  let prefix = opts?.prefix
-  if (prefix === undefined && _ctx.has(controllerContextKey)) {
-    // no prefix given: the previously set one stays in effect
-    prefix = _ctx.get(controllerContextKey).prefix
-  }
   _ctx.setOwn(controllerContextKey, {
     instance: controller,
     method: method as string,
     route,
-    prefix,
+    // no prefix given: the previously set one stays in effect
+    prefix: opts?.prefix ?? getControllerContext(_ctx)?.prefix,
   })
 }
 
+/**
+ * Reads the current event's controller context — no API object, no closures, and no throw
+ * inside an event context (outside one, `current()` throws). `undefined` while no handler is
+ * dispatched yet (hooks that run before dispatch, e.g. a context injector's `Handler:not_found`)
+ * or in an event without a moost handler. An adapter-level handler (the HTTP 404) runs with the
+ * app as its controller and `method` / `route` `''` — its interceptors see that record.
+ *
+ * It is the record of the current dispatch, replaced on each dispatch: a forked child
+ * (`withControllerContext()`, `invoke()`) and a handler the route falls through to (after an
+ * earlier one threw) write their own. Read it, never mutate it.
+ *
+ * Use `useControllerContext()` for metadata (`getMethodMeta()`, …) and `instantiate()`.
+ */
+export function getControllerContext<T = unknown>(
+  ctx?: EventContext,
+): TControllerContext<T> | undefined {
+  const c = ctx || current()
+  return c.has(controllerContextKey)
+    ? (c.get(controllerContextKey) as TControllerContext<T>)
+    : undefined
+}
+
 /** Reads the controller context; throws the per-field "not set" error when there is none. */
-function readControllerContext(ctx: EventContext, field: string): TControllerContextRecord {
+function readControllerContext(ctx: EventContext, field: string): TControllerContext {
   try {
     return ctx.get(controllerContextKey)
   } catch {

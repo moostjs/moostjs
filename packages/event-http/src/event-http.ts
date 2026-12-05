@@ -35,6 +35,7 @@ import {
   run,
   translateErrorBody,
   useLogger,
+  whenEventScopeRegistered,
 } from 'moost'
 import type { ListenOptions } from 'net'
 import { Socket } from 'net'
@@ -54,8 +55,10 @@ const holdScopeUntilResponseCloses = {
       return
     }
     // held until the response is sent or aborted (also a queued pipelined response whose
-    // client leaves); runs at once if the client is already gone
-    response.onClose(unscope)
+    // client leaves); runs at once if the client is already gone. Attached once the scope is
+    // registered: an event that never registers one (a singleton route, a 404) has nothing to
+    // drop, and skips the close listener.
+    whenEventScopeRegistered(() => response.onClose(unscope))
   },
 }
 
