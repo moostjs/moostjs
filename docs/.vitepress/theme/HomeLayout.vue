@@ -19,7 +19,7 @@ const route = useRoute()
 
 const activeTab = ref('http')
 const tiltDeg = ref(2)
-const perfTarget = 102250
+const perfTarget = 109510
 const perfDisplay = ref('0')
 const perfStripRef = ref(null)
 const perfIconRef = ref(null)
@@ -239,7 +239,7 @@ const features = [
                     </div>
                     <div class="perf-content">
                         <div class="perf-number"><span class="perf-value">{{ perfDisplay }}</span> <span class="perf-unit">req/s</span></div>
-                        <div class="perf-text">Traffic-mix throughput on a 22-route SaaS benchmark — 1.39x the throughput of NestJS + Fastify; the DI layer costs 11.6% on top of Wooks, against 36.5% for NestJS on top of Fastify.</div>
+                        <div class="perf-text">Traffic-mix throughput on a 22-route SaaS benchmark — 1.28x the throughput of NestJS + Fastify; the DI layer costs 12.9% on top of Wooks, against 32.2% for NestJS on top of Fastify.</div>
                     </div>
                     <a ref="perfLinkRef" href="/webapp/benchmarks" class="perf-link">See benchmarks &rarr;</a>
                 </div>
