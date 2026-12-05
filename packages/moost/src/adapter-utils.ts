@@ -234,22 +234,17 @@ export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>
             }, handleError)
           }
           response = initResult
-          if (response !== undefined) {
-            const replied = cleanup()
-            if (replied === RAISED) {
-              // the reply's after chain ended raised: rethrown into the catch below, as when
-              // `finalize` threw it (re-enters the interceptor error path)
-              // oxlint-disable-next-line no-throw-literal it is an Error instance
-              throw response as Error
-            }
-            return replied
-          }
         } catch (error) {
           if (options.logErrors) {
             getLogger().error(String(error))
           }
           response = error
           raise = true
+          return cleanup()
+        }
+        // A reply overtakes the handler. Its after chain and `end` run once, outside the
+        // catch above: what they raise is thrown by the caller, as on the async reply path.
+        if (response !== undefined) {
           return cleanup()
         }
       }

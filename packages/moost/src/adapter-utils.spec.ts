@@ -519,9 +519,9 @@ describe('defineMoostEventHandler', () => {
       expect(def.error).toHaveBeenCalledWith(handlerError, expect.any(Function), handlerError)
     })
 
-    it('a before reply whose after chain ends raised re-enters the interceptor error path', () => {
-      // WHY: pins the pre-existing behaviour of this path — the raised value re-enters the
-      // interceptor catch, so the error hooks, `end` and the log run a second time.
+    it('a before reply whose after chain ends raised runs the error hooks, end and log once', () => {
+      // WHY: a sync before reply used to re-enter the interceptor catch with the error its after
+      // chain raised, so the error hooks, `end` and the log ran a second time.
       const calls: string[] = []
       const boom = new Error('boom')
       const handler = defineMoostEventHandler({
@@ -559,16 +559,75 @@ describe('defineMoostEventHandler', () => {
       const logger = { ...testLogger, error: (m: unknown) => calls.push(`log:${String(m)}`) }
 
       expect(() => createEventContext({ logger }, handler)).toThrow(boom)
-      expect(calls).toEqual([
-        'inner.after',
-        'outer.error:boom',
-        'log:Error: boom',
-        'end',
-        'log:Error: boom',
-        'inner.error:boom',
-        'outer.error:boom',
-        'end',
-      ])
+      expect(calls).toEqual(['inner.after', 'outer.error:boom', 'log:Error: boom', 'end'])
+    })
+
+    it('an async before reply whose after chain ends raised runs them once too', async () => {
+      // WHY: the sync and async reply paths must agree — one run of the error hooks, `end`
+      // and the log, the raised error rejected to the caller.
+      const calls: string[] = []
+      const boom = new Error('boom')
+      const handler = defineMoostEventHandler({
+        loggerTitle: 'test',
+        targetPath: '/overtaken-async',
+        handlerType: 'HTTP',
+        logErrors: true,
+        controllerMethod: 'run' as never,
+        getControllerInstance: () => ({ run: () => 'handler' }),
+        getIterceptorHandler: () =>
+          new InterceptorHandler([
+            {
+              handler: {
+                error: (e) => calls.push(`outer.error:${(e as Error).message}`),
+              },
+              name: 'Outer',
+              spanName: 'Interceptor:Outer',
+            },
+            {
+              handler: {
+                before: async (reply) => reply('overtaken'),
+                after: () => {
+                  calls.push('inner.after')
+                  throw boom
+                },
+              },
+              name: 'Inner',
+              spanName: 'Interceptor:Inner',
+            },
+          ]),
+        hooks: { end: () => calls.push('end') },
+      })
+      const logger = { ...testLogger, error: (m: unknown) => calls.push(`log:${String(m)}`) }
+
+      await expect(createEventContext({ logger }, handler) as Promise<unknown>).rejects.toBe(boom)
+      expect(calls).toEqual(['inner.after', 'outer.error:boom', 'log:Error: boom', 'end'])
+    })
+
+    it('an end hook that throws after a sync before reply runs once', () => {
+      // WHY: `end` threw into the interceptor catch on this path, which ran `end` again.
+      const endError = new Error('end failed')
+      const end = vi.fn(() => {
+        throw endError
+      })
+      const handler = defineMoostEventHandler({
+        loggerTitle: 'test',
+        targetPath: '/overtaken-end',
+        handlerType: 'HTTP',
+        controllerMethod: 'run' as never,
+        getControllerInstance: () => ({ run: () => 'handler' }),
+        getIterceptorHandler: () =>
+          new InterceptorHandler([
+            {
+              handler: { before: (reply) => reply('overtaken') },
+              name: 'Replier',
+              spanName: 'Interceptor:Replier',
+            },
+          ]),
+        hooks: { end },
+      })
+
+      expect(() => createEventContext({ logger: testLogger }, handler)).toThrow(endError)
+      expect(end).toHaveBeenCalledTimes(1)
     })
   })
 
