@@ -1,3 +1,7 @@
+## [0.7.17](https://github.com/moostjs/moostjs/compare/v0.7.16...v0.7.17) (2026-12-06)
+
+
+
 ## [0.7.16](https://github.com/moostjs/moostjs/compare/v0.7.15...v0.7.16) (2026-12-05)
 
 
