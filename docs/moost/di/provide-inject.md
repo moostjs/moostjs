@@ -106,7 +106,7 @@ class TestController {
 The `@Replace` decorator does **not** redirect the decorated class's own constructor injections — the replacement registry it declares only applies to controllers imported from it via `@ImportController`. To replace a class app-wide, use `app.setReplaceRegistry()` (or decorate your custom `Moost` app subclass).
 :::
 
-_Since 0.6.45._ `@Replace` on your `Moost` app subclass now also reaches controllers nested at every depth under `@ImportController` (children, grandchildren, and so on). Earlier versions documented this but only applied it to the app's own graph and direct imports.
+`@Replace` on your `Moost` app subclass reaches controllers nested at every depth under `@ImportController` (children, grandchildren, and so on).
 
 This is especially useful for:
 - **Testing** — inject mocks without changing consumer code
@@ -115,7 +115,7 @@ This is especially useful for:
 
 ### Inspecting replacements / registering defaults
 
-_Since 0.6.45._ Read the app-wide replace registry without touching its internals:
+Read the app-wide replace registry without touching its internals:
 
 ```ts
 app.getReplacement(EmailService)   // MockEmailService | undefined (one hop, like the DI container)
@@ -206,7 +206,3 @@ class TenantService {
 - **Provide factories run once per registry entry.** The result is cached and shared by every consumer in the subtree — a factory is *not* called once per consumer.
 - **Class tokens are matched by identity.** Every class is its own token, even when two bodies are identical: `const LoggerToken = class {}` and `const UserToken = class {}` never share a provide entry, a replacement or a singleton. Export a token from one module and import it everywhere. `getClassKey(Class)` (exported from `moost`) returns the key a class is filed under.
 - **Register custom scopes before they are used.** `@InjectFromScope('name')` throws if `defineInfactScope('name', ...)` was not called first.
-
-::: warning Version note
-Up to and including `0.6.40`, class tokens were keyed by their source text, so two classes with identical bodies were one token — a bare `class {}`, or an abstract token class once a bundler erased its members. Replacing or providing one hit the other too; typically a production build failed at startup with `scope … isn't registered` when a `FOR_EVENT` replacement of one token captured a singleton's dependency on another.
-:::

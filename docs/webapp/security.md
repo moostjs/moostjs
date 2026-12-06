@@ -90,7 +90,7 @@ Limits are applied in this order (later wins):
 
 ## Response compression and BREACH
 
-Response compression (`new MoostHttp({ compression })`, `@Compress()`, since `0.6.49`) is off by default. When you turn it on, keep responses that carry a secret next to attacker-influenced text uncompressed with `@Compress(false)` — see [Response compression](./response#response-compression).
+Response compression (`new MoostHttp({ compression })`, `@Compress()`) is off by default. When you turn it on, keep responses that carry a secret next to attacker-influenced text uncompressed with `@Compress(false)` — see [Response compression](./response#response-compression).
 
 ## 404 handling
 
@@ -136,4 +136,4 @@ expressApp.use((req, res, next) => {
 })
 ```
 
-A request no route matches goes to `onNoMatch` before any Moost event starts: no global interceptors, DI scope or [tracing](/otel/setup#middleware-mode) run for it, and composables (`useRequest()`, …) are not available inside `onNoMatch` — use the raw `req`/`res` it receives. Up to 0.6.50 `onNoMatch` ran inside a Moost HTTP event context.
+A request no route matches goes to `onNoMatch` before any Moost event starts: no global interceptors, DI scope or [tracing](/otel/setup#middleware-mode) run for it, and composables (`useRequest()`, …) are not available inside `onNoMatch` — use the raw `req`/`res` it receives.

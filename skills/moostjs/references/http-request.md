@@ -98,13 +98,13 @@ upload(@RawBody() raw: Buffer) {}
 @Ip() ip: string                                          // client IP per the app's trustProxy
 @IpList() ips: { remoteIp: string; forwarded: string[] }  // RAW socket peer + x-forwarded-for chain (forgeable)
 
-new MoostHttp({ trustProxy: 1 })                    // hops | IP/CIDR list (+ 'loopback'/'linklocal'/'uniquelocal') | { addresses, hops } (list capped at N hops — when clients share the proxies' range; 0.7.5+) | (addr, hop) => boolean
+new MoostHttp({ trustProxy: 1 })                    // hops | IP/CIDR list (+ 'loopback'/'linklocal'/'uniquelocal') | { addresses, hops } (list capped at N hops — when clients share the proxies' range) | (addr, hop) => boolean
 new MoostHttp({ trustProxy: 1, proxyHeaders: 'forwarded' }) // RFC 7239 Forwarded instead of X-Forwarded-*
 ```
 
 - Default: no proxy trusted → `@Ip()` = socket peer; forwarding headers ignored. With `trustProxy`: the right-most UNTRUSTED `X-Forwarded-For` hop. Same resolver drives `useRequest().protocol()` / `host()`.
 - IPv4-mapped (`::ffff:10.0.0.5`) → plain IPv4. `''` = unknown client (in-process `fetch()` without a peer; malformed entry from a trusted proxy).
-- `@Ip({ trustProxy: true })` is DEPRECATED: trusts exactly ONE hop (right-most entry). Up to and including `0.6.53` it took the LEFT-most entry — client-forgeable.
+- `@Ip({ trustProxy: true })` is DEPRECATED: trusts exactly ONE hop (right-most entry).
 
 ## @Locale
 
@@ -118,7 +118,7 @@ Without `resolveLocale`, a translator registered with locales (`setTranslator(ma
 
 ## Gotchas
 
-1. `@Query('name')` → `undefined` when missing (not `null` / empty string); `@Query()` → `{}` when the query string is empty (up to and including `0.6.53`: `undefined`) — an all-optional query DTO validates without `@Optional()`.
+1. `@Query('name')` → `undefined` when missing (not `null` / empty string); `@Query()` → `{}` when the query string is empty — an all-optional query DTO validates without `@Optional()`.
 2. `@Query()` values: keys ending in `[]` become `string[]` (`?tags[]=a&tags[]=b` → `{ 'tags[]': ['a','b'] }`); repeating a plain key (`?q=a&q=b`) throws an automatic 400 `Duplicate key`.
 3. `@Header(name)` is an exact key lookup; Node lowercases incoming header names — `@Header('Content-Type')` returns `undefined`. Always pass lowercase names.
 4. `@Res()` without `passthrough` suppresses handler-return processing entirely.

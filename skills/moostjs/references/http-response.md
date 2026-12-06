@@ -14,7 +14,7 @@ Static decorators register `AFTER_ALL`-priority interceptors. Refs are Proxy-bas
 
 ## Static decorators
 
-Default status with none set (wooks `getDefaultHttpStatus(method, hasBody)`, table `DEFAULT_HTTP_STATUS`, both re-exported): POST with a body → `201`, any other method with a body → `200`, no body → `204`. (Up to and including `0.6.53` / wooks `0.7.x`: PUT → 201, PATCH/DELETE → 202.)
+Default status with none set (wooks `getDefaultHttpStatus(method, hasBody)`, table `DEFAULT_HTTP_STATUS`, both re-exported): POST with a body → `201`, any other method with a body → `200`, no body → `204`.
 
 ### `@SetStatus(code, opts?)`
 
@@ -46,7 +46,7 @@ Only sets if the cookie hasn't been set yet in the response.
 
 `TCookieAttributesInput`: `maxAge`, `expires`, `domain`, `path`, `secure`, `httpOnly`, `sameSite`, etc.
 
-Durations (cookie `maxAge`, `setCacheControl({ maxAge, sMaxage })`, `setAge()`): time string (`'1h'`, `'1.5h'`, `'1d12h'`) or a number of **SECONDS**; rendered as whole seconds; cookie `maxAge <= 0` → `Max-Age=0`. Bare digit strings (`'3600'`), `''`, `'15x'`, non-finite numbers throw `TypeError`. Up to and including `0.6.53` (wooks `0.7.x`) numbers were milliseconds — drop any `* 1000`.
+Durations (cookie `maxAge`, `setCacheControl({ maxAge, sMaxage })`, `setAge()`): time string (`'1h'`, `'1.5h'`, `'1d12h'`) or a number of **SECONDS**; rendered as whole seconds; cookie `maxAge <= 0` → `Max-Age=0`. Bare digit strings (`'3600'`), `''`, `'15x'`, non-finite numbers throw `TypeError`.
 
 ## Refs (dynamic)
 
@@ -88,7 +88,7 @@ attrs.value  = { maxAge: '1h', httpOnly: true, secure: true }
 
 ## Response compression
 
-Since 0.6.49 (wooks 0.7.28). OFF by default. App-level: `new MoostHttp({ compression: true | THttpCompressionOptions })` (passed to wooks `createHttpApp`). Options: `threshold` (1024 B), `encodings` (`['br', 'gzip']`, client q-values decide, order breaks ties), `brotliQuality` (4), `gzipLevel` (6), `filter(contentType, response)` (default `isCompressibleType` — text/JSON/XML/JS/SVG/NDJSON/WASM, not `text/event-stream`).
+OFF by default. App-level: `new MoostHttp({ compression: true | THttpCompressionOptions })` (passed to wooks `createHttpApp`). Options: `threshold` (1024 B), `encodings` (`['br', 'gzip']`, client q-values decide, order breaks ties), `brotliQuality` (4), `gzipLevel` (6), `filter(contentType, response)` (default `isCompressibleType` — text/JSON/XML/JS/SVG/NDJSON/WASM, not `text/event-stream`).
 
 ```ts
 @Controller('reports')
@@ -145,7 +145,7 @@ throw new HttpError(409, { message: `Name "${name}" taken`, code: 'NAME_TAKEN', 
 
 Object body needs `message`; optional `code` (UPPER_SNAKE, for clients/translation) + `params` (message values); other fields pass through. Rendered body = your fields + `statusCode` + `error` (status text); `statusCode` in your body is not needed. `HttpError<T extends object>`; rendered type `THttpErrorBody<T>` (re-exported). Rewrite every error body (router 404 + non-HttpError 500 included) with `new MoostHttp({ transformErrorBody(body, error, ctx) })` — result must be a plain object with numeric `statusCode` + string `message`, else ignored and logged; with a translator registered the body it gets is already translated by `code` ([core.md](core.md#locale-and-translation)). Uncaught exceptions → HTTP 500. Format (JSON vs HTML) adapts to the `Accept` header.
 
-Conditional requests (automatic, no opt-in): a GET/HEAD `200` with an `ETag` (handler-set or prerendered) or `Last-Modified` → `304` on matching `If-None-Match` / `If-Modified-Since`; a GET/HEAD that would be 2xx → `412` (error body, `no-store`) when `If-Match` (strong compare; compressed responses carry a WEAK tag → `setCompression(false)` on optimistic-concurrency GETs) / `If-Unmodified-Since` fails. Up to and including `0.6.53` only a prerendered ETag gave `304` and a handler-set `ETag` disabled it. Rules: https://wooks.moost.org/webapp/composables/response.html#conditional-get-304
+Conditional requests (automatic, no opt-in): a GET/HEAD `200` with an `ETag` (handler-set or prerendered) or `Last-Modified` → `304` on matching `If-None-Match` / `If-Modified-Since`; a GET/HEAD that would be 2xx → `412` (error body, `no-store`) when `If-Match` (strong compare; compressed responses carry a WEAK tag → `setCompression(false)` on optimistic-concurrency GETs) / `If-Unmodified-Since` fails. Rules: https://wooks.moost.org/webapp/composables/response.html#conditional-get-304
 
 ## Types
 

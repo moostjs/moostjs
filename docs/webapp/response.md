@@ -36,10 +36,6 @@ Without an explicit status, a response gets:
 
 The rule is exported as `getDefaultHttpStatus(method, hasBody)` and the table as `DEFAULT_HTTP_STATUS` (both from `@moostjs/event-http`) — [`@moostjs/swagger`](/swagger/responses) documents responses with the same rule.
 
-::: warning Version note
-Up to and including `0.6.53` (wooks `0.7.x`), PUT defaulted to `201` and PATCH/DELETE with a body to `202`.
-:::
-
 ### Static — `@SetStatus`
 
 When the status code is always the same:
@@ -164,10 +160,6 @@ login() {
 
 `maxAge` takes a time string (`'1h'`, `'30m'`, `'1.5h'`, `'1d12h'`) or a number of **seconds**. The same units apply to `maxAge` / `sMaxage` of a `Cache-Control` object (`useResponse().setCacheControl()`, [static files](./static)). Values render as whole seconds; a cookie `maxAge` of `0` or less renders `Max-Age=0`. A string that is not a time string — including a bare digit string such as `'3600'` — throws a `TypeError`.
 
-::: warning Version note
-Up to and including `0.6.53` (wooks `0.7.x`), a numeric duration was read as milliseconds (`maxAge: 86400` rendered `max-age=86.4`). Remove any `* 1000` you added for that.
-:::
-
 ### Dynamic — `@CookieRef`
 
 ```ts
@@ -188,7 +180,7 @@ login(
 
 ## Response compression
 
-Since `0.6.49` (wooks `0.7.28`), the HTTP adapter can compress response bodies with brotli or gzip, picking the coding from the request's `Accept-Encoding` header. It is **off by default**. Turn it on with the `compression` option of `MoostHttp`, which is passed to wooks' `createHttpApp`:
+The HTTP adapter can compress response bodies with brotli or gzip, picking the coding from the request's `Accept-Encoding` header. It is **off by default**. Turn it on with the `compression` option of `MoostHttp`, which is passed to wooks' `createHttpApp`:
 
 ```ts
 import { MoostHttp } from '@moostjs/event-http'
@@ -335,7 +327,7 @@ throw new HttpError(422, {
 })
 ```
 
-The response body is your object plus `statusCode` (the status you threw) and `error` (the status text). The response format (JSON or HTML) adapts based on the request's `Accept` header.
+The response body is your object plus `statusCode` (the status you threw) and `error` (the status text). In an error interceptor, `error.body` returns that body after an `error instanceof HttpError` check, with `statusCode`, `message` and `error` typed. The response format (JSON or HTML) adapts based on the request's `Accept` header.
 
 ### Error codes and params
 
@@ -368,10 +360,6 @@ async doc(@Param('id') id: string) {
 ```
 
 The full rules (weak/strong comparison, compression and `ETag`, lost-update protection) are in the wooks guide: [Conditional GET](https://wooks.moost.org/webapp/composables/response.html#conditional-get-304).
-
-::: warning Version note
-Up to and including `0.6.53` (wooks `0.7.x`), only a prerendered `ETag` produced a `304`, an `ETag` set by the handler disabled it, and GET/HEAD ignored `If-Match` / `If-Unmodified-Since`.
-:::
 
 ### Error interceptors
 

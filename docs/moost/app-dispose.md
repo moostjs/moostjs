@@ -91,11 +91,6 @@ one. `disposeOnSignals()` registers each listener once per process and re-target
 app, which makes calling it from a re-executing entry safe.
 :::
 
-::: info Added in 0.6.37
-`disposeOnSignals()` is new in 0.6.37. Earlier versions had no helper: the wiring had to be a
-hand-written `process.once(signal, ...)` loop in the entry, with the dev-server caveat above.
-:::
-
 ## Programmatic hooks (`app.addDisposeHook`)
 
 `app.addDisposeHook(fn, { priority? })` is the programmatic counterpart of `@MoostDispose`, for

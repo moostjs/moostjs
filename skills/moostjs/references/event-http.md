@@ -56,7 +56,7 @@ App-level wooks options pass straight through: `trustProxy` (`false` default | h
 | `fetch(request, peer?)` | `Promise<Response \| null>` | in-process route invocation (SSR) / fetch-runtime entry (Bun, Deno, edge); `null` = no route, decided before any event starts, body left unread; `peer: TFetchPeer = { remoteAddress?, encrypted? }` — the connection's peer for a fetch runtime (without it and outside a calling request the client is UNKNOWN: `@Ip()` = `''`, list/predicate `trustProxy` trusts nothing); inside a request it inherits the caller's client + locale |
 | `request(input, init?)` | `Promise<Response \| null>` | convenience fetch; relative paths prefixed with `http://localhost` |
 | `invoke(method, path, { body?, rawBody?, contentType?, isolate?, prepare? })` | `Promise<R>` | run another route's full pipeline INSIDE the current request; resolves to the handler's value / rejects with its error (guard `reply(err)` too); 404 `HttpError` when no route. See gotcha 9 |
-| `withHttpContext(req, res, fn)` | `Promise<{ result, response }>` | run `fn` inside an HTTP context seeded from a real `(req, res)`, no route dispatch — nested `fetch()` inherits identity; ≥ 0.7.20 wooks (see [Local fetch / SSR](#local-fetch--ssr)) |
+| `withHttpContext(req, res, fn)` | `Promise<{ result, response }>` | run `fn` inside an HTTP context seeded from a real `(req, res)`, no route dispatch — nested `fetch()` inherits identity (see [Local fetch / SSR](#local-fetch--ssr)) |
 
 ### Integrating with existing server
 
@@ -173,7 +173,7 @@ await http.request('/api/users', { method: 'GET' })            // convenience
 
 When called from within an HTTP context, identity headers are auto-forwarded from the parent context (default set: `authorization`, `cookie`, `accept-language`, `x-forwarded-for`, `x-request-id`), and `Set-Cookie` from the inner call propagates back onto the parent response. Customize via the `forwardHeaders` option (`string[]` or `false` to disable) in `new MoostHttp(wooksHttpOptions)`. Headers already set on the programmatic request are never overwritten.
 
-**`forwardHeaders` REPLACES the default list** — a bare `['my-header']` silently drops `authorization`/`cookie`. To extend: `forwardHeaders: [...DEFAULT_FORWARD_HEADERS, 'cloudfront-viewer-address']` (`import { DEFAULT_FORWARD_HEADERS } from '@moostjs/event-http'` — re-exported since 0.7.8; earlier: from `@wooksjs/event-http`).
+**`forwardHeaders` REPLACES the default list** — a bare `['my-header']` silently drops `authorization`/`cookie`. To extend: `forwardHeaders: [...DEFAULT_FORWARD_HEADERS, 'cloudfront-viewer-address']` (`import { DEFAULT_FORWARD_HEADERS } from '@moostjs/event-http'`).
 
 ### `withHttpContext(req, res, fn)` — identity for non-routed work
 
@@ -188,7 +188,7 @@ for (const cookie of response.getSetCookieStrings()) res.appendHeader('set-cooki
 
 ### `enableLocalFetch(http)` — patch `globalThis.fetch`
 
-Routes `/…` through MoostHttp; non-matching requests fall through to the original fetch with the body intact (up to 0.6.50 a `Request` with a body failed there: `Body has already been read`).
+Routes `/…` through MoostHttp; non-matching requests fall through to the original fetch with the body intact.
 
 ```ts
 const teardown = enableLocalFetch(http)
@@ -198,7 +198,7 @@ teardown()  // restore original fetch
 
 ## Re-exports
 
-From `@moostjs/event-http`: `httpKind`, `HttpError`, `useHttpContext`, `DEFAULT_FORWARD_HEADERS` and `securityHeaders(opts?)` (+ type `SecurityHeadersOptions`; 0.7.8+ — before, import from `@wooksjs/event-http`; `securityHeaders()` = recommended response security headers for `new MoostHttp({ defaultHeaders })` or the vite plugin's `headers`), `isCompressibleType` (default compression filter, see [http-response.md](http-response.md#response-compression)), `prerenderJson` (re-exported from `@wooksjs/event-http`; `prerenderJson(obj, { etag?: true })` serializes a long-lived response object once and reuses the JSON whenever a handler returns that same object — with `etag`, a matching `If-None-Match` on a GET/HEAD 200 answers `304`; never mutate a registered object). `MoostHttp` implements `TMoostAdapter<THttpHandlerMeta>` — `THttpHandlerMeta` (`{ method, path }`) is exported for code that inspects or extends the adapter.
+From `@moostjs/event-http`: `httpKind`, `HttpError`, `useHttpContext`, `DEFAULT_FORWARD_HEADERS` and `securityHeaders(opts?)` (+ type `SecurityHeadersOptions`; `securityHeaders()` = recommended response security headers for `new MoostHttp({ defaultHeaders })` or the vite plugin's `headers`), `isCompressibleType` (default compression filter, see [http-response.md](http-response.md#response-compression)), `prerenderJson` (re-exported from `@wooksjs/event-http`; `prerenderJson(obj, { etag?: true })` serializes a long-lived response object once and reuses the JSON whenever a handler returns that same object — with `etag`, a matching `If-None-Match` on a GET/HEAD 200 answers `304`; never mutate a registered object). `MoostHttp` implements `TMoostAdapter<THttpHandlerMeta>` — `THttpHandlerMeta` (`{ method, path }`) is exported for code that inspects or extends the adapter.
 
 ## Gotchas
 
@@ -209,5 +209,5 @@ From `@moostjs/event-http`: `httpKind`, `HttpError`, `useHttpContext`, `DEFAULT_
 5. Decorator import sources (`moost` vs `@moostjs/event-http`): see [http-request.md](http-request.md#table).
 6. Default 404 handler runs through the global interceptor chain — but only when `MoostHttp` creates its own Wooks app; when you pass a pre-built `WooksHttp` instance, configure `onNotFound` on it yourself.
 7. `forwardHeaders: ['x']` replaces the default identity set (silent loss of `authorization`/`cookie` forwarding) — spread `DEFAULT_FORWARD_HEADERS` to extend.
-8. In-process calls with **no** caller HTTP context (and no `peer`) arrive anonymous with an UNKNOWN client — `@Ip()` = `''` (up to and including `0.6.53`: fake `127.0.0.1`) — per-IP rate limiting then buckets every such call (e.g. all SSR renders fleet-wide) under one subject. Wrap the caller in `withHttpContext` (or upgrade `@moostjs/vite` past 0.6.30, which does it for SSR).
+8. In-process calls with **no** caller HTTP context (and no `peer`) arrive anonymous with an UNKNOWN client — `@Ip()` = `''` — per-IP rate limiting then buckets every such call (e.g. all SSR renders fleet-wide) under one subject. Wrap the caller in `withHttpContext` (`@moostjs/vite` does it for SSR renders).
 9. `invoke()`: the route sees ITS body (`body` → `@Body`/`useBody`/`@RawBody`/`rawBody()`; none given → empty, never the caller's), own route params / controller context / `FOR_EVENT` scope (released when the handler settles), but the CALLER's request, headers, URL, query. Status/headers/cookies it sets are discarded (detached response); `getRawRes()` writes still hit the caller's socket. `prepare(ctx)` gets the route's child context (seed slots / read what the route left after it settled). Get the adapter with `useControllerContext().instantiate(MoostHttp)`.

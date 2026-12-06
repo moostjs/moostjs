@@ -136,10 +136,8 @@ const errorFormatter = defineErrorInterceptor((error, reply, original) => {
 
 Since hooks run in the reverse of the priority order, an error raised by an after hook reaches the error hooks of interceptors with a **lower** priority value (outer), not ones that already ran. A `CATCH_ERROR` interceptor sees errors raised by after hooks at `AFTER_ALL`, which run first — put an after hook that may throw there.
 
-::: warning Changed after 0.6.53 — check interceptors that relied on the old behaviour
-Up to and including `0.6.53`, every after/error hook received the original value (a `reply()` did not reach later hooks), the error hooks ran only when the handler failed, and an error thrown in an after hook skipped every error hook. With the chain:
-
-- **An outer error-only hook (a logger, an audit trail) no longer sees an error that an inner hook recovered.** Once a `CATCH_ERROR` hook replies with an error body, the interceptors outside it run their `after` hook with that body, not their `error` hook. A logger that must see every failure should read the third argument, `original` (class-based: `useInterceptOriginal()`), in both hooks:
+::: warning What the chain means for logging and wrapping interceptors
+- **An outer error-only hook (a logger, an audit trail) does not see an error that an inner hook recovered.** Once a `CATCH_ERROR` hook replies with an error body, the interceptors outside it run their `after` hook with that body, not their `error` hook. A logger that must see every failure should read the third argument, `original` (class-based: `useInterceptOriginal()`), in both hooks:
 
   ```ts
   const audit = defineInterceptor({
@@ -152,8 +150,8 @@ Up to and including `0.6.53`, every after/error hook received the original value
   }, TInterceptorPriority.BEFORE_ALL)
   ```
 
-- **An outer `after` envelope now wraps error bodies.** An after hook that wraps responses (`reply({ data: response })`) also wraps the body a `CATCH_ERROR` hook recovered with. Check `original instanceof Error` to skip them.
-- **An Error replied by an error hook stays an error.** After the handler throws, `reply(new HttpError(...))` in an error hook is now thrown, as the handler's error was (it used to be returned). HTTP answers the same; CLI and workflow adapters now see a thrown error.
+- **An outer `after` envelope also wraps error bodies.** An after hook that wraps responses (`reply({ data: response })`) also wraps the body a `CATCH_ERROR` hook recovered with. Check `original instanceof Error` to skip them.
+- **An Error replied by an error hook stays an error.** After the handler throws, `reply(new HttpError(...))` in an error hook is thrown, as the handler's error was. An HTTP client gets the error response; CLI and workflow adapters receive the thrown error.
 - **A hook that throws anything (even a non-Error) switches to error hooks.**
 :::
 

@@ -22,7 +22,7 @@ Install or update the required packages:
 pnpm add @moostjs/event-wf@latest
 ```
 
-The outlet APIs come from the underlying packages (`@moostjs/event-wf` `0.7.7` depends on `@prostojs/wf` `^0.3.1` and `@wooksjs/event-wf` `^0.8.4`), but everything is re-exported from `@moostjs/event-wf` — you only need one import source, and you don't install those packages yourself.
+The outlet APIs come from the underlying packages (`@prostojs/wf` and `@wooksjs/event-wf`), but everything is re-exported from `@moostjs/event-wf` — you only need one import source, and you don't install those packages yourself.
 
 ## Quick Example
 
@@ -119,7 +119,7 @@ It routes through `MoostWf.start()` and `resume()` internally, so all Moost DI, 
 
 `resumeOnly` lists flows that may be **resumed but never started** through this trigger, for example an invite an admin starts with [`wf.mint()`](/wf/api#mint-options) and the user resumes from an emailed link. A start of a listed flow is refused even when `allow` also lists it, and a resume is admitted without an `allow` entry. `block` wins over both. The full matching rules are in the wooks guide: [Access Control](https://wooks.moost.org/wf/outlets.html#access-control).
 
-`startOnly` (since `0.7.7`) is the mirror: flows that may be **started but never resumed** through this trigger, for example an invite an admin starts on a protected route whose emailed link is accepted only on the public trigger. A resume of a listed flow is refused even when `allow` also lists it, and the token is not consumed, so it still works on the trigger that admits it; a start is admitted without an `allow` entry. `block` wins over both, and a flow listed in both `resumeOnly` and `startOnly` can be neither started nor resumed. A `startOnly` flow can never be resumed through the same trigger, so it fits flows whose first pause hands the token to another trigger; a flow that asks the starter for more input on the same route would be refused there.
+`startOnly` is the mirror: flows that may be **started but never resumed** through this trigger, for example an invite an admin starts on a protected route whose emailed link is accepted only on the public trigger. A resume of a listed flow is refused even when `allow` also lists it, and the token is not consumed, so it still works on the trigger that admits it; a start is admitted without an `allow` entry. `block` wins over both, and a flow listed in both `resumeOnly` and `startOnly` can be neither started nor resumed. A `startOnly` flow can never be resumed through the same trigger, so it fits flows whose first pause hands the token to another trigger; a flow that asks the starter for more input on the same route would be refused there.
 
 The trigger **throws** its refusals as `HttpError`s with a `code` and an English `message`, so they reach your error interceptors and can be translated by code:
 
@@ -133,15 +133,11 @@ The trigger **throws** its refusals as `HttpError`s with a `code` and an English
 | `WF_NOT_FOUND` | 404 | with `allow` / `resumeOnly` / `startOnly` / `block` set, `wfid` resolves to no flow |
 | `WF_UNKNOWN_OUTLET` | 500 | a step paused on an outlet the trigger does not have |
 
-The table is exported as `WF_TRIGGER_ERRORS` (type `WfTriggerErrorCode`) from `@moostjs/event-wf`. Clients reading `body.message ?? body.error` work with old and new servers.
-
-::: warning Version note
-Up to and including `0.6.53` (wooks `0.7.x`), refusals were *returned* as `{ error: '…' }` bodies (bypassing error interceptors), `allow` / `block` were not checked on resume, and `allow: []` allowed every workflow.
-:::
+The table is exported as `WF_TRIGGER_ERRORS` (type `WfTriggerErrorCode`) from `@moostjs/event-wf`.
 
 ### Refusing a resume with `beforeResume`
 
-The access lists judge only the flow. For a check that depends on the paused state, pass `beforeResume(state, { strategy })` (since `0.7.7`). It is called on every resume, inside `around`, after the access lists admitted the token and **before** the token is consumed. `state` is the paused state the token points at; `strategy` is the name of the strategy that holds it (the token's `<name>.` prefix, `'default'` with a single strategy). Throw to refuse: the error propagates from `handleOutlet()` unchanged (to your error interceptors, like the trigger's own refusals), nothing runs, and the token is not consumed, so it stays usable.
+The access lists judge only the flow. For a check that depends on the paused state, pass `beforeResume(state, { strategy })`. It is called on every resume, inside `around`, after the access lists admitted the token and **before** the token is consumed. `state` is the paused state the token points at; `strategy` is the name of the strategy that holds it (the token's `<name>.` prefix, `'default'` with a single strategy). Throw to refuse: the error propagates from `handleOutlet()` unchanged (to your error interceptors, like the trigger's own refusals), nothing runs, and the token is not consumed, so it stays usable.
 
 ```ts
 import { HttpError } from '@moostjs/event-http'
@@ -218,7 +214,7 @@ With `EncapsulatedStateStrategy` the token IS the state — `consume()` is a sta
 
 **Fail-closed on unexpected errors.** The engine re-persists under the same handle only **after** the step returns. An unexpected throw during resume skips that re-persist — the handle is gone and the user must restart the workflow. This is the security-preferred behavior (no lingering replayable token after a failed attempt). For expected validation failures (wrong password, invalid input, rate limit), return an outlet signal from the step handler instead of throwing — the engine re-persists under the same handle on the re-pause, and the same `wfs` keeps working. To let clients retry after an unexpected failure (a database timeout, say), opt in with [`restoreOnError`](#configuration): the pre-step state is re-persisted under the same token.
 
-**Replay protection.** Single-use rotation at the transport layer is no longer the model. The workflow record itself advances after each successful step, so a replayed token resumes from the current step, not a previous one — there is no way to re-execute a past step via the token. Steps with non-idempotent side effects should still guard themselves at the step layer (idempotency keys in the form payload, advance counters, etc.); do not rely on token rotation for replay safety. Rotation does matter when a copy of the token stays behind while its holder gains privileges, for example an emailed invitation link after the invitee set a password: [renew the token](#renewing-the-token) in that step.
+**Replay protection.** It does not rely on single-use rotation at the transport layer: the workflow record itself advances after each successful step, so a replayed token resumes from the current step, not a previous one — there is no way to re-execute a past step via the token. Steps with non-idempotent side effects should still guard themselves at the step layer (idempotency keys in the form payload, advance counters, etc.); do not rely on token rotation for replay safety. Rotation does matter when a copy of the token stays behind while its holder gains privileges, for example an emailed invitation link after the invitee set a password: [renew the token](#renewing-the-token) in that step.
 
 ### Out-of-Band Outlets
 
@@ -229,17 +225,17 @@ An outlet's `tokenDelivery` field controls whether the `wfs` token is returned t
 
 Any custom outlet whose resumer is a different principal than the HTTP caller MUST declare `'out-of-band'`, otherwise the caller receives a token they shouldn't have — a privilege escalation vector.
 
-An out-of-band pause always gets a **new** token, even when the trigger would otherwise re-use the incoming one. This needs `@wooksjs/event-wf` 0.8.6 or later (moost 0.7.10). Before that version, an out-of-band pause reached by a resume on the same strategy delivered the caller's own token.
+An out-of-band pause always gets a **new** token, even when the trigger would otherwise re-use the incoming one.
 
 For example, an admin fills an invitation form and submits it with their own `wfs`, so the run pauses on the email outlet. The invitee gets a fresh token, and the admin cannot continue the invitee's run:
 
 - With `HandleStateStrategy`, the admin's token stops working (410 `WF_EXPIRED`).
 - With `EncapsulatedStateStrategy`, the admin's token cannot be invalidated. It still replays the state from before the submit, so it can send more emails, but it never reaches the invitee's state.
-- With `token.write: 'cookie'`, the trigger also expires the admin's token cookie, so that browser can start a new run. It does the same when a resume finishes the run. A start (`wfid`) whose only token is a dead cookie ignores that token and starts. A resume with a dead cookie still gets 410, and its cookie is left alone. Send `wfid` only to start. A client that resumes through the cookie by sending `wfid` forks a **new** run if another request of the same run is in flight, because that request has consumed the token. `@atscript/vue-wf` `start()` does this with cookie transport to resume after a reload. It is the same browser and principal, so nothing is bypassed, but clients should not start while a request of the run is in flight. Give each cookie trigger that does not share `state` its own `token.name`. The full rules are in the wooks guide: [Token Configuration](https://wooks.moost.org/wf/outlets.html#token-configuration).
+- With `token.write: 'cookie'`, the trigger also expires the admin's token cookie (when it holds exactly the resumed token), so that browser can start a new run. It does the same when a resume finishes the run. A start (`wfid`) whose only token is a dead cookie ignores that token and starts. A resume with a dead cookie still gets 410, and its cookie is left alone. Send `wfid` only to start. A client that resumes through the cookie by sending `wfid` forks a **new** run if another request of the same run is in flight, because that request has consumed the token. `@atscript/vue-wf` `start()` does this with cookie transport to resume after a reload. It is the same browser and principal, so nothing is bypassed, but clients should not start while a request of the run is in flight. Give each cookie trigger that does not share `state` its own `token.name`. The full rules are in the wooks guide: [Token Configuration](https://wooks.moost.org/wf/outlets.html#token-configuration).
 
-#### What the waiting page can no longer do
+#### What the waiting page cannot do
 
-After the resume that sends the email, the page that made the request holds a spent token. Flows that relied on that page continuing the run now get 410:
+After the resume that sends the email, the page that made the request holds a spent token. Anything that relies on that page continuing the run gets 410:
 
 - A **Resend** button on the "check your inbox" page that resumes the same run. Start a new run instead. The earlier link stays valid until it expires, unless your app records the token it sent and revokes it with `strategy.consume(handle)` (the part after the first `.`).
 - **Polling** the run for completion from the waiting page. Poll your own app state instead, for example a record the last step writes.
@@ -337,8 +333,8 @@ const state = new HandleStateStrategy({ store, hashHandles: true })
 ```
 
 - **`true`** — store keys are `wfh1_` + SHA-256 of the handle. **`{ secret }`** — `wfk1_` + HMAC-SHA-256; use it when a custom `generateHandle` produces guessable handles. Changing or removing the secret invalidates every open handle.
-- **New handles** from the default generator are 22 URL-safe characters instead of a UUID; don't parse their shape.
-- **Upgrading.** Entries stored before hashing was on keep their raw key. With the default generator they still resume: the first resume reads the raw key once and moves the entry to the hashed key (or consumes it if the flow finishes); the handle doesn't change. With a custom `generateHandle` the fallback is off unless you pass `legacyHandle: (token) => boolean` matching exactly the handles you issued (`rawFallback: true` without it throws). `rawFallback: false` turns the fallback off. Give flows a TTL so pre-upgrade entries expire.
+- **Handle shape.** With hashing on, the default generator issues handles of 22 URL-safe characters instead of a UUID; don't parse their shape.
+- **Turning hashing on for an existing store.** Entries stored before hashing was on keep their raw key. With the default generator they still resume: the first resume reads the raw key once and moves the entry to the hashed key (or consumes it if the flow finishes); the handle doesn't change. With a custom `generateHandle` the fallback is off unless you pass `legacyHandle: (token) => boolean` matching exactly the handles you issued (`rawFallback: true` without it throws). `rawFallback: false` turns the fallback off. Give flows a TTL so those raw-key entries expire.
 - **Revoking a link.** Call `consume(handle)` on the strategy that issued it: it deletes the entry under its hashed key, and under the raw key while the raw-key fallback is on. The handle is the part of the `wfs` after the first `.` (the strategy name, see [Named Strategy Registry](#named-strategy-registry)).
 
 ```ts
@@ -354,8 +350,6 @@ import { hashWfHandle } from '@moostjs/event-wf'
 await store.delete(hashWfHandle(handle, process.env.WF_HANDLE_SECRET!))
 await store.delete(handle) // pre-hashing entry
 ```
-
-In `0.7.0`–`0.7.3`, `@moostjs/event-wf` does not export `hashWfHandle` or `WfHandleHashOptions`: add `@prostojs/wf@^0.3.0` to your dependencies and import them from `@prostojs/wf/outlets`. `0.6.x` uses `@prostojs/wf` 0.2, which has no handle hashing.
 
 ### When a paused state expires
 
@@ -375,7 +369,7 @@ state.expiresAtFor({ ttl: 0 }) // 0: never expires
 
 The built-in strategies also expose their `defaultTtl`. [`wf.mint()`](/wf/api#mint-options) already returns the `expiresAt` of the token it mints.
 
-A custom strategy can apply the same rules with [`resolveExpiresAt(options, defaultTtl, now?)`](/wf/api#resolveexpiresat-options-defaultttl-now) — note it returns `undefined`, not `0`, for a state that never expires. `resolveExpiresAt` and the [`WfPersistOptions`](/wf/api#wfpersistoptions) type are exported from `@moostjs/event-wf` since `0.7.6`; `expiresAtFor()` and `defaultTtl` come with `@prostojs/wf` `0.3.1`, which `0.7.6` depends on.
+A custom strategy can apply the same rules with [`resolveExpiresAt(options, defaultTtl, now?)`](/wf/api#resolveexpiresat-options-defaultttl-now) — note it returns `undefined`, not `0`, for a state that never expires. `resolveExpiresAt` and the [`WfPersistOptions`](/wf/api#wfpersistoptions) type are exported from `@moostjs/event-wf`.
 
 ### Named Strategy Registry
 
@@ -419,7 +413,7 @@ To inspect the active name from within a step, use `useWfStrategy().current()`.
 
 ### Renewing the Token
 
-One `wfs` stays valid for the whole run, which is wrong for a step that raises the privilege of whoever holds the token. For example, once an invitee has set a password, the emailed invitation link must no longer continue the flow; only the client that got this response should. Call `renewStateToken()` in that step, the way you would rotate a session id after login. It needs `@wooksjs/event-wf` 0.8.6 or later.
+One `wfs` stays valid for the whole run, which is wrong for a step that raises the privilege of whoever holds the token. For example, once an invitee has set a password, the emailed invitation link must no longer continue the flow; only the client that got this response should. Call `renewStateToken()` in that step, the way you would rotate a session id after login.
 
 ```ts
 import { outletHttp, renewStateToken, Step, WorkflowParam } from '@moostjs/event-wf'
@@ -526,7 +520,7 @@ async sendVerification(@WorkflowParam('context') ctx: TRegistrationContext) {
 
 When the user clicks the link, the `wfs` token in the query string resumes the workflow — `token.read` includes `'query'` by default for exactly this case. Make sure the trigger endpoint also accepts GET requests (see the [complete example](#complete-example-auth-workflows)).
 
-The emailed token is always a new one, and the page whose request sent the email cannot continue the run (410). So a "Resend" button on the waiting page, polling the run from it, or typing an emailed code into it does not work. See [What the waiting page can no longer do](#what-the-waiting-page-can-no-longer-do).
+The emailed token is always a new one, and the page whose request sent the email cannot continue the run (410). So a "Resend" button on the waiting page, polling the run from it, or typing an emailed code into it does not work. See [What the waiting page cannot do](#what-the-waiting-page-cannot-do).
 
 ### Custom Outlets
 
@@ -822,7 +816,7 @@ current() // → 'mem'
 swap('kv') // or use the sugar: swapStrategy('kv')
 ```
 
-Only the name format is validated here (`/^[A-Za-z0-9_-]+$/`); existence in the trigger's registry is validated at pause time.
+Only the name format is validated here (`/^[A-Za-z0-9_-]+$/`); existence in the trigger's registry is validated at pause time. `current()` and `swap()` throw outside a workflow run, and `current()` also throws in a run started without a strategy name (a `wf.start()` without `strategy`). The name travels in a copy of `inputRequired`, so the outlet object a step returned is never modified.
 
 `renewToken()` (sugar: `renewStateToken()`) makes the pause that ends the current request persist under a new state token. See [Renewing the Token](#renewing-the-token).
 

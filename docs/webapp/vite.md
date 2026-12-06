@@ -61,7 +61,7 @@ app.init()
 
 Run `vite dev` to start, `vite build` for production.
 
-`vite build` targets `node20` — the oldest Node.js line Vite 8 runs on — whichever Node runs the build, so the built server runs on Node 20.19+ and every newer version; set `build.target` to target another one. Up to and including `0.7.12` the default was a bare `'node'`, which Vite 8 rejects with `All version numbers must be in the format "X", "X.Y", or "X.Y.Z"`: on those versions set `build.target` yourself (e.g. `'node22'`).
+`vite build` targets `node20` — the oldest Node.js line Vite 8 runs on — whichever Node runs the build, so the built server runs on Node 20.19+ and every newer version; set `build.target` to target another one.
 
 ## Middleware Mode
 
@@ -94,14 +94,6 @@ Set `prefixFallthrough: true` to let unmatched routes under the prefix fall thro
 
 Omitting `prefix` sends every request through Moost first; unmatched routes fall through to the frontend (Vite in dev, static/SSR in prod). Dev and prod route identically either way.
 
-::: warning Version note
-Up to and including `0.6.53`, an unmatched route under `prefix` fell through to the frontend (the SPA shell answered `200`). Set `prefixFallthrough: true` to keep that behaviour.
-:::
-
-::: warning Version note
-Up to and including `0.6.26`, `prefix` accepted only a single string, and the generated production server silently defaulted an omitted `prefix` to `'/api'` — a config that worked in dev could lose root-mounted routes (e.g. `/.well-known/*`) in production. On those versions, always set `prefix` explicitly.
-:::
-
 ## SSR Mode
 
 Add `ssrEntry` to enable server-side rendering:
@@ -123,32 +115,11 @@ moostVite({
 
 Omit `ssrEntry` for SPA mode — the production build still generates a server for static files and API routes, just without server-side rendering.
 
-::: warning Version note
-Up to and including `0.6.40`, the production server of a build without `ssrEntry` crashed on start with `ReferenceError: __MOOST_SSR_OUTLET__ is not defined`. On those versions, define the four SSR constants yourself in `vite.config.ts`:
-
-```ts
-environments: {
-  ssr: {
-    define: {
-      __MOOST_SSR_ENTRY__: 'undefined',
-      __MOOST_SSR_OUTLET__: JSON.stringify('<!--ssr-outlet-->'),
-      __MOOST_SSR_STATE__: JSON.stringify('<!--ssr-state-->'),
-      __MOOST_SSR_HEAD__: JSON.stringify('<!--ssr-head-->'),
-    },
-  },
-},
-```
-:::
-
-::: warning Version note
-Up to and including `0.6.53`, `sirv` (the static file server of the generated production server) was an optional peer dependency of `@moostjs/vite`: a SPA or SSR build failed with `Could not resolve "sirv"` unless the app listed `sirv` in its own `dependencies`. It is now a regular dependency of `@moostjs/vite`.
-:::
-
 Your `entry-server.ts` `render(url)` can return per-page `<head>` tags, an HTTP status, headers and a CSP nonce, not just HTML and state — see [the render contract](/webapp/ssr#the-render-contract). See [Vue + Moost (SSR)](/webapp/ssr) for the full guide.
 
 ## Compression and Caching
 
-Since `0.6.49`, the production build compresses static files ahead of time, and the generated server sends cache headers. Both are on by default in middleware mode, so a plain `vite build` + `node dist/server/server.js` gets them without any configuration.
+The production build compresses static files ahead of time, and the generated server sends cache headers. Both are on by default in middleware mode, so a plain `vite build` + `node dist/server/server.js` gets them without any configuration.
 
 **Precompression.** After the client build, the plugin writes a brotli (`.br`, quality 11) and a gzip (`.gz`, level 9) copy next to every compressible file in `dist/client/` — JS, CSS, HTML, SVG, JSON, text, XML, WASM — including files copied from `public/`. Files under 1 KiB, source maps (only devtools fetch them), images and already-compressed formats (`woff2`, `png`, …) are skipped, and a copy is kept only when it is smaller than the original. The server picks the copy the browser accepts (`Accept-Encoding`) and answers with `Content-Encoding` and `Vary: Accept-Encoding`. Brotli 11 is too slow to run per request, but it runs once at build time.
 
@@ -192,7 +163,7 @@ The same settings can be overridden at runtime in a [custom server entry](#custo
 
 **Dynamic responses.** API responses and SSR-rendered HTML are produced per request, so precompression does not cover them.
 
-- **API responses:** since `0.6.49` (wooks `0.7.28`) the HTTP adapter compresses them itself. Turn it on in your app with `new MoostHttp({ compression: true })` and control single handlers with `@Compress()` / `@Compress(false)`. See [Response compression](/webapp/response#response-compression).
+- **API responses:** the HTTP adapter compresses them itself. Turn it on in your app with `new MoostHttp({ compression: true })` and control single handlers with `@Compress()` / `@Compress(false)`. See [Response compression](/webapp/response#response-compression).
 - **SSR-rendered HTML** is sent by the generated server, outside the Moost app, so the adapter option does not cover it. To compress it, add a compression middleware in a custom server entry (`app.use(compression())`, see below). Precompressed static files and API responses compressed by the adapter already carry `Content-Encoding`, and such middleware leaves them alone. It does compress the API responses the adapter left alone, `@Compress(false)` ones included — mount it so it skips the API prefix if you rely on `@Compress(false)`.
 
 ::: warning
@@ -201,13 +172,9 @@ The same settings can be overridden at runtime in a [custom server entry](#custo
 - Building with another compression plugin is harmless: a file that already has a `.br`/`.gz` copy is left alone.
 :::
 
-::: info Version note
-Up to and including `0.6.48`, the generated server sent no `Cache-Control` and no `ETag` (so no `304`), never served compressed files, and in SSR mode answered `GET /index.html` with the raw template, unfilled `<!--ssr-outlet-->` markers included.
-:::
-
 ## Response Headers
 
-Since `0.7.8`. Security headers such as `X-Frame-Options` belong on every response, the HTML documents above all. The HTTP adapter's `defaultHeaders` reach only Moost routes; SSR pages, the SPA shell and static files are sent by the server around the app. Set them for the whole server with the `headers` option (middleware mode):
+Security headers such as `X-Frame-Options` belong on every response, the HTML documents above all. The HTTP adapter's `defaultHeaders` reach only Moost routes; SSR pages, the SPA shell and static files are sent by the server around the app. Set them for the whole server with the `headers` option (middleware mode):
 
 ```ts
 moostVite({
@@ -279,7 +246,7 @@ const app = await createSSRServer()
 await app.listen()
 ```
 
-`createSSRServer` handles dev/prod automatically. It accepts an optional options object (`TSSRServerOptions`) to override what the plugin configured: `entry`, `ssrEntry`, `prefix`, `prefixFallthrough`, `port`, `host`, `clientDir`, `ssrOutlet`, `ssrState`, `ssrHead`, `ssrFetchForwarding`, `headers` (see [Response Headers](#response-headers)), and (production only, since `0.6.49`) `precompressed` and `cacheControl` — see [Compression and Caching](#compression-and-caching). In production, anything you don't override comes from values baked in at build time. The returned handle (`TSSRServer`) exposes `use(middleware)` for Connect-style middleware and `listen(port?, host?)`.
+`createSSRServer` handles dev/prod automatically. It accepts an optional options object (`TSSRServerOptions`) to override what the plugin configured: `entry`, `ssrEntry`, `prefix`, `prefixFallthrough`, `port`, `host`, `clientDir`, `ssrOutlet`, `ssrState`, `ssrHead`, `ssrFetchForwarding`, `headers` (see [Response Headers](#response-headers)), and (production only) `precompressed` and `cacheControl` — see [Compression and Caching](#compression-and-caching). In production, anything you don't override comes from values baked in at build time. The returned handle (`TSSRServer`) exposes `use(middleware)` for Connect-style middleware and `listen(port?, host?)`.
 
 **Middleware order.** `use()` middlewares run in the order you add them, after the `headers` option (so a middleware can replace those headers) and before Moost routes, static files and the SSR page or SPA shell — in dev also before Vite's module and file serving. Only Vite's own request checks (malformed requests, host validation, CORS) run earlier in dev. A middleware that answers the request (without calling `next()`) ends it there. The order is the same in dev and in production.
 
@@ -294,10 +261,6 @@ await app.listen()
 
 ::: tip
 `serverEntry` is only used during `vite build`. In dev, the plugin handles SSR/SPA fallback directly. If you need your custom middleware in dev too, run `tsx server.ts` instead of `vite`: in dev, `createSSRServer()` starts Vite from your `vite.config.ts` and runs the `use()` middlewares ahead of Vite's own.
-:::
-
-::: warning Version note
-Up to and including `0.7.7`, `use()` middlewares in dev (`tsx server.ts`) ran after Vite's own middlewares and the SSR page, so they never saw page, static-file or route requests. Production was not affected.
 :::
 
 ## Hot Module Replacement
@@ -324,10 +287,6 @@ Everything rebuilt is disposed first (above). A singleton with none of those dep
 
 Dependency-based rebuilding reads constructor parameter types from decorator metadata. A parameter whose type is imported with `import type` (or is an interface) is invisible to it, so the consumer is kept even when its dependency is rebuilt — import classes you inject as values.
 
-::: info Since 0.6.38
-Earlier versions stopped the cascade after one level: in `Moost → Database → Repository → Worker` the `Worker` survived holding the disposed `Database` (on every other reload). And with `@prostojs/infact` 0.5.0 a class-level `@Provide` factory ran once per process, so a controller rebuilt after a reload was still injected what the first boot resolved — for example a table bound to a closed connection. 0.6.38 depends on infact 0.5.1, which re-runs factories after each reload.
-:::
-
 For production shutdown, where no reload ever happens, call [`app.disposeOnSignals()`](/moost/app-dispose#graceful-shutdown) in the entry: it runs the same hooks on SIGTERM/SIGINT, and unlike a hand-written `process.once(...)` it registers one listener per process, so the dev server re-executing the entry re-targets it instead of stacking one handler per reload. Under the dev server Vite's own SIGTERM listener closes the server and exits, which can race `dispose()`; SIGINT (Ctrl-C) is untouched by Vite.
 
 Files outside the entry graph never touch the Moost app:
@@ -335,7 +294,7 @@ Files outside the entry graph never touch the Moost app:
 - **Client-side modules** (composables, stores, anything only the browser imports) keep Vite's regular HMR — browser updates flow as in any Vite app while the API keeps serving.
 - **SSR render modules** (the `ssrEntry` graph) are refreshed by Vite's default invalidation, so the next server-rendered page picks them up without rebooting Moost.
 
-Restarting the dev server (`server.restart()`, or `r` + Enter) rebuilds and disposes every instance. Up to and including `0.6.40` a restart disposed nothing, and the restarted app's `listen()` bound the app's own port for real (`EADDRINUSE`, or a dev process that never exits).
+Restarting the dev server (`server.restart()`, or `r` + Enter) rebuilds and disposes every instance.
 
 If a server edit breaks the app (e.g. a syntax error), requests matching `prefix` (or all requests when no `prefix` is set) answer `502` with the load error instead of falling through to the frontend; the next edit retries the reload.
 
@@ -346,10 +305,6 @@ A reload is not finished when the entry has *run* — it is finished when the ap
 That is why the documented entry order — `app.adapter(http).listen(port)` followed by an un-awaited `app.init()` — is fine under the dev server: the plugin, not the entry, owns the waiting.
 
 If `init()` **rejects** (a bind error, a DI audit error, a throwing `@MoostInit` hook), the plugin logs `✖️  Moost app init failed: <message>` and answers `502` with `Moost app failed to load: <message>` for matching requests — even though `listen()` already handed it a middleware. Without that gate a half-booted app answers `200` for the handful of routes bound before the failure and lets the rest fall through to the SPA fallback. The next edit retries, exactly like a failed reload.
-
-::: info Since 0.6.37
-Earlier versions awaited only the entry's module evaluation: a rejecting `init()` went unobserved, and requests could be served by a partially bound app.
-:::
 
 ## Options
 
@@ -374,9 +329,9 @@ Earlier versions awaited only the entry's module evaluation: a rejecting `init()
 | `ssrHead` | `string` | `'<!--ssr-head-->'` | HTML placeholder for SSR-rendered `<head>` tags — place inside `<head>` (see [render contract](/webapp/ssr#the-render-contract)) |
 | `serverEntry` | `string` | — | Custom production server entry file (e.g. `'./server.ts'`) |
 | `ssrExternal` | `string[]` | — | Packages to keep external in the middleware-mode SSR build (concatenated with `cfg.ssr.external`). See [SSR Bundle Size](#ssr-bundle-size). |
-| `precompress` | `boolean \| object` | `true` | Since `0.6.49`. Middleware mode: write `.br`/`.gz` copies of compressible client files after `vite build` and serve them from the generated server. See [Compression and Caching](#compression-and-caching). |
-| `cacheControl` | `boolean \| object` | `true` | Since `0.6.49`. Middleware mode: `Cache-Control` policy of the generated server (`immutable` hashed assets, `no-cache` for other files and HTML). See [Compression and Caching](#compression-and-caching). |
-| `headers` | `Record<string, string>` | — | Since `0.7.8`. Middleware mode: headers set first on every response (Moost routes, SSR pages, SPA shell, static files), in dev and in the generated server. See [Response Headers](#response-headers). |
+| `precompress` | `boolean \| object` | `true` | Middleware mode: write `.br`/`.gz` copies of compressible client files after `vite build` and serve them from the generated server. See [Compression and Caching](#compression-and-caching). |
+| `cacheControl` | `boolean \| object` | `true` | Middleware mode: `Cache-Control` policy of the generated server (`immutable` hashed assets, `no-cache` for other files and HTML). See [Compression and Caching](#compression-and-caching). |
+| `headers` | `Record<string, string>` | — | Middleware mode: headers set first on every response (Moost routes, SSR pages, SPA shell, static files), in dev and in the generated server. See [Response Headers](#response-headers). |
 | `ssrExternalCheck` | `boolean \| { packages?: (string \| RegExp)[] }` | `true` | Warn after the middleware-mode SSR build when an externalized package depends on a **bundled** shared-state package (`moost`, `@moostjs/*`, `wooks`, `@wooksjs/*`, `@prostojs/infact`, `@prostojs/mate`, `@atscript/*` by default), and at dev-server startup when one depends on a package the SSR module runner **inlines**. `{ packages: [...] }` watches more — an exact name (`'lodash'`), a scope prefix (`'@acme/'`) or a `RegExp`. See [Keep consumers on the same side](#keep-consumers-on-the-same-side-as-the-shared-packages) and [Dev server: one runtime copy](#dev-server-one-runtime-copy). |
 
 ::: tip
@@ -451,7 +406,7 @@ Set ssrExternalCheck: false in moostVite() to silence this check, or ssrExternal
 
 Watched by default: `moost`, `@moostjs/*`, `wooks`, `@wooksjs/*`, `@prostojs/infact`, `@prostojs/mate` and `@atscript/*`. Any other package of yours that keeps module-level state belongs in the watched set too — `ssrExternalCheck: { packages: ['some-registry-lib', '@acme/', /^my-lib-/] }` (exact name, scope prefix, or `RegExp`). `ssrExternalCheck: false` silences the check entirely.
 
-To verify by hand — or on a plugin version without the check — list what `dist/server` still imports from `node_modules`:
+To verify by hand, list what `dist/server` still imports from `node_modules`:
 
 ```bash
 pnpm build
@@ -483,7 +438,3 @@ The dev server checks this at startup (same `ssrExternalCheck` option and watche
 Two copies of a package split its module state — class identity ("Class is not Injectable" when a library resolves an adapter through DI), DI registries and event-context slots stop matching across the boundary.
 Fix: let Vite externalize '@moostjs/event-http' in dev (remove it from ssr.noExternal; list a linked workspace package in ssr.external), or add 'some-db-lib' to ssr.noExternal so the runner evaluates those as well.
 ```
-
-::: info @moostjs/vite <= 0.6.42
-Up to 0.6.42 the plugin itself loaded the adapter through the runner, so every dev app ran a runner copy of `@moostjs/event-http` — a natively loaded library calling `useControllerContext().instantiate(MoostHttp)` failed with `Class is not Injectable`. The usual workaround was adding such libraries to `ssr.noExternal` for dev; drop it after upgrading.
-:::

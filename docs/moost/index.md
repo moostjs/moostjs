@@ -86,10 +86,9 @@ A request on a route both apps register runs the first app's handler chain. When
 throws (a guard's 429, say), the error is swallowed and the second app's chain answers instead.
 
 When the second app's `init()` binds into a Wooks instance another app already uses, Moost logs
-a warning, once per Wooks instance (moost 0.7.5 or later). Apps that share a Wooks app you pass
-in yourself (`new MoostHttp(wooksHttp)`) are sharing on purpose and get no warning. With wooks
-0.8.7 or later the router also warns, once per app, naming the first route the app shares with
-another: `Route "GET /users" is already registered by another app on the shared router`. It goes
+a warning, once per Wooks instance. Apps that share a Wooks app you pass
+in yourself (`new MoostHttp(wooksHttp)`) are sharing on purpose and get no warning. The router
+also warns, once per app, naming the first route the app shares with another: `Route "GET /users" is already registered by another app on the shared router`. It goes
 to the Wooks logger (the console, topic `[wooks]`), not your Moost app's logger, unless you pass
 `logger` in the `MoostHttp` options. It also catches apps Moost stays quiet about: two
 `new MoostHttp(createHttpApp())` apps still share the global Wooks. Both warnings have the same
@@ -128,7 +127,7 @@ before the entry runs again.
 You can build your own adapter for any event-driven scenario — job queues, message brokers, custom protocols. All adapters implement the `TMoostAdapter` interface and share the same controller, DI, interceptor, and pipe infrastructure. Inside `bindHandler()`, adapters wrap each event with the `defineMoostEventHandler()` helper from `moost`, which runs the full lifecycle — DI scope, interceptors, argument pipes, and handler invocation.
 
 If your adapter routes through a Wooks instance, call `claimWooks()` from `moost` in its
-`onInit` (moost 0.7.5 or later). It warns once when another app already bound the same adapter's
+`onInit`. It warns once when another app already bound the same adapter's
 handlers into that Wooks ([Several Apps in One Process](#several-apps-in-one-process)). Pass
 `created: true` when the adapter created its Wooks app itself and so landed on the global Wooks.
 Without it, sharing is treated as deliberate and only an adapter that did create its app warns:

@@ -33,7 +33,7 @@ The root span that wraps the entire event lifecycle. Created when an event enter
 | **Attributes** | See [controller attributes](#controller-attributes) below |
 | **Metrics** | Event duration histogram is recorded when this span ends |
 
-For HTTP events, the root span comes from the OpenTelemetry HTTP instrumentation (`@opentelemetry/instrumentation-http`): the `SpanInjector` attaches to its server span rather than creating a duplicate. Without one it creates its own — a `SERVER` root span without HTTP instrumentation, an `INTERNAL` child for an in-process request — see [HTTP instrumentation](/otel/setup#http-instrumentation), including the note on versions up to 0.6.49. When Moost runs as a middleware of a host app, see [Middleware mode](/otel/setup#middleware-mode).
+For HTTP events, the root span comes from the OpenTelemetry HTTP instrumentation (`@opentelemetry/instrumentation-http`): the `SpanInjector` attaches to its server span rather than creating a duplicate. Without one it creates its own — a `SERVER` root span without HTTP instrumentation, an `INTERNAL` child for an in-process request — see [HTTP instrumentation](/otel/setup#http-instrumentation). When Moost runs as a middleware of a host app, see [Middleware mode](/otel/setup#middleware-mode).
 
 For non-HTTP events (CLI, Workflow), the `SpanInjector` creates a span named `"{EventType} Event"` (e.g. `CLI Event`, `WF Event`).
 

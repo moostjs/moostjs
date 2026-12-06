@@ -204,14 +204,6 @@ Put the nonce on the inline tags you return in `head` yourself (`<script nonce="
 
 The nonce must consist of base64 or base64url characters (`A-Z`, `a-z`, `0-9`, `+`, `/`, `-`, `_`, trailing `=`). Anything else fails the render with a `500` instead of being written into the page. It works the same in dev and in the production server.
 
-::: tip Version
-On `@moostjs/vite` ≤ 0.6.28 `render()` honors only `{ html, state }` — `head` / `status` / `headers` and the `<!--ssr-head-->` marker are ignored. If you worked around the missing head seam by escaping the state `<script>` wrapper, drop that trick once upgraded and return `head` directly.
-
-On `@moostjs/vite` ≤ 0.6.30 `render()` receives only `url` (no `ctx`), and SSR self-calls run without [viewer identity](/webapp/fetch#ssr-viewer-identity) — they reach the API anonymous, from `127.0.0.1`.
-
-On `@moostjs/vite` ≤ 0.7.7 `nonce` is ignored: the state script carries no nonce and the `html.cspNonce` placeholder is left in the page.
-:::
-
 ## SSR vs SPA
 
 The only difference between SSR and SPA mode is the `ssrEntry` option in `vite.config.ts`:

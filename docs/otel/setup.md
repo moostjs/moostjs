@@ -44,7 +44,7 @@ enableOtelForMoost()
 This replaces Moost's default context injector with the `SpanInjector`. Call it once, **after** registering the tracer provider and **before** creating your Moost application instance.
 
 ::: tip
-Moost reads the active context injector on every event, so an injector installed (or reset) after `app.init()` also applies to handlers that are already bound. Up to 0.6.47 bound handlers kept the injector that was active when they were bound.
+Moost reads the active context injector on every event, so an injector installed (or reset) after `app.init()` also applies to handlers that are already bound.
 :::
 
 ### Initialization order
@@ -202,10 +202,6 @@ registerInstrumentations({
 
 When there is no instrumentation server span to attach to — HTTP instrumentation is not registered, or the request is served in-process (`request()` / `fetch()` on the HTTP app, an SSR render inside a handler) — the `SpanInjector` creates its own span, named the same way: a `SERVER` root span when no span is active, otherwise an `INTERNAL` child (an in-process request is not a network request, so the trace never gets a second `SERVER` span). An unmatched request (404) is named after the method only (e.g. `GET`), and so is an HTTP context that never routes (`withHttpContext()`, e.g. an SSR render). For non-HTTP event types (CLI, Workflow, custom), the `SpanInjector` always creates the root span itself (named `"{EventType} Event"`).
 
-::: warning Versions up to 0.6.49
-The HTTP check never matched in `@moostjs/otel` 0.6.0 – 0.6.49: every HTTP event started its own `http Event` span (renamed `http {route}`, e.g. `http /users/:id`) as a child of the instrumentation's server span, which kept its bare method name, and the `http.status_code` metric attribute was never recorded. An unmatched route also threw from the request listener while tracing was enabled. If your dashboards or alerts match on `http /…` span names, switch them to `{METHOD} {route}`.
-:::
-
 ::: info
 The `moost.event_type` attribute value for HTTP events is the lowercase `http`.
 :::
@@ -242,10 +238,6 @@ No Moost-specific setup is needed: register the HTTP instrumentation as in [HTTP
 - **Mount path.** When the host strips a mount path from `req.url` (`server.use('/api', ...)`), the span name and `http.route` include the mount (`/api/users/:id`) if the host framework's instrumentation reported it; without that instrumentation they carry the route as Moost sees it (`/users/:id`). `moost.route` and the metric's `route` are always the Moost route.
 - **Host code calling Moost in-process** (`http.request('/users/1')` from a host route, an SSR render's API fetch) gets an `INTERNAL` child span — it never renames the host's server span.
 - **An SSR render** run through `withHttpContext()` for a page the host serves attaches to the request's server span (or starts the `SERVER` root span without instrumentation), so its in-process API fetches nest under it. The render itself never routes, so it records no `moost.event.duration` metric (its API fetches do).
-
-::: warning Versions up to 0.6.50
-In middleware mode, every request — including those Moost handed over to the host — started a Moost event: without HTTP instrumentation each one produced a `GET` `SERVER` span and a `moost.event.duration` metric with `http.status_code: 0`; with Express instrumentation each one produced an `INTERNAL` `GET` span. Under Express instrumentation a request Moost served got an `INTERNAL` `GET /users/:id` span while the server span kept the host's name (`GET`, or the mount path such as `GET /api`). With HTTP instrumentation only, host code calling Moost in-process (e.g. an SSR render's API fetch without context forwarding) attached to the host's server span and renamed it after the API route. `http.route` was never set by Moost, and an HTTP context that never routed was named `http Event`.
-:::
 
 ## Exporter examples
 

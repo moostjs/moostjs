@@ -37,7 +37,7 @@ curl "http://localhost:3000/search?q=moost&limit=10"
 # { "query": "moost", "params": { "q": "moost", "limit": "10" } }
 ```
 
-`@Query('name')` returns `undefined` if the parameter is missing. `@Query()` returns an empty object `{}` when there are no query parameters at all, so a query DTO with only optional fields validates as is, and a missing required field is reported per field. (Up to and including `0.6.53` it returned `undefined`.)
+`@Query('name')` returns `undefined` if the parameter is missing. `@Query()` returns an empty object `{}` when there are no query parameters at all, so a query DTO with only optional fields validates as is, and a missing required field is reported per field.
 
 ## Headers
 
@@ -179,10 +179,10 @@ const http = new MoostHttp({
 })
 ```
 
-The client is the right-most `X-Forwarded-For` hop that is not trusted. The same setting drives `useRequest().protocol()` and `host()` (`X-Forwarded-Proto` / `X-Forwarded-Host`). IPv4-mapped addresses (`::ffff:10.0.0.5`) are returned as plain IPv4, and `@Ip()` is `''` when the client is unknown (an in-process [fetch](./fetch) without a peer, or a malformed entry written by a trusted proxy). `@IpList()` returns the raw, unvalidated values — never use it for access decisions. The wooks guide [Proxy Trust](https://wooks.moost.org/webapp/proxy-trust.html) covers every `trustProxy` form and when to cap an address list with `hops` (the `{ addresses, hops }` form needs moost 0.7.5 or later; its type is exported as `TTrustProxyCapped`).
+The client is the right-most `X-Forwarded-For` hop that is not trusted. The same setting drives `useRequest().protocol()` and `host()` (`X-Forwarded-Proto` / `X-Forwarded-Host`). IPv4-mapped addresses (`::ffff:10.0.0.5`) are returned as plain IPv4, and `@Ip()` is `''` when the client is unknown (an in-process [fetch](./fetch) without a peer, or a malformed entry written by a trusted proxy). `@IpList()` returns the raw, unvalidated values — never use it for access decisions. The wooks guide [Proxy Trust](https://wooks.moost.org/webapp/proxy-trust.html) covers every `trustProxy` form and when to cap an address list with `hops` (the type of the `{ addresses, hops }` form is exported as `TTrustProxyCapped`).
 
 ::: warning Deprecated: `@Ip({ trustProxy: true })`
-The per-decorator option now trusts exactly **one** proxy hop (the right-most `X-Forwarded-For` entry). Up to and including `0.6.53` it took the left-most entry, which any client can forge. Configure `trustProxy` on `MoostHttp` and use `@Ip()` instead.
+The per-decorator option trusts exactly **one** proxy hop (the right-most `X-Forwarded-For` entry). Configure `trustProxy` on `MoostHttp` and use `@Ip()` instead.
 :::
 
 ## Locale

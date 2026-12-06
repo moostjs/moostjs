@@ -43,13 +43,13 @@ The after phase is ONE chain over the **current value**, innermost interceptor f
 - a non-Error `reply()` recovers the chain — later interceptors run their `after` hooks with it;
 - every hook gets the value that entered the chain as 3rd arg `original` (class-based: `useInterceptOriginal()`) — for loggers/tracing that need the raw handler result.
 
-Consequence: an error raised in an `after` hook reaches only the error hooks of interceptors that run AFTER it in the chain — those with a LOWER priority value (outer). A `CATCH_ERROR` interceptor sees errors from `after` hooks registered at `AFTER_ALL` (they run first), not from `INTERCEPTOR`-level ones. Up to and including `0.6.53` every hook saw the original value and an error thrown in an after hook skipped all error hooks.
+Consequence: an error raised in an `after` hook reaches only the error hooks of interceptors that run AFTER it in the chain — those with a LOWER priority value (outer). A `CATCH_ERROR` interceptor sees errors from `after` hooks registered at `AFTER_ALL` (they run first), not from `INTERCEPTOR`-level ones.
 
-Migration (behaviour changed after `0.6.53`):
+What the chain means for common interceptors:
 
-- an OUTER error-only hook (logger/audit) no longer sees an error an inner `CATCH_ERROR` hook recovered with a non-Error reply — its `after` hook gets the recovered body instead → loggers read `original` (`useInterceptOriginal()`) in `after` too (`if (original instanceof Error) …`);
-- an OUTER `after` envelope (`reply({ data: response })`) now also wraps error bodies produced by `CATCH_ERROR` → skip when `original instanceof Error`;
-- `reply(new HttpError(...))` from an error hook after a handler THROW is now thrown (was returned): same HTTP output, CLI/WF adapters see a throw;
+- an OUTER error-only hook (logger/audit) does NOT see an error an inner `CATCH_ERROR` hook recovered with a non-Error reply — its `after` hook gets the recovered body instead → loggers read `original` (`useInterceptOriginal()`) in `after` too (`if (original instanceof Error) …`);
+- an OUTER `after` envelope (`reply({ data: response })`) also wraps error bodies produced by `CATCH_ERROR` → skip when `original instanceof Error`;
+- `reply(new HttpError(...))` from an error hook after a handler THROW is thrown, like the handler's error: HTTP renders the error response, CLI/WF adapters see a throw;
 - a hook throwing a non-Error also switches to error hooks (routing = `raised || value instanceof Error`).
 
 ## @Intercept

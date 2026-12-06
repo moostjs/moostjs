@@ -38,10 +38,6 @@ Deno.serve(async (req, info) =>
 
 `peer` is `{ remoteAddress?: string; encrypted?: boolean }` (`TFetchPeer`): `remoteAddress` is the connection's peer (the client, or the proxy in front — configure `trustProxy` as for a Node server), `encrypted` whether the connection is TLS (default: the URL scheme). A call made **while serving another request** (SSR self-fetch) needs no `peer`: it inherits the caller's client address, protocol, host and locale.
 
-::: warning Version note
-Up to and including `0.6.53` (wooks `0.7.x`), `fetch()` took no `peer` and a programmatic request reported the fake client address `127.0.0.1`.
-:::
-
 ### `http.request(input, init?)`
 
 ```ts
@@ -105,12 +101,12 @@ const http = new MoostHttp({
 ```
 
 ::: warning `forwardHeaders` replaces the defaults
-A bare list like `forwardHeaders: ['cloudfront-viewer-address']` **replaces** the default set — you'd silently lose `authorization`/`cookie` forwarding. Always spread `DEFAULT_FORWARD_HEADERS` when you mean to extend it. Set `forwardHeaders: false` to disable forwarding entirely. `@moostjs/event-http` re-exports `DEFAULT_FORWARD_HEADERS` since `0.7.8`; on earlier versions import it from `@wooksjs/event-http`.
+A bare list like `forwardHeaders: ['cloudfront-viewer-address']` **replaces** the default set — you'd silently lose `authorization`/`cookie` forwarding. Always spread `DEFAULT_FORWARD_HEADERS` when you mean to extend it. Set `forwardHeaders: false` to disable forwarding entirely.
 :::
 
 ## SSR Local Fetch
 
-`enableLocalFetch` patches `globalThis.fetch` so that local requests are routed in-process through Moost. External URLs pass through to real HTTP. If no Moost route matches, the call falls back to the original `fetch` (up to 0.6.50, a `Request` with a body failed there with `Body has already been read`).
+`enableLocalFetch` patches `globalThis.fetch` so that local requests are routed in-process through Moost. External URLs pass through to real HTTP. If no Moost route matches, the call falls back to the original `fetch`, with a `Request` body intact.
 
 ```ts
 import { enableLocalFetch } from '@moostjs/event-http'
@@ -146,11 +142,11 @@ Set `ssrFetch: false` when running behind Nitro or another framework that manage
 With `@moostjs/vite`, every SSR render runs inside an HTTP event context seeded from the incoming page request — in dev and in the generated production server alike. [Header forwarding](#header-forwarding) therefore applies to every SSR self-call with **zero app code**:
 
 - **Auth-aware SSR** — an SSR fetch to a cookie- or bearer-guarded endpoint authenticates as the page viewer, so pages can server-render user-specific data.
-- **Per-viewer rate limiting** — interceptors keying on IP or identity see the real viewer, not the synthetic in-process request. Without this, every SSR self-call across your whole fleet has an unknown client address (`@Ip()` is `''`; `127.0.0.1` up to and including `0.6.53`) and buckets under one subject — a single shared budget that a default per-IP rule turns into a site-wide SSR cap.
+- **Per-viewer rate limiting** — interceptors keying on IP or identity see the real viewer, not the synthetic in-process request. Without this, every SSR self-call across your whole fleet has an unknown client address (`@Ip()` is `''`) and buckets under one subject — a single shared budget that a default per-IP rule turns into a site-wide SSR cap.
 - **Trace continuity** — `x-request-id` flows from the page request through every SSR self-call.
 - **`Set-Cookie` propagation** — cookies set by API handlers during the render (session touch/refresh) land on the page response.
 
-Opt out with `ssrFetchForwarding: false` in the [plugin options](/webapp/vite#options) (or in `createSSRServer()` options for a custom server entry) — SSR self-calls are then anonymous. (Up to 0.6.50 the opt-out did not hold when the page request had gone through Moost first — in dev, and in production without `prefix` — because unmatched requests were handed on from inside a Moost HTTP context.)
+Opt out with `ssrFetchForwarding: false` in the [plugin options](/webapp/vite#options) (or in `createSSRServer()` options for a custom server entry) — SSR self-calls are then anonymous.
 
 ### Custom production servers
 
@@ -162,8 +158,6 @@ for (const cookie of response.getSetCookieStrings()) {
   res.appendHeader('set-cookie', cookie)
 }
 ```
-
-Requires `@wooksjs/event-http` ≥ 0.7.20.
 
 ### Production usage
 

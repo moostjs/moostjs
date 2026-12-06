@@ -55,7 +55,7 @@ Returns a function that, when called inside a Wooks event context, runs the full
 
 ```ts
 const fn = defineMoostEventHandler({
-  // contextType is deprecated — unused since wooks v0.7; the event kind comes
+  // contextType is deprecated and unused — the event kind comes
   // from the wooks adapter (eventTypeKey/defineEventKind). Do not pass it.
   loggerTitle: 'my-adapter', // required
   getIterceptorHandler: opts.getIterceptorHandler,
@@ -180,7 +180,7 @@ The scope id comes from `useScopeId(ctx)`, which is owned by that event context 
 
 `manualUnscope: false` (default) — DI scope is released when the handler lifecycle settles (returned, threw, or rejected — including a rejected async `getControllerInstance`/`hooks.init`).
 
-`manualUnscope: true` — the adapter ALSO holds the scope; it is dropped once `unscope()` was called **and** the lifecycle settled, in either order (since 0.6.42). An early adapter signal (client disconnect mid-handler) therefore never pulls the scope from a running handler. Required for:
+`manualUnscope: true` — the adapter ALSO holds the scope; it is dropped once `unscope()` was called **and** the lifecycle settled, in either order. An early adapter signal (client disconnect mid-handler) therefore never pulls the scope from a running handler. Required for:
 
 - Long-lived connections (WebSocket, SSE)
 - Streaming responses
@@ -315,7 +315,7 @@ Small helpers adapter authors may need:
 - `isThenable(v)` — type guard for `PromiseLike`; use it to keep your dispatch sync-first like `defineMoostEventHandler` does
 - `mergeSorted(a, b)` — merges arrays of `{ priority }` items into one priority-sorted list (how pipe/interceptor levels combine)
 - `getGlobalWooks()` / `clearGlobalWooks()` — access/reset the global Wooks app registry (re-exported from `wooks`; `clearGlobalWooks` is useful between tests or on HMR cleanup)
-- `claimWooks(moost, wooks, adapterName, { created? })` (moost ≥ 0.7.5) — call from `onInit` with the Wooks instance your adapter routes through (`wooksApp.getWooks()`); pass `created: true` when the adapter created its Wooks app itself (no app passed in → process-wide global Wooks). Warns once per Wooks instance when another app already bound handlers of the same adapter name into it and either claim is `created` (the built-in adapters do this); apps sharing a passed-in Wooks app stay silent
+- `claimWooks(moost, wooks, adapterName, { created? })` — call from `onInit` with the Wooks instance your adapter routes through (`wooksApp.getWooks()`); pass `created: true` when the adapter created its Wooks app itself (no app passed in → process-wide global Wooks). Warns once per Wooks instance when another app already bound handlers of the same adapter name into it and either claim is `created` (the built-in adapters do this); apps sharing a passed-in Wooks app stay silent
 - `ContextInjector`, `getContextInjector()`, `replaceContextInjector()`, `resetContextInjector()` — the tracing hook (re-exported from `@wooksjs/event-core`); `defineMoostEventHandler` wraps lifecycle stages through the injector active for each event (read per event, so one installed after `init()` applies to bound handlers too), and `@moostjs/otel` installs its span injector via `replaceContextInjector`
 
 ## Gotchas

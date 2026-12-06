@@ -17,11 +17,10 @@ Powered by `@prostojs/infact`. Scopes, providers, replacements, circular refs, l
 - `SINGLETON` / `true` — one instance for app lifetime. Instantiated once during `init()` (in a synthetic event context) or on first use.
 - `FOR_EVENT` — fresh instance per event. Requires an active event context. Auto-cleaned when the event's scope is released.
 
-| #   | `FOR_EVENT` scope lifetime (since 0.6.42)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| #   | `FOR_EVENT` scope lifetime                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | HTTP: lives until the response is done (sent, streamed body included, or client disconnected) **and** the handler settled — resolvable after `@Body()`, while a returned stream is sent, and after a client abort. `@Upgrade` handlers: until the handler settles.                                                                                                                                                                                                                                                                                                                                                   |
-| 2   | Every event context owns its scope — never inherited from a parent context. A workflow run started with `eventContext: current()` gets its own (its steps share it; released when the run ends): `FOR_EVENT` instances are NOT shared with the starting request — carry data via context/composables. Each WS `@Message` gets its own; `@Connect`/`@Disconnect` use the connection's. Resolving `FOR_EVENT` in a child context no moost handler runs in (a raw wooks handler) fails — it no longer borrows the parent's scope; run such code through `withControllerContext()` (shares the scope explicitly, below). |
-| 3   | Symptom of the pre-0.6.42 bugs: `The requested scope "__moost_…" isn't registered` / `Failed to instantiate <FOR_EVENT class>`. ≤ 0.6.39 the HTTP scope ended once the request body was read; ≤ 0.6.41 a client disconnect mid-handler dropped it, a workflow run with `eventContext` released the **starting request's** scope when it ended, and concurrent WS messages on one connection shared one scope (the first to finish tore it down for the rest).                                                                                                                                                        |
+| 2   | Every event context owns its scope — never inherited from a parent context. A workflow run started with `eventContext: current()` gets its own (its steps share it; released when the run ends): `FOR_EVENT` instances are NOT shared with the starting request — carry data via context/composables. Each WS `@Message` gets its own; `@Connect`/`@Disconnect` use the connection's. Resolving `FOR_EVENT` in a child context no moost handler runs in (a raw wooks handler) fails — it never borrows the parent's scope; run such code through `withControllerContext()` (shares the scope explicitly, below).     |
 
 ### Running code as another controller — `withControllerContext` / `forkEventContext` (moost)
 
@@ -83,7 +82,7 @@ class ApiController {}
 
 ### `@Replace(from, to)` — class
 
-Substitute one class with another. Scope is narrow: `@Replace` on a controller applies to its **directly imported** `@ImportController` children (and their DI graphs) — not grandchildren, and not the decorated controller's own constructor. For app-wide or deep-tree replacement use `app.setReplaceRegistry(...)` or `@Replace` on the `Moost` app subclass (since 0.6.45 the app subclass's `@Replace` reaches nested `@ImportController` controllers at every depth; before that it did not).
+Substitute one class with another. Scope is narrow: `@Replace` on a controller applies to its **directly imported** `@ImportController` children (and their DI graphs) — not grandchildren, and not the decorated controller's own constructor. For app-wide or deep-tree replacement use `app.setReplaceRegistry(...)` or `@Replace` on the `Moost` app subclass (the app subclass's `@Replace` reaches nested `@ImportController` controllers at every depth).
 
 ### `@Circular(() => Type)` — param only
 
@@ -104,9 +103,9 @@ app.setReplaceRegistry(replace)
 
 Registries merge — later entries override earlier ones with the same key.
 
-Class keys are by **constructor identity** (`getClassKey(Class)` → a per-class `Symbol(name)`, exported from `moost`): two classes with identical bodies (`const LoggerToken = class {}`, `const UserToken = class {}`) are distinct tokens in provide/replace registries and singleton slots. `≤ 0.6.40` keyed by source text, so identical-source classes (bare `class {}` tokens, abstract token classes after a bundler erased their members) were ONE token — replacing one replaced the other. Diagnose a prod-only startup error `scope "…" isn't registered` / `Failed to instantiate` on a FOR_EVENT class, or a token resolving to an unrelated provider, as that version gap.
+Class keys are by **constructor identity** (`getClassKey(Class)` → a per-class `Symbol(name)`, exported from `moost`): two classes with identical bodies (`const LoggerToken = class {}`, `const UserToken = class {}`) are distinct tokens in provide/replace registries and singleton slots — also bare `class {}` tokens and abstract token classes after a bundler erased their members.
 
-`instantiate(MoostHttp | MoostCli | MoostWf | MoostWs)` returns the adapter attached via `app.adapter()` even when it is a subclass, or when the passed class comes from a **second copy** of the adapter package (one-time `[moost] instantiate(X) resolved the attached adapter through its brand …` warning — fix the duplicate install / SSR externalization, other state is split too). `≤ 0.6.42` → `Class is not Injectable` in both cases. Constructor `@Inject(MoostHttp)` is still class-identity keyed.
+`instantiate(MoostHttp | MoostCli | MoostWf | MoostWs)` returns the adapter attached via `app.adapter()` even when it is a subclass, or when the passed class comes from a **second copy** of the adapter package (one-time `[moost] instantiate(X) resolved the attached adapter through its brand …` warning — fix the duplicate install / SSR externalization, other state is split too). Constructor `@Inject(MoostHttp)` is still class-identity keyed.
 
 ## Scoped injection
 
@@ -135,7 +134,7 @@ class OrderController {
 ```
 
 - Property resolvers run once at DI instantiation — on a SINGLETON class `@InjectEventLogger` captures the boot-context logger, not a per-event one. Mark the class `@Injectable('FOR_EVENT')` (or use `useLogger()` inside the handler).
-- The `topic` argument of `@InjectEventLogger(topic?)` is currently a no-op with `@wooksjs/event-core` >= 0.7.16 (moost still checks the removed `.topic` function; topic scoping moved to `createTopic`). Use `useLogger('topic')` for working topic scoping.
+- `@InjectEventLogger('topic')` resolves `useLogger('topic')` — a topic-scoped child of the event logger.
 
 ## Patterns
 
@@ -156,7 +155,7 @@ class MyAdapter implements TMoostAdapter<TMeta> {
 app.setReplaceRegistry(createReplaceRegistry([DatabaseService, MockDatabaseService]))
 ```
 
-Register a lowest-precedence default with `{ override: false }` (since 0.6.45). It is used only when neither `@Replace` on the `Moost` subclass nor a normal `setReplaceRegistry()` entry exists, regardless of call order:
+Register a lowest-precedence default with `{ override: false }`. It is used only when neither `@Replace` on the `Moost` subclass nor a normal `setReplaceRegistry()` entry exists, regardless of call order:
 
 ```ts
 app.setReplaceRegistry(createReplaceRegistry([DatabaseService, InMemoryDatabase]), {
@@ -199,7 +198,7 @@ In an HTTP event, a direct registration of the event's scope after its response 
 - SINGLETON constructors run in a synthetic context during `init()` — composables reading event data (`useRequest`, etc.) don't work there.
 - FOR_EVENT requires an active event context — cannot be instantiated outside one.
 - `@Circular` works on params only, not properties.
-- Provide registries merge down the `@ImportController` chain; a controller's `@Replace` reaches only direct children; `app.setReplaceRegistry()` or `@Replace` on the app subclass (since 0.6.45) is the app-wide mechanism.
+- Provide registries merge down the `@ImportController` chain; a controller's `@Replace` reaches only direct children; `app.setReplaceRegistry()` or `@Replace` on the app subclass is the app-wide mechanism.
 - The DI container runs pipes when resolving constructor params/properties, so the resolve pipe must be in the pipeline (it is, by default via `sharedPipes`).
 
 ## Key imports

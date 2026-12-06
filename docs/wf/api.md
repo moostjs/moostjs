@@ -141,16 +141,14 @@ start<I>(
 | `schemaId` | Workflow identifier (matching `@Workflow` path, including controller prefix) |
 | `initialContext` | Initial context object passed to steps |
 | `opts.input` | Optional input for the first step |
-| `opts.eventContext` | Parent event context (e.g. from `current()` inside an HTTP handler) — steps can read its composables. The run still has its **own** DI scope: `FOR_EVENT` instances are not shared with the parent event, and the parent's scope stays intact when the run ends (before 0.6.42 the run shared the parent's scope and released it on completion, breaking later `FOR_EVENT` resolution in the HTTP handler) |
+| `opts.eventContext` | Parent event context (e.g. from `current()` inside an HTTP handler) — steps can read its composables. The run still has its **own** DI scope: `FOR_EVENT` instances are not shared with the parent event, and the parent's scope stays intact when the run ends |
 | `opts.strategy` | `{ name }` of the initial state strategy. A step may later swap it via `swapStrategy(name)` |
 
 ```ts
 const result = await wf.start('process-order', { orderId: '123' }, { input: { source: 'web' } })
 ```
 
-::: warning Breaking change in 0.6.18
-Prior versions accepted `input` as a positional third argument. Wrap it in `{ input }`.
-:::
+A run started inside a step (`wf.start(…, { eventContext: current() })`, `wf.mint(…)`) is isolated from the enclosing run: `@WorkflowParam(…)`, `useWfState()`, `useWfFinished()`, `useWfOutlet()` and `useWfStrategy()` act on the nested run, which keeps its own strategy name, swaps and renewals. A run started under an HTTP request leaves the request's route params and controller context alone, so after-interceptors that run after it see the request's controller and method in `useControllerContext()`.
 
 ### `resume<I>(state, opts?)`
 
@@ -280,10 +278,6 @@ getWfApp(): WooksWf<T, IR>
 ```
 
 Runs started directly on it (`getWfApp().start()`, `createOutletHandler(wf.getWfApp())`, `mintWfToken(wf.getWfApp(), …)`) release their DI scope like runs started through `MoostWf` — also through an outlet handler created before `new MoostWf(wooksWf)`. A `cleanup` you pass in the run options runs before the scope is released, so it can still resolve `FOR_EVENT` instances.
-
-::: warning Version note
-Up to and including `0.6.53`, only `MoostWf.start()` / `resume()` released a run's `FOR_EVENT` DI scope; a run started on `getWfApp()` left it registered. Up to and including `0.7.2`, an outlet handler had to be created after `new MoostWf(wooksWf)` — see [Upgrading to 0.7](/moost/upgrade-0-7#workflows).
-:::
 
 ## Decorators (Outlets)
 
@@ -475,13 +469,13 @@ interface WfStateStrategy {
 }
 ```
 
-`expiresAtFor()` (optional, `@prostojs/wf` `0.3.1`+) returns the expiry a `persist()` with these options would record, without persisting. The built-in strategies implement it and also expose a `defaultTtl` getter. See [Outlets — When a paused state expires](/wf/outlets#when-a-paused-state-expires).
+`expiresAtFor()` (optional) returns the expiry a `persist()` with these options would record, without persisting. The built-in strategies implement it and also expose a `defaultTtl` getter. See [Outlets — When a paused state expires](/wf/outlets#when-a-paused-state-expires).
 
 `HandleStateStrategy` honors the `handle` hint and reuses the same storage key on every resume — the `wfs` token is a stable session credential, not single-use. The trigger leaves the hint out, so a fresh handle is minted, in three cases: after a strategy swap, for a pause delivered out of band, and after `renewStateToken()`. `EncapsulatedStateStrategy` ignores the hint (the ciphertext is a function of the state, so the token changes on every state mutation regardless). See [Outlets — Token Stability & Resume Semantics](./outlets.md#token-stability-resume-semantics).
 
 ### `WfPersistOptions`
 
-Options of `WfStateStrategy.persist()` and `expiresAtFor()`. Exported since `0.7.6`.
+Options of `WfStateStrategy.persist()` and `expiresAtFor()`.
 
 ```ts
 interface WfPersistOptions {
@@ -490,7 +484,7 @@ interface WfPersistOptions {
 }
 ```
 
-With both, the earlier expiry wins. An invalid `expiresAt` (negative, `NaN`, infinite) throws a `TypeError`. The built-in strategies honour `expiresAt`; a custom strategy written for `@prostojs/wf` 0.2 may read only `ttl`.
+With both, the earlier expiry wins. An invalid `expiresAt` (negative, `NaN`, infinite) throws a `TypeError`. The built-in strategies honour `expiresAt`; a custom strategy has to read it itself — [`resolveExpiresAt()`](#resolveexpiresat-options-defaultttl-now) applies the same rules.
 
 ### `WfOutlet`
 
@@ -644,11 +638,11 @@ Returns the store key a `HandleStateStrategy` with `hashHandles` uses for a raw 
 hashWfHandle(handle: string, secret?: string | Buffer): string
 ```
 
-Not exported in `0.7.0`–`0.7.3` — see [Outlets — Hashing Handles](/wf/outlets#hashing-handles).
+See [Outlets — Hashing Handles](/wf/outlets#hashing-handles).
 
 ### `resolveExpiresAt(options, defaultTtl, now?)`
 
-The expiry rule the built-in strategies apply: the absolute expiry (ms timestamp) a persist with `options` records, or `undefined` when nothing bounds the state (`expiresAtFor()` reports that case as `0`). Use it in a custom strategy to follow the same rules. Throws a `TypeError` for an invalid `options.expiresAt`. Exported since `0.7.6`.
+The expiry rule the built-in strategies apply: the absolute expiry (ms timestamp) a persist with `options` records, or `undefined` when nothing bounds the state (`expiresAtFor()` reports that case as `0`). Use it in a custom strategy to follow the same rules. Throws a `TypeError` for an invalid `options.expiresAt`.
 
 ```ts
 resolveExpiresAt(
@@ -728,7 +722,7 @@ swapStrategy('kv')
 function renewStateToken(): undefined
 ```
 
-Sugar for `useWfStrategy().renewToken()`. The pause that ends the current request is persisted under a **new** state token, and the token the run was resumed with stops working (410 `WF_EXPIRED`). Use it in a step that raises the privilege of whoever holds the token, such as setting a password on an emailed invitation. It has no effect with `EncapsulatedStateStrategy`, or when the run finishes in the same request. It throws outside a workflow run. A paused output then carries `output.inputRequired.renewStateToken === true` for drivers that call `start()` / `resume()` themselves. Requires `@wooksjs/event-wf` 0.8.6 or later. See [Outlets — Renewing the Token](/wf/outlets#renewing-the-token).
+Sugar for `useWfStrategy().renewToken()`. The pause that ends the current request is persisted under a **new** state token, and the token the run was resumed with stops working (410 `WF_EXPIRED`). Use it in a step that raises the privilege of whoever holds the token, such as setting a password on an emailed invitation. It has no effect with `EncapsulatedStateStrategy`, or when the run finishes in the same request. It throws outside a workflow run. A paused output then carries `output.inputRequired.renewStateToken === true` for drivers that call `start()` / `resume()` themselves. See [Outlets — Renewing the Token](/wf/outlets#renewing-the-token).
 
 ```ts
 import { renewStateToken } from '@moostjs/event-wf'

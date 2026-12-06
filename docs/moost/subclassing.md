@@ -93,10 +93,6 @@ class ReadOnlyController extends BaseCrudController {
 
 If `@Inherit()` is present but routes did not flow — an undecorated intermediate class breaks the chain, since `@Inherit()` bridges one level at a time — the warning fires and names the broken link; add `@Inherit()` to each intermediate class.
 
-::: info Version note
-Up to and including `0.7.7`, the warning fired only when the subclass bound no route at all; a subclass that re-declared some routes lost the others silently.
-:::
-
 ## Constructor params across `extends`
 
 Constructor param metadata follows its own, more forgiving rule:
@@ -115,7 +111,7 @@ not seen as injectable and the constructor params will not resolve. Add @Inherit
 to BareSubController or re-declare the constructor.
 ```
 
-An inherited constructor that uses a dependency right away throws when it is called without one (`Cannot read properties of undefined`), and that error rejects `init()`. The warning is logged all the same, next to the error, so the log names the class to fix. Up to and including `0.7.8` the error came alone.
+An inherited constructor that uses a dependency right away throws when it is called without one (`Cannot read properties of undefined`), and that error rejects `init()`. The warning is logged all the same, next to the error, so the log names the class to fix.
 
 ## Controlling the warnings
 
@@ -137,7 +133,7 @@ const app = new Moost({
 - **DON'T** re-declare a constructor just to "make DI work" — a decorated subclass without a constructor inherits the parent's constructor params automatically.
 - **DO** keep every class in a controller chain decorated (or use `@Inherit()` end to end) — an undecorated intermediate class cuts the metadata chain.
 - **DO** use `@Inherit(false)` (class- or method-level) for a deliberate full replacement or to drop routes on purpose — it also silences the route-drop warning for them. On a method it drops only the parent method's metadata; the class-level interceptors still apply.
-- **DON'T** re-declare the base class's error mapping or guards on an `@Inherit()` subclass — they already run, and a factory called again (`@Intercept(makeX())`) runs twice. Remove such workarounds when upgrading to 0.7.2.
+- **DON'T** re-declare the base class's error mapping or guards on an `@Inherit()` subclass — they already run, and a factory called again (`@Intercept(makeX())`) runs twice.
 
 ## See also
 

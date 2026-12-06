@@ -12,10 +12,6 @@ Pass a type or configuration object (the union is exported as `TSwaggerResponseO
 | GET, PUT, PATCH, DELETE (any other method) with a body | 200 |
 | No body (no schema) | 204 |
 
-::: warning Version note
-Up to and including `0.6.53` the generator used its own table (DELETE → 204, PATCH → 200), which disagreed with the runtime for a DELETE that returns a body.
-:::
-
 ```ts
 import { Param } from 'moost'
 import { Body, Get, Post } from '@moostjs/event-http'
