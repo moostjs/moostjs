@@ -3,7 +3,7 @@ import type { TInfactEventDetail } from '@prostojs/infact'
 import type { TControllerOverview } from '../types'
 
 /**
- * Optional 5th argument that @prostojs/infact (≥0.5.0) passes to its `on`
+ * Optional 5th argument that @prostojs/infact passes to its `on`
  * event sink for DI errors — re-exported under the local name the rest of
  * the diagnostics code uses.
  */

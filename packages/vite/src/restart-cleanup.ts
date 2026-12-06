@@ -53,8 +53,8 @@ export async function moostRestartCleanup(
   } & ReturnType<typeof getMoostInfact>
 
   // Only the singleton registry can survive a reload. `_cleanup()` drops the
-  // per-event scopes (in-flight requests of the old app) and, since
-  // @prostojs/infact 0.5.1, the provide-factory cache — so a class-level
+  // per-event scopes (in-flight requests of the old app) and the
+  // provide-factory cache — so a class-level
   // `@Provide` factory runs again against the new boot instead of handing a
   // retained class what the previous boot resolved.
   const { registry } = infact

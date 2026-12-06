@@ -168,7 +168,7 @@ function isControllersGroup(
   )
 }
 
-/** Options of `setProvideRegistry` / `setReplaceRegistry`. @since 0.6.45 */
+/** Options of `setProvideRegistry` / `setReplaceRegistry`. */
 export interface TRegistryMergeOptions {
   /**
    * `true` (default): entries replace existing ones for the same token.
@@ -486,7 +486,6 @@ export class Moost extends Hookable {
    * registered before or during a pass re-run on re-init exactly like
    * `@MoostInit` hooks; to get a hook on every future init, register it
    * before `init()`.
-   * @since 0.6.46
    */
   public addInitHook(fn: (app: this) => unknown, opts?: { priority?: number }): void {
     const hook: TInitHook = {
@@ -934,7 +933,7 @@ export class Moost extends Hookable {
    * @param provide - Provide Registry (use createProvideRegistry from '\@prostojs/infact')
    * @param opts - `{ override: false }` registers a default: used only when neither `@Provide`
    *   on the app subclass nor a normal `setProvideRegistry` entry exists for the token,
-   *   regardless of call order. @since 0.6.45
+   *   regardless of call order.
    * @returns
    */
   setProvideRegistry(provide: TProvideRegistry, opts?: TRegistryMergeOptions) {
@@ -962,7 +961,7 @@ export class Moost extends Hookable {
    * @param replace - Replace Registry (use createReplaceRegistry from '\@prostojs/infact')
    * @param opts - `{ override: false }` registers a default: used only when neither `@Replace`
    *   on the app subclass nor a normal `setReplaceRegistry` entry exists for the class,
-   *   regardless of call order. @since 0.6.45
+   *   regardless of call order.
    * @returns
    */
   setReplaceRegistry(replace: TReplaceRegistry, opts?: TRegistryMergeOptions) {
@@ -997,7 +996,6 @@ export class Moost extends Hookable {
   /**
    * The class `type` is replaced with app-wide (one hop, like the DI container), or `undefined`.
    * Works before and after `init()`; never warns. Per-controller `@Replace` is not reported.
-   * @since 0.6.45
    */
   getReplacement<T>(type: TClassConstructor<T>): TClassConstructor<T> | undefined {
     return this.appReplaceRegistry()[getClassKey(type)] as TClassConstructor<T> | undefined
@@ -1005,7 +1003,6 @@ export class Moost extends Hookable {
 
   /**
    * `getReplacement(type) !== undefined`.
-   * @since 0.6.45
    */
   hasReplacement(type: TClassConstructor): boolean {
     return this.getReplacement(type) !== undefined
@@ -1014,7 +1011,6 @@ export class Moost extends Hookable {
   /**
    * Frozen shallow copy of the effective app-level replace registry
    * (keys are `getClassKey(Class)` symbols). Mutating it never affects the app.
-   * @since 0.6.45
    */
   getReplaceRegistry(): Readonly<TReplaceRegistry> {
     return Object.freeze(this.appReplaceRegistry())

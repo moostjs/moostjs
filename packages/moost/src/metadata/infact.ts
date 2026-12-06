@@ -141,11 +141,10 @@ function formatNewInstanceParams(args?: unknown[]): string {
 }
 
 /**
- * Renders an `'error'` event. Without `detail` (everything the installed
- * @prostojs/infact@0.4.1 ever produces) the output is exactly the legacy
- * format. With `detail` (newer infact) the D2 consumer context is rendered
- * and, when the failing `@Inject` token is class-provided on a sibling
- * controller of a registered app, the D4 scope hint is appended.
+ * Renders an `'error'` event. Without `detail` the output is the plain
+ * message format. With `detail` the D2 consumer context is rendered and,
+ * when the failing `@Inject` token is class-provided on a sibling controller
+ * of a registered app, the D4 scope hint is appended.
  */
 function renderInfactError(
   targetClass: TFunction,
@@ -168,15 +167,11 @@ function renderInfactError(
 }
 
 /**
- * Infact event sink. Declared with the forward-compatible 5-param signature:
- * the installed @prostojs/infact (0.4.1) calls it with 4 args (never passes
- * `detail`), while newer infact versions pass a `detail` payload on `'error'`
- * events that unlocks the rich D2/D4 rendering (see `renderInfactError`).
- *
- * Exported for tests — since 0.4.1 never passes `detail` at runtime, the
- * detail-driven path is exercised by invoking this function directly.
+ * Infact event sink. @prostojs/infact passes a `detail` payload as the 5th
+ * argument on `'error'` events, which drives the rich D2/D4 rendering (see
+ * `renderInfactError`). Exported for tests, which invoke it directly.
  */
-// oxlint-disable-next-line max-params -- forward-compatible infact `on` signature (5th arg)
+// oxlint-disable-next-line max-params -- infact `on` signature (5th arg `detail`)
 export function onInfactEvent(
   event: TInfactEventName,
   targetClass: TFunction,
@@ -279,8 +274,7 @@ export function getNewMoostInfact() {
 
     storeProvideRegByInstance: true,
 
-    // @prostojs/infact ≥0.5.0 passes the optional 5th `detail` arg on DI
-    // errors; older copies simply never pass it and get the legacy format.
+    // @prostojs/infact passes the optional 5th `detail` arg on DI errors
     on: onInfactEvent,
   })
   return infactInstance

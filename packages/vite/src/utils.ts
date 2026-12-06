@@ -64,7 +64,7 @@ export type TSSRRender = (
 ) => Promise<TSSRRenderResult> | TSSRRenderResult
 
 /**
- * The subset of `MoostHttp` (via `WooksHttp`, @wooksjs/event-http >= 0.7.20)
+ * The subset of `MoostHttp` (via `WooksHttp`)
  * that {@link renderSSRPage} needs to run a render inside an HTTP event context.
  * Structural on purpose: in dev the instance comes from Vite's SSR module graph,
  * not from this package's own import.
