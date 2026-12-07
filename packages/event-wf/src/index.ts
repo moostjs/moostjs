@@ -1,10 +1,16 @@
 export * from './decorators'
 export * from './event-wf'
-export type { TFlowOutput, TWorkflowSchema } from '@prostojs/wf'
-export { StepRetriableError } from '@prostojs/wf'
-export { renewStateToken, swapStrategy, useWfState, useWfStrategy, wfKind } from '@wooksjs/event-wf'
+export type { TFlowOutput, TWorkflowSchema } from '@wooksjs/event-wf'
+export {
+  StepRetriableError,
+  renewStateToken,
+  swapStrategy,
+  useWfState,
+  useWfStrategy,
+  wfKind,
+} from '@wooksjs/event-wf'
 
-// Outlet orchestration (from @wooksjs/event-wf)
+// Outlet orchestration
 export {
   handleWfOutletRequest,
   createOutletHandler,
@@ -29,7 +35,7 @@ export type {
   WfTriggerErrorCode,
 } from '@wooksjs/event-wf'
 
-// Outlet primitives (from @prostojs/wf/outlets)
+// Outlet primitives
 export {
   outlet,
   outletHttp,
@@ -39,7 +45,7 @@ export {
   WfStateStoreMemory,
   hashWfHandle,
   resolveExpiresAt,
-} from '@prostojs/wf/outlets'
+} from '@wooksjs/event-wf'
 export type {
   WfHandleHashOptions,
   WfOutlet,
@@ -49,4 +55,4 @@ export type {
   WfState,
   WfStateStrategy,
   WfStateStore,
-} from '@prostojs/wf/outlets'
+} from '@wooksjs/event-wf'

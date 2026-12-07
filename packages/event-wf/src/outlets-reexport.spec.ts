@@ -1,4 +1,3 @@
-import * as wfOutlets from '@prostojs/wf/outlets'
 import * as wooksWf from '@wooksjs/event-wf'
 import { clearGlobalWooks, Controller, Moost } from 'moost'
 import { describe, expect, it } from 'vitest'
@@ -52,8 +51,8 @@ describe('renewStateToken re-export', () => {
 })
 
 describe('hashWfHandle re-export', () => {
-  it('is the @prostojs/wf/outlets function itself', () => {
-    expect(hashWfHandle).toBe(wfOutlets.hashWfHandle)
+  it('is the @wooksjs/event-wf function itself', () => {
+    expect(hashWfHandle).toBe(wooksWf.hashWfHandle)
   })
 
   it('revokes a hashed handle via consume(handle)', async () => {

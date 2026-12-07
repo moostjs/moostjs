@@ -1,4 +1,4 @@
-import type { TWorkflowSchema } from '@prostojs/wf'
+import type { TWorkflowSchema } from '@wooksjs/event-wf'
 import { useWfState } from '@wooksjs/event-wf'
 import { Resolve } from 'moost'
 

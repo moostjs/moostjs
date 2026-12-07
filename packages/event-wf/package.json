@@ -42,7 +42,6 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@prostojs/wf": "^0.3.2",
     "@wooksjs/event-wf": "catalog:"
   },
   "devDependencies": {

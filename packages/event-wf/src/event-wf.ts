@@ -1,8 +1,9 @@
-import type { TFlowOutput, TWorkflowSpy } from '@prostojs/wf'
 import type {
+  TFlowOutput,
   TStepHandler,
   TWfRunOptions,
   TWooksWfOptions,
+  TWorkflowSpy,
   WfMintTokenOptions,
   WfMintTokenResult,
   WfOutletTriggerConfig,
@@ -164,7 +165,8 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
    * deliver the token yourself. `allow`/`block` are not checked here; they apply on resume.
    * The run's DI scope is released when it pauses or ends.
    *
-   * The token never outlives the `expiresAt` it was minted with (see `WfMintTokenOptions.ttl`).
+   * Later pauses under the token keep the `expiresAt` it was minted with
+   * (see `WfMintTokenOptions.ttl`).
    *
    * @param options - `wfid`, `context`, `input`, the trigger's `state` config, `ttl` (ms),
    *   `meta`, and an optional parent `eventContext`.
