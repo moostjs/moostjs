@@ -1,3 +1,18 @@
+## [0.7.21](https://github.com/moostjs/moostjs/compare/v0.7.20...v0.7.21) (2026-12-07)
+
+
+### Bug Fixes
+
+* **event-wf:** take the wf runtime only through @wooksjs/event-wf (one declared range) ([ddfb284](https://github.com/moostjs/moostjs/commit/ddfb28464bc10a25cfc0b27d91ac5b4486ab7ec5))
+* **vite:** read the build id without a member access on an await expression ([ec31aa5](https://github.com/moostjs/moostjs/commit/ec31aa581e886c65ca407bc74e6fff485c0e450e))
+
+
+### Features
+
+* **vite:** checkBuild() asks the server on demand which build it runs ([57f8655](https://github.com/moostjs/moostjs/commit/57f8655184a3ad52144c9b2c313087176a913bf8))
+
+
+
 ## [0.7.20](https://github.com/moostjs/moostjs/compare/v0.7.19...v0.7.20) (2026-12-07)
 
 
