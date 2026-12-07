@@ -289,6 +289,9 @@ export class Moost extends Hookable {
   /** Detached runs in flight — {@link dispose} waits for them before the instance hooks. */
   protected detachedRuns = new Set<Promise<unknown>>()
 
+  /** Set when {@link dispose} reaches its hooks — {@link runDetached} starts nothing from then on. */
+  protected detachedRunsClosed = false
+
   constructor(protected options?: TMoostOptions) {
     super()
     this.paramAuditMode = resolveParamAuditMode(options?.diagnostics?.paramTypes)
@@ -545,6 +548,10 @@ export class Moost extends Hookable {
    * (`opts.logger`, default the app logger topic `name`) and never rejects, so a forgotten
    * `await` cannot crash the process. It is not a job queue: nothing persists or retries it.
    *
+   * {@link dispose} waits for every run before its hooks close resources. Once the dispose
+   * hooks start (and after disposal), it starts nothing: `fn` is not called, a warning naming
+   * the run is logged through the run's logger, and the promise resolves `undefined`.
+   *
    * ```ts
    * @Post('signup')
    * signup(@Body() user: TUser) {
@@ -559,6 +566,10 @@ export class Moost extends Hookable {
     opts?: TRunDetachedOptions,
   ): Promise<Awaited<R> | undefined> {
     const logger = opts?.logger ?? this.getLogger(name)
+    if (this.detachedRunsClosed) {
+      logger.warn(`Detached run "${name}" not started: the app is being disposed`)
+      return Promise.resolve(undefined)
+    }
     // annotated: inferred from `await fn()`, the promise would be typed `R`, not `Awaited<R>`
     const run = createEventContext(
       { logger },
@@ -593,11 +604,12 @@ export class Moost extends Hookable {
    * `[Symbol.dispose]()` method is disposed through that.
    *
    * Order: every adapter's `onDispose` in registration order (stop taking new
-   * work first), then the {@link runDetached} runs in flight are awaited, then
-   * instance hooks and {@link addDisposeHook} functions by ascending `priority`. Everything is
-   * awaited, failures never stop the run — once all hooks have run, a failed
-   * disposal rejects the returned promise with an `AggregateError` naming each
-   * failing `Class.method`.
+   * work first), then it waits until no {@link runDetached} run is left (runs
+   * started meanwhile included, so overlapping timer runs keep it waiting), then
+   * instance hooks and {@link addDisposeHook} functions by ascending `priority`.
+   * Everything is awaited, failures never stop the run — once all hooks have
+   * run, a failed disposal rejects the returned promise with an `AggregateError`
+   * naming each failing `Class.method`.
    *
    * Idempotent: the promise of the first call is returned for every later one,
    * and an instance already disposed (e.g. ejected by the `@moostjs/vite` dev
@@ -664,8 +676,13 @@ export class Moost extends Hookable {
     // hooks registered from here on (e.g. during the awaits below) do not run
     const fnHooks = [...this.disposeHooks]
     const errors = await this.disposeAdapters()
-    // intake stopped: let the detached runs it started finish against still-open resources
-    await Promise.allSettled(this.detachedRuns)
+    // intake stopped: let the detached runs finish against still-open resources, including
+    // runs started while waiting
+    while (this.detachedRuns.size > 0) {
+      await Promise.allSettled(this.detachedRuns)
+    }
+    // no await after the empty check, so no run slips in before the hooks
+    this.detachedRunsClosed = true
     const candidates = [...getInfactSingletonInstances(), ...this.singletonInstances]
     const result = await disposeWithHooks(candidates, fnHooks, {
       logger: this.logger,

@@ -143,10 +143,13 @@ class UsersController {
   failure is logged (`opts.logger`, default the app logger topic `name`). A forgotten `await` cannot
   crash the process.
 - **Traced** like any event when OpenTelemetry is set up (a `DETACHED <name>` span).
-- **Awaited on shutdown.** `dispose()` waits for the runs in flight after the adapters stopped and
-  before the dispose hooks run, so they finish against resources that are still open. A run
-  started after that point (e.g. by a timer you have not stopped yet) is not waited for — stop
-  timers early with a low-priority `addDisposeHook`.
+- **Awaited on shutdown.** After the adapters stopped, `dispose()` waits until no run is left (runs
+  started meanwhile, by a request finishing during the graceful close or by another run, included),
+  then runs the dispose hooks, so the runs finish against resources that are still open. A timer
+  whose runs overlap (a run outlasting its interval) keeps it waiting — skip a tick while the
+  previous run is still going.
+- **Refused once the dispose hooks start.** From then on, and after `dispose()`, `runDetached` does
+  not call `fn`: it logs a warning naming the run through the run's logger and resolves `undefined`.
 
 It is not a job queue: nothing is persisted, retried, or resumed after a restart. Durable background
 jobs belong in a queue (for example Redis-backed); register its consumer's shutdown with
@@ -159,7 +162,7 @@ jobs belong in a queue (for example Redis-backed); register its consumer's shutd
 | **When**                | On `Moost.dispose()`, or when the `@moostjs/vite` dev server ejects the instance on hot reload.                                                                                             |
 | **How often**           | At most once per instance, ever — tracked per instance, so a second `dispose()` (or an eject followed by a shutdown) runs nothing. `dispose()` itself is idempotent: later calls return the first call's promise. |
 | **Scope**               | SINGLETON controllers and `@Injectable()` singletons. `@MoostDispose` on a `FOR_EVENT` **controller** throws at bind; on a `FOR_EVENT` **injectable** the hook is never invoked (per-event instances die with their event). |
-| **Ordering**            | Every adapter's `onDispose` first, in registration order; then the `runDetached` runs in flight are awaited; then instance hooks and `addDisposeHook` functions in ascending `priority` (default `0`, lower first), ties in discovery order (instance hooks first). |
+| **Ordering**            | Every adapter's `onDispose` first, in registration order; then `dispose()` waits until no `runDetached` run is left (runs started meanwhile included); then instance hooks and `addDisposeHook` functions in ascending `priority` (default `0`, lower first), ties in discovery order (instance hooks first). |
 | **Arguments**           | **None.** Disposal tears down an existing instance — inject what it needs in the constructor.                                                                                                |
 | **Async**               | Each hook is awaited, sequentially. Ordered teardown (drain the consumer, *then* close the connection it writes to) is expressed with `priority`.                                            |
 | **Errors**              | Best effort: a throwing hook is logged and every remaining hook still runs. `dispose()` then rejects with an `AggregateError` naming each failing `Class.method`; a hot reload only warns and continues. |

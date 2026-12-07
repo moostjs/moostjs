@@ -16,7 +16,12 @@ import { Injectable } from '../decorators/injectable.decorator'
 import { useScopeId } from '../event-scope'
 import type { TMoostAdapter } from '../moost'
 import { detachedKind, Moost } from '../moost'
+import { createCaptureLogger } from './capture-logger.artifacts'
 import { scopes } from './fake-route.artifacts'
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 @Injectable('FOR_EVENT')
 class PerRun {
@@ -110,12 +115,52 @@ describe('Moost.runDetached() — instrumentation and shutdown', () => {
     app.registerControllers(Owner)
     await app.init()
     void app.runDetached('slow-job', async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await sleep(30)
       log.push('job done')
     })
     await app.dispose()
 
     expect(log).toEqual(['job done', 'Owner.close'])
+  })
+
+  it('dispose() waits for a run started by another detached run during the wait', async () => {
+    const log: string[] = []
+    const app = new Moost()
+    app.addDisposeHook(() => void log.push('hook'))
+    await app.init()
+    void app.runDetached('import', async () => {
+      await sleep(10)
+      void app.runDetached('reindex', async () => {
+        await sleep(10)
+        log.push('reindex done')
+      })
+      log.push('import done')
+    })
+    await app.dispose()
+
+    expect(log).toEqual(['import done', 'reindex done', 'hook'])
+  })
+
+  // the hooks may already have closed what `fn` would use
+  it('runDetached() during the dispose hooks and after dispose() starts nothing', async () => {
+    const { logger, warnings } = createCaptureLogger()
+    const fn = vi.fn()
+    let fromHook: Promise<unknown> | undefined
+    const app = new Moost()
+    app.addDisposeHook(() => {
+      fromHook = app.runDetached('from-hook', fn, { logger })
+    })
+    await app.init()
+    await app.dispose()
+    const afterDispose = app.runDetached('after-dispose', fn, { logger })
+
+    await expect(fromHook).resolves.toBeUndefined()
+    await expect(afterDispose).resolves.toBeUndefined()
+    expect(fn).not.toHaveBeenCalled()
+    expect(warnings).toEqual([
+      'Detached run "from-hook" not started: the app is being disposed',
+      'Detached run "after-dispose" not started: the app is being disposed',
+    ])
   })
 })
 
@@ -164,7 +209,7 @@ describe('Moost.addDisposeHook()', () => {
       name: 'slow-intake',
       bindHandler() {},
       async onDispose() {
-        await new Promise((resolve) => setTimeout(resolve, 10))
+        await sleep(10)
       },
     })
     app.addDisposeHook(() => void log.push('registered before'))
