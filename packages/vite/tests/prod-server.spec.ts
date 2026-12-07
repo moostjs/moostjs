@@ -17,6 +17,7 @@ import type { TMoostViteDevOptions } from '../src/moost-vite'
 import { precompressDir } from '../src/precompress'
 import { createSSRServer } from '../src/prod-server'
 import type { TSSRServerOptions } from '../src/prod-server'
+import { BUILD_ID_FILE } from '../src/prod-static'
 
 /**
  * Drives the PRODUCTION branch of createSSRServer: the build-time defines the
@@ -213,6 +214,7 @@ describe('createSSRServer (production) — build-time defines', () => {
 const BIG_JS = 'export const answer = 42 // compressible\n'.repeat(200)
 const SPA_TEMPLATE = `<html><body>${'<p>SPA_SHELL</p>'.repeat(100)}</body></html>`
 const SSR_TEMPLATE = '<html><head><!--ssr-head--></head><body><!--ssr-outlet--></body></html>'
+const BUILD_ID_JSON = '{"id":"abc123def456"}'
 
 /** A built client dir (+ precompressed siblings) with the given index.html. */
 async function makeStaticDir(indexHtml: string): Promise<string> {
@@ -221,6 +223,7 @@ async function makeStaticDir(indexHtml: string): Promise<string> {
   writeFileSync(join(dir, 'index.html'), indexHtml)
   writeFileSync(join(dir, 'assets/app-abc123.js'), BIG_JS)
   writeFileSync(join(dir, 'robots.txt'), 'User-agent: *\n')
+  writeFileSync(join(dir, BUILD_ID_FILE), BUILD_ID_JSON)
   await precompressDir(dir)
   return dir
 }
@@ -307,6 +310,33 @@ describe('createSSRServer (production) — static files', () => {
     const missing = await get(server, '/assets/missing-000.js')
     expect(missing.headers['cache-control']).toBe('no-cache')
     expect(decode(missing)).toBe(SPA_TEMPLATE)
+  })
+
+  it('never lets a cache keep the build-id file, so an open page sees a new deploy at once', async () => {
+    const check = async (server: Server) => {
+      const res = await get(server, `/${BUILD_ID_FILE}`)
+      return {
+        status: res.status,
+        type: res.headers['content-type'],
+        cacheControl: res.headers['cache-control'],
+        etag: Boolean(res.headers.etag),
+        body: res.body.toString(),
+      }
+    }
+    const expected = {
+      status: 200,
+      type: 'application/json',
+      // not `no-cache`: its weak ETag (size + mtime) can repeat across deploys → a stale 304
+      cacheControl: 'no-store',
+      etag: true,
+      body: BUILD_ID_JSON,
+    }
+    expect(await check(await startStatic())).toEqual(expected)
+    // …also when the policy for other files caches them
+    const cached = await startStatic({ cacheControl: { files: 'public, max-age=3600' } })
+    expect(await check(cached)).toEqual(expected)
+    const robots = await get(cached, '/robots.txt')
+    expect(robots.headers['cache-control']).toBe('public, max-age=3600')
   })
 
   it('serves the SPA fallback as no-cache, precompressed when accepted', async () => {
@@ -410,6 +440,9 @@ describe('createSSRServer (production) — static files', () => {
     const page = await get(server, '/client/route', { 'accept-encoding': 'br, gzip' })
     expect(page.headers['content-encoding']).toBeUndefined()
     expect(page.headers['cache-control']).toBeUndefined()
+    // the app opted out of header management: the build-id file gets none either
+    const buildId = await get(server, `/${BUILD_ID_FILE}`)
+    expect(buildId.headers['cache-control']).toBeUndefined()
   })
 
   it('overrides per class and per baked option', async () => {
@@ -476,6 +509,11 @@ describe('createSSRServer (production) — SSR pages', () => {
     const asset = await get(server, '/assets/app-abc123.js', { 'accept-encoding': 'br' })
     expect(asset.headers['content-encoding']).toBe('br')
     expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+
+    // the build-id file is a static file next to SSR, never a rendered page
+    const buildId = await get(server, `/${BUILD_ID_FILE}`)
+    expect(buildId.body.toString()).toBe(BUILD_ID_JSON)
+    expect(buildId.headers['cache-control']).toBe('no-store')
   })
 })
 

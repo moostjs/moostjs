@@ -221,6 +221,63 @@ moostVite({
 })
 ```
 
+## Reloading Open Pages After a Deploy
+
+A page that is already open keeps running the release it was loaded with. Browsers resume a tab from memory without fetching the page again (iOS does this with Home Screen apps all the time), and after a deploy the old release's lazy chunks are gone from the server: the next navigation to a route the page has not loaded yet fails.
+
+In middleware mode, `vite build` stamps every client build, SPA and SSR alike, with a **build id**: a short hash of the client output. The id goes into the HTML as `<meta name="moost-build">` and into `moost-build.json` at the root of `dist/client/`. The same sources give the same id, so redeploying an unchanged build reloads nothing. `vite serve` stamps nothing.
+
+Call `watchBuild()` from `@moostjs/vite/client` once in your browser entry. It compares the page's build id with the server's and tells your app when they differ. Your app decides when to reload, typically at once when nothing is being edited, otherwise on the next route change:
+
+```ts
+// src/entry-client.ts
+import { watchBuild } from '@moostjs/vite/client'
+import { createApp } from './app'
+import { hasUnsavedChanges } from './forms' // your app's own check
+
+const { app, router } = createApp()
+router.isReady().then(() => app.mount('#app'))
+
+let reloadOnNavigation: (() => boolean) | undefined
+
+watchBuild({
+  onNewBuild(reload) {
+    if (hasUnsavedChanges()) {
+      reloadOnNavigation = reload // switch on the next route change
+    } else {
+      reload() // nothing to lose: switch now
+    }
+  },
+})
+
+router.afterEach(() => {
+  reloadOnNavigation?.()
+})
+```
+
+What `watchBuild()` does:
+
+- It checks when the page becomes visible again, when it is restored from the back/forward cache and when the device comes back online, at most once per `interval` (one minute by default, counted from page load). A check fetches `moost-build.json` with `cache: 'no-store'` and gives up after 10 seconds. A failed check is ignored. A network error does not count toward the interval and is retried once 5 seconds later while the page stays visible: a resumed phone often has no network for the first seconds.
+- When the server reports a different build, it calls `onNewBuild(reload, { current, latest })`, once per new build. After a rollback to the page's own build, the next new build is reported again. An error thrown by `onNewBuild` is reported through `reportError()` and the watching goes on.
+- `reload()` reloads the page and returns `true`. A tab reloads at most once a minute: within that minute `reload()` does nothing and returns `false`, so a broken deploy cannot trap the page in a reload loop. It also returns `false` when `sessionStorage` is unavailable.
+- When a lazy chunk fails to load (Vite's `vite:preloadError` event: the old build's files are gone), it reloads the page under the same once-a-minute guard, and suppresses further preload errors while the page reloads. When the guard blocks the reload, the error is left to your app. Even when the reload goes ahead, the failed lazy import resolves to `undefined`, so your router may still report an error in the moment before the page goes away. Pass `reloadOnPreloadError: false` to handle these errors yourself.
+- It does nothing when the page has no build id: in dev, during an SSR render, or on a page not built by the plugin. It never throws, and it returns a function that stops watching.
+
+| `watchBuild` option | Default | Effect |
+|---|---|---|
+| `onNewBuild` | — | required: `(reload, { current, latest }) => void`, called once per new build |
+| `interval` | `60000` | minimum time between two checks, in milliseconds |
+| `reloadOnPreloadError` | `true` | reload when a lazy chunk fails to load |
+
+The generated server sends `moost-build.json` with `Cache-Control: no-store`, so no browser, proxy or CDN keeps a copy, whatever `cacheControl.files` says. With `cacheControl: false` it sends no `Cache-Control` for this file either: then make sure your proxy or CDN does not cache it.
+
+::: warning
+- The page fetches the file under Vite's `base` (`/app/moost-build.json` with `base: '/app/'`), from the client root of the build. With an absolute `base` (assets on a CDN, `https://cdn.example.com/app/`) it fetches `/moost-build.json` from the page's own origin, which the generated server answers.
+- A CDN or proxy in front of the server must not cache the file, or open pages see a new deploy only once the cached copy expires.
+- The id covers the files Vite builds. A change to a file in `public/` alone does not change it.
+- A Moost route that matches `/moost-build.json` (a catch-all route without `prefix`) hides the file, and `watchBuild()` then never sees a new build.
+:::
+
 ## Custom Server Entry
 
 By default, `vite build` auto-generates a minimal production server. If you need custom middleware (compression of SSR responses, auth, logging), provide your own server file:

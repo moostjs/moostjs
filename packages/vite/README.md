@@ -160,6 +160,35 @@ In middleware mode the production build and the generated server handle static c
 
 `createSSRServer({ precompressed, cacheControl })` overrides both at runtime. Dynamic responses are not covered: compress API responses in the app with `new MoostHttp({ compression: true })` and `@Compress()`, and SSR HTML with a compression middleware in a custom server entry. Keep unhashed files out of `public/assets/`: they would be cached as immutable. Details: [Compression and Caching](https://moost.org/webapp/vite#compression-and-caching).
 
+### Reloading Open Pages After a Deploy
+
+A page that is already open keeps running the release it was loaded with, and after a deploy the old release's lazy chunks are gone from the server. In middleware mode, `vite build` stamps every client build (SPA and SSR) with a build id: `<meta name="moost-build">` in the HTML and `moost-build.json` at the root of `dist/client/`, which the generated server sends with `Cache-Control: no-store` whatever `cacheControl.files` says (none with `cacheControl: false`). The same sources give the same id; `vite serve` stamps nothing.
+
+`watchBuild()` from `@moostjs/vite/client` tells your app when the server runs a newer build; your app decides when to reload:
+
+```ts
+// src/entry-client.ts
+import { watchBuild } from '@moostjs/vite/client'
+
+let reloadOnNavigation: (() => boolean) | undefined
+
+watchBuild({
+  onNewBuild(reload) {
+    if (hasUnsavedChanges()) {
+      reloadOnNavigation = reload // switch on the next route change
+    } else {
+      reload() // nothing to lose: switch now
+    }
+  },
+})
+
+router.afterEach(() => {
+  reloadOnNavigation?.()
+})
+```
+
+It checks when the page becomes visible again, is restored from the back/forward cache or the device comes back online, at most once per `interval` (default one minute), and calls `onNewBuild(reload, { current, latest })` once per new build; failed checks are ignored, and a network error is retried once after 5 seconds. `reload()` reloads at most once a minute per tab (it returns `false` otherwise), so a broken deploy cannot cause a reload loop. When a lazy chunk fails to load (`vite:preloadError`), it reloads under the same guard and suppresses further preload errors while the page reloads; `reloadOnPreloadError: false` turns that off. Without the build id (dev, SSR render) it does nothing. Details: [Reloading Open Pages After a Deploy](https://moost.org/webapp/vite#reloading-open-pages-after-a-deploy).
+
 ### Custom Server Entry
 
 By default, `vite build` auto-generates a minimal production server. If you need custom middleware (compression of SSR responses, auth, logging), provide your own server file:

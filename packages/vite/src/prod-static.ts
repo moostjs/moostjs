@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join, resolve, sep } from 'node:path'
 
+/** The build-id file at the client build root (see `buildIdPlugin`): `{ "id": "<id>" }`. */
+export const BUILD_ID_FILE = 'moost-build.json'
+const BUILD_ID_PATH = `/${BUILD_ID_FILE}`
+
 type THandler = (req: IncomingMessage, res: ServerResponse) => void
 
 /** A static handler: `fallback` (default: the page) answers requests that match no file. */
@@ -30,7 +34,8 @@ export interface TCacheControlOptions {
   assetsDir?: string
   /**
    * Every other static file (files copied from `public/`, `favicon.ico`, …).
-   * Revalidated through the `ETag`. Default: `'no-cache'`.
+   * Revalidated through the `ETag`. Default: `'no-cache'`. The build-id file
+   * (`moost-build.json`) gets `'no-store'` whatever this says.
    */
   files?: string | false
   /** HTML pages: the SPA fallback and SSR-rendered pages. Default: `'no-cache'`. */
@@ -289,9 +294,17 @@ export async function createStaticHandler(
     // Preset (not via sirv's setHeaders) so the 304 sirv answers on an ETag
     // match carries them too; restored when sirv falls through to the page.
     const restore: (() => void)[] = []
+    // The build-id file tells open pages of a new deploy: `no-store` whatever `files`
+    // says. Not `no-cache`: the file is always the same size, so the weak ETag
+    // (size + mtime) repeats across deploys with normalized mtimes, and a cache
+    // revalidating its copy would get a 304 and keep serving the old id.
     const cacheControl =
       cache &&
-      (cache.assetsPrefix && pathname.startsWith(cache.assetsPrefix) ? cache.assets : cache.files)
+      (pathname === BUILD_ID_PATH
+        ? 'no-store'
+        : cache.assetsPrefix && pathname.startsWith(cache.assetsPrefix)
+          ? cache.assets
+          : cache.files)
     if (cacheControl) {
       restore.push(presetHeader(res, 'Cache-Control', cacheControl))
     }

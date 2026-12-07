@@ -7,6 +7,7 @@ Dev plugin + production build orchestration for Moost apps on Vite: HMR, adapter
 - [Middleware mode](#middleware-mode)
 - [SSR / SPA mode](#ssr--spa-mode)
 - [Production server](#production-server)
+- [Reload open pages after a deploy](#reload-open-pages-after-a-deploy)
 - [Custom server entry](#custom-server-entry)
 - [SSR externalization & single-instance guard](#ssr-externalization--single-instance-guard)
 - [Options](#options)
@@ -100,6 +101,37 @@ Middleware mode, both ON by default.
 | 8   | Custom `builder.buildApp` still gets precompression (plugin `buildApp` hook, `order: 'post'`) as long as it builds the client env.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 9   | `createSSRServer({ precompressed })` (`boolean \| { brotli, gzip }`) toggles variant serving at runtime; prod only (dev ignores both options).                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
+## Reload open pages after a deploy
+
+Open tabs (iOS Home Screen apps above all) resume from memory on the old release; after a deploy its lazy chunks are gone → navigation fails (`vite:preloadError`). Use `watchBuild()` from `@moostjs/vite/client` in the browser entry (SPA and SSR) instead of hand-writing a version check:
+
+```ts
+// src/entry-client.ts
+import { watchBuild } from '@moostjs/vite/client'
+
+let reloadOnNavigation: (() => boolean) | undefined
+watchBuild({
+  onNewBuild(reload) {
+    if (hasUnsavedChanges()) reloadOnNavigation = reload // app-defined check
+    else reload()
+  },
+})
+router.afterEach(() => {
+  reloadOnNavigation?.()
+})
+```
+
+| #   | Rule                                                                                                                                                                                                                                                                                                                                                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Middleware-mode `vite build` (SPA + SSR) stamps the client build: `<meta name="moost-build" content="<id>" data-url="<base>moost-build.json">` in the HTML + `dist/client/moost-build.json` (`{ "id" }`). Absolute `base` (CDN) → `data-url` is the same-origin `/moost-build.json`. Id = content hash of the client output: same sources → same id (unchanged redeploy reloads nothing). `public/`-only changes do NOT change it. No option, nothing to configure. |
+| 2   | `vite serve`, backend mode, SSR render, page not built by the plugin, or a `content` that is not 12 lowercase hex → no build id → `watchBuild()` is a no-op (never throws). Returns `stop()` either way. Test the flow on a production build. |
+| 3   | Checks on `visibilitychange` (to visible), `pageshow` with `persisted` (bfcache restore) and `online`, at most once per `interval` (default `60000` ms, counted from page load; a clock set back counts as due); fetch uses `cache: 'no-store'` + a 10 s timeout. Failed checks ignored; a network error doesn't consume the interval and is retried once after 5 s while visible. |
+| 4   | `onNewBuild(reload, { current, latest })` fires once per new id (again after a rollback to the page's own id). A throwing callback goes to `reportError()`, watching continues. The app decides when: call `reload()` now or keep it (next route change). Never call `location.reload()` yourself for this — you lose the loop guard. |
+| 5   | `reload()` → `true` + reload (also `true` while the page is already reloading), or `false` and nothing when the tab reloaded < 1 min ago (sessionStorage guard) or sessionStorage is unavailable.                                                                                                                                                                                                                                          |
+| 6   | `vite:preloadError` → reload under the same guard + `preventDefault()`; further preload errors while reloading → `preventDefault()`, no second reload; guard blocked → error left to the app. The failed lazy import still resolves `undefined`, so the router may log an error just before the reload. `reloadOnPreloadError: false` to handle it yourself. |
+| 7   | Generated server sends `moost-build.json` with `Cache-Control: no-store` regardless of `cacheControl.files` (a fixed-size file: a weak ETag can repeat across deploys → stale 304). `cacheControl: false` → no header at all; a user middleware's `Cache-Control` still wins — don't cache it there, nor in a CDN. |
+| 8   | Served at the client root, URL under Vite `base`. A Moost catch-all route without `prefix` shadows `/moost-build.json` → no new build is ever seen.                                                                                                                                                                                                                                      |
+
 ## Response headers (`headers` option)
 
 Fixed at config load: `vite build` bakes the set into the prod server, so `process.env` read in `vite.config.ts` is the BUILD machine's; no function form. Runtime-dependent headers (HSTS only when deployed, CDN origin) → custom `serverEntry` with `createSSRServer({ headers: runtimeHeaders() })`, same entry in dev via `tsx server.ts`. Middleware mode only (backend mode: ignored with a startup warning — Moost answers every request there, use `new MoostHttp({ defaultHeaders })`): `moostVite({ headers: { 'x-frame-options': 'DENY', … } })` sets them FIRST on every response the server sends — Moost routes, SSR pages, SPA shell, static files — in dev (plain `vite` and `createSSRServer`) and the generated prod server. Anything more specific replaces them: a `use()` middleware, a route's headers, the render's `headers`; a `Cache-Control` here replaces the built-in cache policy. `createSSRServer({ headers })` replaces the whole set. Invalid names/values throw at startup (naming the header). A `Vary` among them is kept (`Accept-Encoding` added for compressed files, 304 too). Dev: Vite's request checks (malformed request, host validation, CORS) run first — a CORS preflight Vite answers does not carry them. Use this (not the adapter's `defaultHeaders`, which reach Moost routes only) for security headers on HTML documents. `securityHeaders()` (from `@moostjs/event-http`) has a default CSP `default-src 'self'` that blocks the inline SSR state script → `securityHeaders({ contentSecurityPolicy: false })` + a per-page CSP with `nonce` from `render()`.
@@ -163,6 +195,8 @@ The moost/wooks runtime relies on per-module `Symbol` slot keys (`cached()`/`key
 ```ts
 import { moostVite } from '@moostjs/vite' // vite.config.ts plugin
 import { createSSRServer } from '@moostjs/vite/server' // custom dev/prod server entry
+import { watchBuild } from '@moostjs/vite/client' // browser entry: notice a newer deploy, reload when the app decides
+import type { TWatchBuildOptions, TNewBuildInfo } from '@moostjs/vite/client'
 import type { TCacheControlOptions, TPrecompressOptions } from '@moostjs/vite' // plugin option shapes
 import type { TSSRRender, TSSRRenderContext, TSSRRenderResult } from '@moostjs/vite/server' // render(url, ctx?) contract
 ```

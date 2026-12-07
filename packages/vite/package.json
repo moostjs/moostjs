@@ -41,12 +41,18 @@
       "types": "./dist/prod-server.d.ts",
       "import": "./dist/prod-server.mjs",
       "require": "./dist/prod-server.cjs"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.mjs",
+      "require": "./dist/client.cjs"
     }
   },
   "build": {
     "entries": [
       "src/index.ts",
-      "src/prod-server.ts"
+      "src/prod-server.ts",
+      "src/client.ts"
     ]
   },
   "scripts": {

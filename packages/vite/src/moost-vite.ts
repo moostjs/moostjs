@@ -10,6 +10,7 @@ import {
   createAdapterDetector,
   loadAdapterVirtualModule,
 } from './adapter-detector'
+import { buildIdPlugin } from './build-id'
 import { captureMoostInit, patchMoostHandlerLogging } from './moost-logging'
 import { EJECT_ALL, mergeCleanup, moostRestartCleanup, VITE_ID_KEY } from './restart-cleanup'
 import type { TRestartCleanup } from './restart-cleanup'
@@ -160,6 +161,11 @@ export interface TMoostViteDevOptions {
    *
    * Use this for fullstack apps where Vite serves the frontend (Vue, React, etc.)
    * and Moost handles API routes.
+   *
+   * `vite build` stamps the client build with a build id (a
+   * `<meta name="moost-build">` in the HTML and a `moost-build.json` file), so
+   * an open page can notice a newer deploy: see `watchBuild()` from
+   * `@moostjs/vite/client`.
    *
    * Default: `false`.
    */
@@ -1257,5 +1263,10 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
         }
       : null
 
-  return [pluginConfig, ssrFallbackPlugin, headersPlugin]
+  return [
+    pluginConfig,
+    ssrFallbackPlugin,
+    headersPlugin,
+    options.middleware ? buildIdPlugin() : null,
+  ]
 }

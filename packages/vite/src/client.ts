@@ -1,0 +1,179 @@
+/**
+ * `@moostjs/vite/client` — browser helper: notices that the server runs a newer
+ * build of the app than the open page. Browser-only, imports nothing.
+ */
+
+/** What `onNewBuild` gets next to `reload`. */
+export interface TNewBuildInfo {
+  /** Build id of the open page. */
+  current: string
+  /** Build id the server reports. */
+  latest: string
+}
+
+export interface TWatchBuildOptions {
+  /**
+   * Called when the server reports a build other than the page's, once per new
+   * build. Decide when to switch: call `reload()` at once, or keep it and call
+   * it later (e.g. on the next route change, once nothing is being edited).
+   * `reload()` reloads the page and returns `true`, or returns `false` without
+   * reloading when this tab already reloaded through `watchBuild()` less than a
+   * minute ago (or `sessionStorage` is unavailable), so a broken deploy cannot
+   * cause a reload loop.
+   */
+  onNewBuild: (reload: () => boolean, info: TNewBuildInfo) => void
+  /**
+   * Minimum time between two checks, in milliseconds. A check runs when the
+   * page becomes visible again, is restored from the back/forward cache, or the
+   * device comes back online. Default: `60000`.
+   */
+  interval?: number
+  /**
+   * Reload the page (with the same once-a-minute guard) when a lazily loaded
+   * chunk fails to load (`vite:preloadError`) — usually because a deploy removed
+   * the files of the build the page runs. When the guard blocks the reload, the
+   * error is left to the app. Default: `true`.
+   */
+  reloadOnPreloadError?: boolean
+}
+
+const META_SELECTOR = 'meta[name="moost-build"]'
+/** A build id as `vite build` writes it; anything else (e.g. a placeholder) is no id. */
+const BUILD_ID_RE = /^[\da-f]{12}$/
+const RELOAD_KEY = 'moost-build:reloaded-at'
+const RELOAD_GUARD_MS = 60_000
+const FETCH_TIMEOUT_MS = 10_000
+/** A network error right after a resume is common (radio still waking up): one retry. */
+const RETRY_MS = 5000
+
+/** Set once this page started reloading: lives exactly as long as the page. */
+let reloading = false
+
+/** Reloads the page unless this tab did so less than a minute ago. */
+function reloadPage(): boolean {
+  if (reloading) {
+    return true
+  }
+  try {
+    const now = Date.now()
+    const last = Number(sessionStorage.getItem(RELOAD_KEY))
+    if (now >= last && now - last < RELOAD_GUARD_MS) {
+      return false
+    }
+    sessionStorage.setItem(RELOAD_KEY, String(now))
+    reloading = true
+    window.location.reload()
+    return true
+  } catch {
+    return false
+  }
+}
+
+const noop = () => {}
+
+/**
+ * Watches for a newer build of the app on the server. The page knows its own
+ * build id from the `<meta name="moost-build">` that `vite build` puts into the
+ * client HTML; when the page becomes visible again, is restored from the
+ * back/forward cache or the device comes back online (at most once per
+ * `interval`), it fetches the server's id and calls `onNewBuild` when the two
+ * differ. Failed checks are ignored; a network error is retried once after a
+ * few seconds.
+ *
+ * Does nothing without a build id: in dev (`vite serve`), on the server, or on
+ * a page not built by `@moostjs/vite`. Never throws. Returns a function that
+ * stops watching.
+ */
+export function watchBuild(options: TWatchBuildOptions): () => void {
+  if (typeof document === 'undefined') {
+    return noop
+  }
+  const meta = document.querySelector<HTMLMetaElement>(META_SELECTOR)
+  const current = meta?.content
+  const src = meta?.dataset.url
+  if (!current || !BUILD_ID_RE.test(current) || !src) {
+    return noop
+  }
+  const url = new URL(src, document.baseURI).href
+  const interval = options.interval ?? 60_000
+  // the page was just loaded, so it is current: the first check waits one interval
+  let lastCheck = Date.now()
+  let checking = false
+  let stopped = false
+  let notified = current
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+  const check = async (retry = false) => {
+    const elapsed = Date.now() - lastCheck
+    // a negative elapsed time (the clock was set back) counts as due
+    if (checking || document.visibilityState === 'hidden' || (elapsed >= 0 && elapsed < interval)) {
+      return
+    }
+    checking = true
+    let latest: unknown
+    try {
+      const init: RequestInit = { cache: 'no-store' }
+      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        // a request hung on a dead connection must not block every later check
+        init.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+      }
+      const res = await fetch(url, init)
+      lastCheck = Date.now()
+      const data = res.ok ? await res.json() : null
+      latest = data?.id
+    } catch {
+      // A network error does not count as a check: retry once shortly (a resumed
+      // device often has no network for the first seconds), then on the next trigger.
+      if (!retry && !stopped) {
+        retryTimer = setTimeout(() => void check(true), RETRY_MS)
+      }
+      return
+    } finally {
+      checking = false
+    }
+    if (stopped || typeof latest !== 'string' || !latest) {
+      return
+    }
+    if (latest === current) {
+      notified = current // back on this build (a rollback): report the next new one again
+    } else if (latest !== notified) {
+      notified = latest
+      try {
+        options.onNewBuild(reloadPage, { current, latest })
+      } catch (error) {
+        // the app's bug, reported like an uncaught error, without breaking the watcher
+        if (typeof reportError === 'function') {
+          reportError(error)
+        }
+      }
+    }
+  }
+  const onTrigger = () => void check()
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) {
+      void check() // restored from the back/forward cache
+    }
+  }
+  const onPreloadError = (event: Event) => {
+    // `true` also while the page is already reloading (a lazy route with CSS
+    // fails twice): no second reload, and no error thrown into the app meanwhile
+    if (reloadPage()) {
+      event.preventDefault()
+    }
+  }
+
+  document.addEventListener('visibilitychange', onTrigger)
+  window.addEventListener('online', onTrigger)
+  window.addEventListener('pageshow', onPageShow)
+  if (options.reloadOnPreloadError !== false) {
+    window.addEventListener('vite:preloadError', onPreloadError)
+  }
+  return () => {
+    stopped = true
+    clearTimeout(retryTimer)
+    document.removeEventListener('visibilitychange', onTrigger)
+    window.removeEventListener('online', onTrigger)
+    window.removeEventListener('pageshow', onPageShow)
+    window.removeEventListener('vite:preloadError', onPreloadError)
+  }
+}
