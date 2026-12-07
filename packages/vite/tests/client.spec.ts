@@ -18,6 +18,7 @@ const C = 'cccccccccccc'
 const FILE_URL = 'https://app.test/moost-build.json'
 
 let watchBuild: typeof import('../src/client').watchBuild
+let checkBuild: typeof import('../src/client').checkBuild
 let server: { id: string; fail?: 'network' | 'status' | 'json' }
 let doc: EventTarget & { visibilityState: string; baseURI: string; querySelector: Function }
 let win: EventTarget & { location: { reload: ReturnType<typeof vi.fn> } }
@@ -41,7 +42,7 @@ async function page(
   vi.stubGlobal('document', doc)
   vi.stubGlobal('window', win)
   vi.resetModules()
-  ;({ watchBuild } = await import('../src/client'))
+  ;({ watchBuild, checkBuild } = await import('../src/client'))
 }
 
 beforeEach(async () => {
@@ -101,6 +102,45 @@ function watch(options: Omit<TWatchBuildOptions, 'onNewBuild'> = {}) {
   stops.push(stop)
   return { calls, stop }
 }
+
+describe('checkBuild — on demand (a "check for updates" button)', () => {
+  it('asks the server at once (no interval, even right after load) and reports both ids', async () => {
+    expect(await checkBuild()).toEqual({ current: A, latest: A })
+    server.id = B
+    expect(await checkBuild()).toEqual({ current: A, latest: B })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledWith(FILE_URL, {
+      cache: 'no-store',
+      signal: expect.any(AbortSignal),
+    })
+  })
+
+  it('neither reloads nor reports to a running watchBuild (the app decides)', async () => {
+    const { calls } = watch()
+    server.id = B
+    expect(await checkBuild()).toEqual({ current: A, latest: B })
+    expect(win.location.reload).not.toHaveBeenCalled()
+    expect(storage.size).toBe(0)
+    expect(calls).toEqual([])
+  })
+
+  it('is null without a build id on the page, outside the browser, and when the request fails', async () => {
+    await page(null)
+    expect(await checkBuild()).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await page()
+    for (const fail of ['network', 'status', 'json'] as const) {
+      server = { id: B, fail }
+      expect(await checkBuild()).toBeNull()
+    }
+    server = { id: '' }
+    expect(await checkBuild()).toBeNull()
+
+    vi.stubGlobal('document', undefined)
+    expect(await checkBuild()).toBeNull()
+  })
+})
 
 describe('watchBuild — without a build id', () => {
   it('does nothing when the page has no meta (dev server, or a page not built by the plugin)', async () => {

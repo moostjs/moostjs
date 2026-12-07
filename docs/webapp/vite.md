@@ -269,13 +269,30 @@ What `watchBuild()` does:
 | `interval` | `60000` | minimum time between two checks, in milliseconds |
 | `reloadOnPreloadError` | `true` | reload when a lazy chunk fails to load |
 
+For a "check for updates" button, call `checkBuild()`. It asks the server at once and resolves `{ current, latest }` (the same id twice when the page is up to date), or `null` when that is unknown: the page has no build id, or the request failed. It never rejects, does not reload and does not call `onNewBuild`. The user asked for the check, so reload directly:
+
+```ts
+import { checkBuild } from '@moostjs/vite/client'
+
+async function checkForUpdates() {
+  const build = await checkBuild()
+  if (!build) {
+    notify('Could not check for updates') // your app's own message
+  } else if (build.latest !== build.current) {
+    location.reload()
+  } else {
+    notify('The app is up to date')
+  }
+}
+```
+
 The generated server sends `moost-build.json` with `Cache-Control: no-store`, so no browser, proxy or CDN keeps a copy, whatever `cacheControl.files` says. With `cacheControl: false` it sends no `Cache-Control` for this file either: then make sure your proxy or CDN does not cache it.
 
 ::: warning
 - The page fetches the file under Vite's `base` (`/app/moost-build.json` with `base: '/app/'`), from the client root of the build. With an absolute `base` (assets on a CDN, `https://cdn.example.com/app/`) it fetches `/moost-build.json` from the page's own origin, which the generated server answers.
 - A CDN or proxy in front of the server must not cache the file, or open pages see a new deploy only once the cached copy expires.
 - The id covers the files Vite builds. A change to a file in `public/` alone does not change it.
-- A Moost route that matches `/moost-build.json` (a catch-all route without `prefix`) hides the file, and `watchBuild()` then never sees a new build.
+- A Moost route that matches `/moost-build.json` (a catch-all route without `prefix`) hides the file: `watchBuild()` then never sees a new build, and `checkBuild()` always resolves `null`.
 :::
 
 ## Custom Server Entry

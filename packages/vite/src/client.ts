@@ -3,7 +3,7 @@
  * build of the app than the open page. Browser-only, imports nothing.
  */
 
-/** What `onNewBuild` gets next to `reload`. */
+/** The page's build id and the server's: what `checkBuild()` resolves and `onNewBuild` gets. */
 export interface TNewBuildInfo {
   /** Build id of the open page. */
   current: string
@@ -71,6 +71,59 @@ function reloadPage(): boolean {
 
 const noop = () => {}
 
+/** The page's own build id and the absolute URL of the server's build file; none without an id. */
+function pageBuild(): { current: string; url: string } | undefined {
+  if (typeof document === 'undefined') {
+    return undefined
+  }
+  const meta = document.querySelector<HTMLMetaElement>(META_SELECTOR)
+  const current = meta?.content
+  const src = meta?.dataset.url
+  if (!current || !BUILD_ID_RE.test(current) || !src) {
+    return undefined
+  }
+  return { current, url: new URL(src, document.baseURI).href }
+}
+
+/** Requests the server's build file, never from cache. */
+function requestBuildFile(url: string): Promise<Response> {
+  const init: RequestInit = { cache: 'no-store' }
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    // a request hung on a dead connection gives up instead of hanging the check forever
+    init.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+  }
+  return fetch(url, init)
+}
+
+/** The build id in the server's answer; none for an error status or an answer without one. */
+async function readBuildId(res: Response): Promise<string | undefined> {
+  const id: unknown = res.ok ? (await res.json())?.id : undefined
+  return typeof id === 'string' && id ? id : undefined
+}
+
+/**
+ * Asks the server now which build it runs, e.g. for a "check for updates"
+ * button. Resolves `{ current, latest }` (the same id twice when the page is up
+ * to date), or `null` when that is unknown: the page has no build id (dev, the
+ * server, a page not built by `@moostjs/vite`), or the request failed (network
+ * error, 10 s timeout, error status, an answer without an id). Never rejects.
+ *
+ * It neither reloads nor calls the `onNewBuild` of a running `watchBuild()`:
+ * on a new build, reload yourself (`location.reload()`).
+ */
+export async function checkBuild(): Promise<TNewBuildInfo | null> {
+  const page = pageBuild()
+  if (!page) {
+    return null
+  }
+  try {
+    const latest = await readBuildId(await requestBuildFile(page.url))
+    return latest ? { current: page.current, latest } : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Watches for a newer build of the app on the server. The page knows its own
  * build id from the `<meta name="moost-build">` that `vite build` puts into the
@@ -85,16 +138,11 @@ const noop = () => {}
  * stops watching.
  */
 export function watchBuild(options: TWatchBuildOptions): () => void {
-  if (typeof document === 'undefined') {
+  const page = pageBuild()
+  if (!page) {
     return noop
   }
-  const meta = document.querySelector<HTMLMetaElement>(META_SELECTOR)
-  const current = meta?.content
-  const src = meta?.dataset.url
-  if (!current || !BUILD_ID_RE.test(current) || !src) {
-    return noop
-  }
-  const url = new URL(src, document.baseURI).href
+  const { current, url } = page
   const interval = options.interval ?? 60_000
   // the page was just loaded, so it is current: the first check waits one interval
   let lastCheck = Date.now()
@@ -110,17 +158,11 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
       return
     }
     checking = true
-    let latest: unknown
+    let latest: string | undefined
     try {
-      const init: RequestInit = { cache: 'no-store' }
-      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-        // a request hung on a dead connection must not block every later check
-        init.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
-      }
-      const res = await fetch(url, init)
+      const res = await requestBuildFile(url)
       lastCheck = Date.now()
-      const data = res.ok ? await res.json() : null
-      latest = data?.id
+      latest = await readBuildId(res)
     } catch {
       // A network error does not count as a check: retry once shortly (a resumed
       // device often has no network for the first seconds), then on the next trigger.
@@ -131,7 +173,7 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
     } finally {
       checking = false
     }
-    if (stopped || typeof latest !== 'string' || !latest) {
+    if (stopped || !latest) {
       return
     }
     if (latest === current) {
