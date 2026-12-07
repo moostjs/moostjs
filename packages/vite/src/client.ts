@@ -97,7 +97,11 @@ function requestBuildFile(url: string): Promise<Response> {
 
 /** The build id in the server's answer; none for an error status or an answer without one. */
 async function readBuildId(res: Response): Promise<string | undefined> {
-  const id: unknown = res.ok ? (await res.json())?.id : undefined
+  if (!res.ok) {
+    return undefined
+  }
+  const data: unknown = await res.json()
+  const id = (data as { id?: unknown } | null)?.id
   return typeof id === 'string' && id ? id : undefined
 }
 
