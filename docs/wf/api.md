@@ -258,11 +258,11 @@ mint(options: WfMintTokenOptions): Promise<WfMintTokenResult>
 | `context` | Initial workflow context (default `{}`) |
 | `input` | Input for the first step |
 | `state` | The same `state` config as the trigger that will resume the token |
-| `ttl` | Token lifetime in milliseconds (`0` = never expires) |
+| `ttl` | Token lifetime in milliseconds (`0` = never expires), counted from the mint |
 | `meta` | Extra `state.meta` to persist |
 | `eventContext` | Parent event context for the run |
 
-Returns `{ token, inputRequired, expiresAt, output }`. `token` is `undefined` when the flow did not pause. No outlet is called — deliver the token yourself. `allow` / `resumeOnly` / `startOnly` / `block` are not checked when minting (the server chooses the flow); they apply when the token is resumed. List the flow in `resumeOnly` to resume it on a trigger that must never start it.
+Returns `{ token, inputRequired, expiresAt, output }`. `token` is `undefined` when the flow did not pause. `expiresAt` holds for the token, not only for its first pause: every later pause the trigger persists in the same session (a form asked again after invalid input, the next step; with `EncapsulatedStateStrategy` too, whose token changes on every pause) expires at the earlier of its own expiry and the one the token was minted with, so a failed attempt never extends the link. That bound applies even when `expiresAt` is `undefined` (a strategy that cannot report the expiry it applied): a `ttl` or a step `expires` given at mint still bounds the later pauses. The bound is dropped, and the next token gets its own lifetime, after `renewStateToken()`, for an out-of-band pause, and after a strategy swap. No outlet is called — deliver the token yourself. `allow` / `resumeOnly` / `startOnly` / `block` are not checked when minting (the server chooses the flow); they apply when the token is resumed. List the flow in `resumeOnly` to resume it on a trigger that must never start it.
 
 ```ts
 const { token } = await wf.mint({ wfid: 'invite', context: { email }, state, ttl: 7 * 86_400_000 })

@@ -208,6 +208,8 @@ this.wf.handleOutlet({
 
 The `wfs` token is a **workflow session credential**, not a per-step single-use token. With `HandleStateStrategy` it is minted on start and reused on every resume (the engine re-persists under the same handle), so a single `wfs` survives browser refresh, bookmark-and-resume, magic-link reopen on a different device, and lost-connection retry across the entire workflow run. A pause gets a **new** token instead after a strategy swap, when it is delivered [out of band](#out-of-band-outlets), and after a step called [`renewStateToken()`](#renewing-the-token).
 
+Each pause gets its own lifetime (the step's `expires`, else the strategy's `defaultTtl`), counted from that pause, so a slow multi-step flow does not expire midway. A token from [`wf.mint()`](/wf/api#mint-options) is the exception: it is a link with a fixed expiry, and no pause under it outlives the `expiresAt` it was minted with.
+
 Every resume still calls `strategy.consume(token)` atomically **before** the step runs — but only as a brief mutex against concurrent resumes. Two tabs racing the same `wfs`: one wins, the other gets HTTP **410 Gone** (`code: 'WF_EXPIRED'`, `message: 'Invalid or expired workflow state'`). After the winner re-persists under the same handle, the loser's next attempt succeeds.
 
 With `EncapsulatedStateStrategy` the token IS the state — `consume()` is a stateless no-op, and a copy of the token remains valid for the full TTL. Because the ciphertext is a function of the (now-advanced) state, the response token differs from the request token on every state-mutating resume, so clients on this strategy must always read the renewed `wfs` from each response.
@@ -367,7 +369,7 @@ state.expiresAtFor({ ttl: 0 }) // 0: never expires
 - `undefined` means the strategy can't tell: a subclass of a built-in strategy that overrides `persist()` returns it. The method is optional on `WfStateStrategy`, so a custom strategy may not have it at all — call it as `strategy.expiresAtFor?.(…)`. Treat `undefined` as unknown: don't show an expiry, and never read it as "never expires".
 - An invalid `expiresAt` (negative, `NaN`, infinite) throws a `TypeError`.
 
-The built-in strategies also expose their `defaultTtl`. [`wf.mint()`](/wf/api#mint-options) already returns the `expiresAt` of the token it mints.
+The built-in strategies also expose their `defaultTtl`. [`wf.mint()`](/wf/api#mint-options) already returns the `expiresAt` of the token it mints, and no later pause under that token outlives it.
 
 A custom strategy can apply the same rules with [`resolveExpiresAt(options, defaultTtl, now?)`](/wf/api#resolveexpiresat-options-defaultttl-now) — note it returns `undefined`, not `0`, for a state that never expires. `resolveExpiresAt` and the [`WfPersistOptions`](/wf/api#wfpersistoptions) type are exported from `@moostjs/event-wf`.
 
