@@ -1,3 +1,17 @@
+## [0.7.19](https://github.com/moostjs/moostjs/compare/v0.7.18...v0.7.19) (2026-12-07)
+
+
+### Bug Fixes
+
+* **moost:** dispose waits until no detached run is left, then refuses new ones ([e741d4b](https://github.com/moostjs/moostjs/commit/e741d4b92b8f2e33da8cda0121cfd012cec693ac))
+
+
+### Features
+
+* **vite:** build id per client build and watchBuild() helper to notice new deploys ([20b5067](https://github.com/moostjs/moostjs/commit/20b5067b07ce624997e5bae917887f08de1fae58))
+
+
+
 ## [0.7.18](https://github.com/moostjs/moostjs/compare/v0.7.17...v0.7.18) (2026-12-06)
 
 
