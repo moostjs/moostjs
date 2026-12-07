@@ -21,6 +21,10 @@ Or add to an existing project:
 npm install @moostjs/vite --save-dev
 ```
 
+::: warning `NODE_ENV` in `.env` files
+Vite applies a `NODE_ENV=development` line from a `.env` file to `vite build` too, so a line meant for running the server locally makes a development build: `import.meta.env.DEV` is `true`, and bundled libraries such as Vue use their development builds. The plugin warns after such a build. Build with `NODE_ENV=production` in the environment, or keep `NODE_ENV` out of `.env` files.
+:::
+
 ## Backend Mode (default)
 
 For API servers where Moost handles all HTTP requests. Vite provides HMR and TypeScript/decorator transforms.

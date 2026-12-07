@@ -144,6 +144,7 @@ async function runBuildAppHook(dir: string, options: Partial<TMoostViteDevOption
   expect(hook.order).toBe('post')
   const info = vi.fn()
   await hook.handler({
+    config: { isProduction: true },
     environments: {
       client: {
         isBuilt: true,
@@ -184,5 +185,20 @@ describe('moostVite precompress build step', () => {
     await runBuildAppHook(dir, { precompress: { brotli: false } })
     expect(existsSync(join(dir, 'assets/app-abc123.js.br'))).toBe(false)
     expect(existsSync(join(dir, 'assets/app-abc123.js.gz'))).toBe(true)
+  })
+})
+
+describe('moostVite development build warning', () => {
+  it('warns after a `vite build` that made a development build', async () => {
+    const [plugin] = moostVite({ entry: './src/main.ts' }) as Plugin[]
+    const { handler } = plugin.buildApp as { handler: Function }
+    const warn = vi.fn()
+    const buildApp = (isProduction: boolean) =>
+      handler({ config: { isProduction, logger: { warn } }, environments: {} })
+    await buildApp(true)
+    expect(warn).not.toHaveBeenCalled()
+    await buildApp(false)
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('NODE_ENV=development'))
   })
 })

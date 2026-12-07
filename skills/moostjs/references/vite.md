@@ -204,6 +204,7 @@ import type { TSSRRender, TSSRRenderContext, TSSRRenderResult } from '@moostjs/v
 
 ## Gotchas
 
+- `NODE_ENV=development` in a `.env` file (often kept there for local server runs) also makes `vite build` a **development** build (`import.meta.env.DEV` true, Vue dev runtime); the plugin warns after the build ("`vite build` made a development build"). Build with `NODE_ENV=production` in the environment or keep `NODE_ENV` out of `.env` files.
 - Middleware mode emits the Moost `entry` as `dist/server/<name>.js`; if the basename is `server` it's keyed `moost-entry` to avoid the reserved server-entry key.
 - Under an explicit `noExternal` list, **never** externalize `@wooksjs/*` / `moost` piecemeal — the guard force-bundles them; a partial external split makes `useRequest()` etc. read `undefined` in prod only (dev keeps the runtime external — Node's one copy — so it passes locally; invariant 9). The inverse split (bundled shared pkg, external lib depending on it) is NOT guarded — invariant 6; the build warns (invariant 7).
 - The guard covers moost/wooks only. `@atscript/*` is watched by the check but never force-bundled: `ssr.external: ['@atscript/db-mysql']` (a common "keep the native driver out of the bundle" move) while `@atscript/db` stays bundled splits class identity — the adapter creates an **empty table instead of the view** and reads return nothing, with no error anywhere. Externalize the whole family (`@atscript/db` too, added as a direct dep) or nothing.

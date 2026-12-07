@@ -856,13 +856,23 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
     },
 
     /**
-     * Precompress the client build (see `precompress`). A `post` buildApp hook
-     * runs after the config-level `builder.buildApp` — the plugin's own or a
-     * consumer override — so the client output (incl. `public/` copies) is final.
+     * Warn about a development build, then precompress the client build (see
+     * `precompress`). A `post` buildApp hook runs once per `vite build` (unlike
+     * `configResolved`, which middleware mode resolves once per environment too),
+     * after the config-level `builder.buildApp` — the plugin's own or a consumer
+     * override — so the client output (incl. `public/` copies) is final.
      */
     buildApp: {
       order: 'post',
       async handler(builder) {
+        if (!builder.config.isProduction) {
+          builder.config.logger.warn(
+            `[${PLUGIN_NAME}] \`vite build\` made a development build (\`import.meta.env.DEV\` is ` +
+              'true, bundled libraries such as Vue use their development builds), usually from ' +
+              '`NODE_ENV=development` in a `.env` file — build with `NODE_ENV=production` in the ' +
+              'environment, or keep `NODE_ENV` out of `.env` files.',
+          )
+        }
         const client = builder.environments.client
         if (!options.middleware || precompress === false || !client?.isBuilt) {
           return
