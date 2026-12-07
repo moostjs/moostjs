@@ -22,7 +22,7 @@ Install or update the required packages:
 pnpm add @moostjs/event-wf@latest
 ```
 
-The outlet APIs come from the underlying packages (`@prostojs/wf` and `@wooksjs/event-wf`), but everything is re-exported from `@moostjs/event-wf` — you only need one import source, and you don't install those packages yourself.
+The outlet APIs come from the underlying packages (`@prostojs/wf` and `@wooksjs/event-wf`), but everything is re-exported from `@moostjs/event-wf` — you only need one import source, and you don't install those packages yourself. The exception is an SSR build that keeps the wooks runtime external: then `@wooksjs/event-wf` must be in your app's dependencies, at the version `@moostjs/event-wf` uses ([one instance, runtime external](/webapp/vite#keep-consumers-on-the-same-side-as-the-shared-packages)).
 
 ## Quick Example
 

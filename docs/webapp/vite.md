@@ -465,7 +465,7 @@ The outcomes at a glance:
 | `vite.config.ts` | Shared-state package | A package that depends on it | Result |
 |---|---|---|---|
 | no `ssr` block, or `ssr.external` only (what `create-moost` emits) | bundled | bundled | ✅ one instance |
-| `noExternal` list **and** the runtime in `ssr.external` | external | external | ✅ one instance — Node dedupes by realpath, so keep one version of each package in the tree |
+| `noExternal` list **and** the runtime in `ssr.external` | external | external | ✅ one instance — Node dedupes by realpath, so keep one version of each package in the tree, and list every runtime package `dist/server` imports (`@wooksjs/event-wf` too, when you use workflows) in your app's own dependencies: under pnpm, Node resolves an external only from your app's `node_modules` |
 | `noExternal` list, runtime **not** externalized, consumer not listed | bundled (by the guard) | external | ❌ split — production only |
 | bundle-everything default (or a `noExternal` list) **and** `@atscript/db-mysql` / `@atscript/db-sqlite` in `ssr.external` | `@atscript/db` bundled | adapter external | ❌ split — the adapter's `instanceof` check fails, so it creates an empty table where a managed view was declared and reads return nothing |
 
