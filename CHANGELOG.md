@@ -1,3 +1,12 @@
+## [0.7.22](https://github.com/moostjs/moostjs/compare/v0.7.21...v0.7.22) (2026-12-08)
+
+
+### Features
+
+* **vite:** warn when vite build makes a development build (NODE_ENV=development from .env) ([54b45bf](https://github.com/moostjs/moostjs/commit/54b45bfee966d1568eda93dce0ac08bc0169a14e))
+
+
+
 ## [0.7.21](https://github.com/moostjs/moostjs/compare/v0.7.20...v0.7.21) (2026-12-07)
 
 
