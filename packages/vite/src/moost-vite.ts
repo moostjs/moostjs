@@ -11,6 +11,7 @@ import {
   loadAdapterVirtualModule,
 } from './adapter-detector'
 import { buildIdPlugin } from './build-id'
+import { chunkLinksPlugin } from './chunk-links'
 import { captureMoostInit, patchMoostHandlerLogging } from './moost-logging'
 import { EJECT_ALL, mergeCleanup, moostRestartCleanup, VITE_ID_KEY } from './restart-cleanup'
 import type { TRestartCleanup } from './restart-cleanup'
@@ -1278,5 +1279,6 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
     ssrFallbackPlugin,
     headersPlugin,
     options.middleware ? buildIdPlugin() : null,
+    options.middleware && options.ssrEntry ? chunkLinksPlugin() : null,
   ]
 }

@@ -129,6 +129,7 @@ export async function render(url: string, ctx?: TSSRRenderContext): Promise<TSSR
     html, // → replaces <!--ssr-outlet--> in the <body>
     state, // → <script>window.__SSR_STATE__=…</script> at <!--ssr-state-->
     head, // → per-page <title>/<meta>/canonical/OG/JSON-LD at <!--ssr-head-->
+    modules, // → <link> tags for the chunks of lazy components, before </head>
     status, // → HTTP status code (default 200)
     headers, // → extra response headers
     nonce, // → CSP nonce for the state script and Vite's script tags
@@ -136,14 +137,14 @@ export async function render(url: string, ctx?: TSSRRenderContext): Promise<TSSR
 }
 ```
 
-Only `html` is required — a render returning `{ html }` or `{ html, state }` keeps working unchanged. Every marker is a plain string replacement, so a marker missing from `index.html` is simply skipped.
+Only `html` is required. Every marker is a plain string replacement, so a marker missing from `index.html` is simply skipped.
 
 ### The request context
 
-The second argument, `ctx`, describes the incoming page request. It's optional and additive — a `render(url)` entry keeps working untouched:
+The second argument, `ctx`, describes the incoming page request. It's optional — a `render(url)` entry works too:
 
 - `ctx.headers` — raw request headers of the page request (`accept-language`, geo headers like `CloudFront-Viewer-*`, A/B or feature-flag cookies).
-- `ctx.method` — HTTP method (the SSR fallbacks only render `GET` today).
+- `ctx.method` — HTTP method (the SSR fallbacks only render `GET`).
 - `ctx.req` — the raw Node `IncomingMessage`, as an escape hatch (socket address, etc.).
 
 Use `ctx` for **viewer-dependent rendering** — picking a locale from `accept-language`, branching on a feature-flag cookie. You do *not* need it to authenticate SSR data fetching: identity headers are forwarded to in-process `fetch('/api/...')` calls automatically (see [SSR viewer identity](/webapp/fetch#ssr-viewer-identity)).
@@ -160,6 +161,36 @@ Per-page `<title>`, `<meta name="description">`, canonical, Open Graph and JSON-
 ```
 
 Then return `head` as a ready-to-insert tag string — exactly what a head manager emits (e.g. unhead's `renderSSRHead(head).headTags`) — and those tags land in the crawler-visible initial HTML. Rename the marker with the [`ssrHead`](/webapp/vite#options) option if `<!--ssr-head-->` collides with your template.
+
+### Lazy-loaded components and routes
+
+Components and routes loaded with `import()` or `defineAsyncComponent` render on the server, but their CSS lives in chunk files that `index.html` does not link — without help, the first paint shows the server markup unstyled. Return the ids of the modules the render used as `modules`. With Vue, that is `ctx.modules` of the SSR context passed to `renderToString`:
+
+```ts
+// src/entry-server.ts
+import { renderToString } from 'vue/server-renderer'
+import type { SSRContext } from 'vue/server-renderer'
+import { createApp } from './app'
+
+export async function render(url: string) {
+  const { app, router } = createApp()
+  await router.push(url)
+  await router.isReady()
+
+  const ctx: SSRContext = {}
+  const html = await renderToString(app, ctx)
+  // ...collect head tags...
+  return { html, head, modules: ctx.modules }
+}
+```
+
+The production server looks the modules up in a map the build writes next to the client files and links what Vite loads for their chunks: a `<link rel="modulepreload">` for each chunk and the chunks it imports, a `<link rel="stylesheet">` for their CSS — so components from a chunk shared by several routes are styled too. The links go:
+
+- right before `</head>`, after the tags Vite adds for the entry, so lazy CSS cascades after the entry CSS. The position of the `<!--ssr-head-->` marker does not matter for them;
+- without files `index.html` already links, each file once per page;
+- with the render's `nonce`, when it returns one.
+
+When the chunk loads in the browser, Vite finds its CSS already linked and does not add it again. Any framework that collects the ids of the rendered modules (paths relative to the Vite root) can return them the same way. In dev, `modules` is ignored.
 
 ### Status & headers
 

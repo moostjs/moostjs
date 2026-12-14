@@ -10,5 +10,6 @@ export async function render(url: string) {
   const html = await renderToString(app, ctx)
 
   const state = JSON.stringify(ctx.state || {})
-  return { html, state }
+  // modules: the production server links the CSS/JS chunks of lazy components before </head>
+  return { html, state, modules: ctx.modules }
 }

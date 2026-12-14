@@ -18,6 +18,7 @@ import { precompressDir } from '../src/precompress'
 import { createSSRServer } from '../src/prod-server'
 import type { TSSRServerOptions } from '../src/prod-server'
 import { BUILD_ID_FILE } from '../src/prod-static'
+import { CHUNK_LINKS_FILE } from '../src/utils'
 
 /**
  * Drives the PRODUCTION branch of createSSRServer: the build-time defines the
@@ -514,6 +515,73 @@ describe('createSSRServer (production) — SSR pages', () => {
     const buildId = await get(server, `/${BUILD_ID_FILE}`)
     expect(buildId.body.toString()).toBe(BUILD_ID_JSON)
     expect(buildId.headers['cache-control']).toBe('no-store')
+  })
+})
+
+describe('createSSRServer (production) — chunk links of the rendered modules', () => {
+  const ENTRY_CSS = '<link rel="stylesheet" crossorigin href="/assets/index-abc123.css">'
+  let dir: string
+  beforeAll(async () => {
+    dir = await makeStaticDir(
+      `<html><head><!--ssr-head-->${ENTRY_CSS}</head><body><!--ssr-outlet--></body></html>`,
+    )
+    writeFileSync(
+      join(dir, 'entry-server.mjs'),
+      `export function render(url) {
+        return url === '/plain'
+          ? { html: 'PLAIN' }
+          : { html: 'LAZY', modules: new Set(['src/Lazy.vue', 'src/Unknown.vue']), nonce: 'bm9uY2U' }
+      }`,
+    )
+    g.__MOOST_SSR_ENTRY__ = pathToFileURL(join(dir, 'entry-server.mjs')).href
+  })
+  afterAll(() => {
+    g.__MOOST_SSR_ENTRY__ = undefined
+    rmSync(dir, { recursive: true, force: true })
+  })
+  afterEach(() => rmSync(join(dir, '.vite'), { recursive: true, force: true }))
+
+  const startSsr = async () => start({ port: await freePort(), clientDir: dir } as { port: number })
+
+  const writeMap = (content: string) => {
+    mkdirSync(join(dir, '.vite'), { recursive: true })
+    writeFileSync(join(dir, CHUNK_LINKS_FILE), content)
+  }
+
+  it("links the lazy chunks of a render's modules from the build's chunk-links map", async () => {
+    writeMap(
+      JSON.stringify({
+        'src/Lazy.vue': [
+          '/assets/Lazy-def456.js',
+          '/assets/Lazy-def456.css',
+          '/assets/index-abc123.css',
+        ],
+      }),
+    )
+    const server = await startSsr()
+    const lazy = await get(server, '/lazy')
+    expect(lazy.body.toString()).toBe(
+      `<html><head>${ENTRY_CSS}` +
+        '<link rel="modulepreload" crossorigin href="/assets/Lazy-def456.js" nonce="bm9uY2U">' +
+        '<link rel="stylesheet" crossorigin href="/assets/Lazy-def456.css" nonce="bm9uY2U">' +
+        '</head><body>LAZY</body></html>',
+    )
+    const plain = await get(server, '/plain')
+    expect(plain.body.toString()).toBe(`<html><head>${ENTRY_CSS}</head><body>PLAIN</body></html>`)
+    // the map itself is not served
+    const map = await get(server, `/${CHUNK_LINKS_FILE}`)
+    expect(map.body.toString()).not.toContain('src/Lazy.vue')
+  })
+
+  it('fails startup naming the map when it is not valid JSON', async () => {
+    writeMap('{"src/Lazy.vue": ["/assets/Lazy')
+    await expect(startSsr()).rejects.toThrow(join(dir, CHUNK_LINKS_FILE))
+  })
+
+  it('ignores `modules` when the client build has no chunk-links map', async () => {
+    const server = await startSsr()
+    const lazy = await get(server, '/lazy')
+    expect(lazy.body.toString()).toBe(`<html><head>${ENTRY_CSS}</head><body>LAZY</body></html>`)
   })
 })
 

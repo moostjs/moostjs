@@ -10,7 +10,7 @@ import { renderSSRPage, sendSSRResponse } from './utils'
 /** What the dev SSR page fallback renders with. */
 export interface TDevSSRFallbackOptions {
   ssrEntry: string
-  markers: Omit<TSSRMarkers, 'cspNonce'>
+  markers: Pick<TSSRMarkers, 'ssrOutlet' | 'ssrState' | 'ssrHead'>
   /** The booted Moost HTTP adapter to render inside (`null` = SSR self-calls stay anonymous). */
   http: () => TSSRHttpContextRunner | null | undefined
   /**

@@ -119,7 +119,7 @@ moostVite({
 
 Omit `ssrEntry` for SPA mode — the production build still generates a server for static files and API routes, just without server-side rendering.
 
-Your `entry-server.ts` `render(url)` can return per-page `<head>` tags, an HTTP status, headers and a CSP nonce, not just HTML and state — see [the render contract](/webapp/ssr#the-render-contract). See [Vue + Moost (SSR)](/webapp/ssr) for the full guide.
+Your `entry-server.ts` `render(url)` can return per-page `<head>` tags, an HTTP status, headers, a CSP nonce and the modules it rendered (for the [chunk links of lazy components](/webapp/ssr#lazy-loaded-components-and-routes)), not just HTML and state — see [the render contract](/webapp/ssr#the-render-contract). See [Vue + Moost (SSR)](/webapp/ssr) for the full guide.
 
 ## Compression and Caching
 

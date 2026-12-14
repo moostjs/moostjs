@@ -10,11 +10,7 @@ export const DEFAULT_SSR_OUTLET = '<!--ssr-outlet-->'
 export const DEFAULT_SSR_STATE = '<!--ssr-state-->'
 export const DEFAULT_SSR_HEAD = '<!--ssr-head-->'
 
-/**
- * The value an SSR `render(url)` function may return. Only `html` is required;
- * every other field is optional, so a render returning `{ html }` (or
- * `{ html, state }`) keeps working unchanged.
- */
+/** The value an SSR `render(url)` function may return. Only `html` is required. */
 export interface TSSRRenderResult {
   /** Server-rendered app markup, substituted into the `ssrOutlet` marker. */
   html: string
@@ -42,22 +38,28 @@ export interface TSSRRenderResult {
    * never put the placeholder in a CSP header.
    */
   nonce?: string
+  /**
+   * Ids of the modules rendered during SSR — with Vue, `ctx.modules` of the SSR context passed
+   * to `renderToString(app, ctx)`. The production server links their lazy chunks and CSS before
+   * `</head>`, so lazy-loaded components and routes are styled on first paint. Ignored in dev.
+   */
+  modules?: Iterable<string>
 }
 
 /**
- * Context of the incoming page request, passed as the second argument to the
- * SSR `render()` entry. Additive: entries typed `render(url)` keep working.
+ * Context of the incoming page request, passed as the optional second argument
+ * to the SSR `render()` entry.
  */
 export interface TSSRRenderContext {
   /** Raw request headers of the page request (node `IncomingMessage.headers`). */
   headers: IncomingMessage['headers']
-  /** HTTP method of the page request (the SSR fallbacks only render `GET` today). */
+  /** HTTP method of the page request (the SSR fallbacks only render `GET`). */
   method: string
   /** Escape hatch for everything else (socket address, etc.). */
   req: IncomingMessage
 }
 
-/** The SSR entry contract: `render(url, ctx?)`. `ctx` is new and optional. */
+/** The SSR entry contract: `render(url, ctx?)`. `ctx` is optional. */
 export type TSSRRender = (
   url: string,
   ctx?: TSSRRenderContext,
@@ -109,29 +111,88 @@ export async function renderSSRPage(opts: {
   return render(url, ctx)
 }
 
-/** The HTML placeholders substituted by {@link sendSSRResponse}. */
+/** The HTML placeholders substituted by {@link sendSSRResponse}, and what else fills the page. */
 export interface TSSRMarkers {
   ssrOutlet: string
   ssrState: string
   ssrHead: string
   /** Vite's `html.cspNonce` value: the template's `nonce="…"` attributes carrying it get the render's nonce. */
   cspNonce?: string
+  /** Production only: the `<link>` tags for a render's `modules` (see {@link createChunkLinks}). */
+  chunkLinks?: TSSRChunkLinks
 }
 
 /** A CSP nonce: base64 / base64url characters, optional `=` padding. */
 const NONCE_RE = /^[\w+/-]+={0,2}$/
 
+/** Written into an SSR client build by the plugin: module id → URLs of its lazy chunks + CSS. */
+export const CHUNK_LINKS_FILE = '.vite/moost-chunk-links.json'
+
+/** The content of {@link CHUNK_LINKS_FILE}. */
+export type TChunkLinksMap = Record<string, string[]>
+
+/** The `<link>` tags for the client files of the rendered `modules` (`nonceAttr`: ` nonce="…"`). */
+export type TSSRChunkLinks = (modules: Iterable<string>, nonceAttr: string) => string
+
+const ATTR_ESCAPES: Record<string, string> = {
+  '"': '&quot;',
+  '&': '&amp;',
+  "'": '&#39;',
+  '<': '&lt;',
+  '>': '&gt;',
+}
+
+/** Escapes a double-quoted attribute value as Vite does for the tags it writes in `index.html`. */
+function escapeAttr(value: string): string {
+  return value.replace(/["&'<>]/g, (ch) => ATTR_ESCAPES[ch])
+}
+
+/**
+ * Builds the resolver of the `<link>` tags for a render's `modules` from {@link CHUNK_LINKS_FILE},
+ * once per process: `<link rel="stylesheet">` for CSS, `<link rel="modulepreload">` for chunks,
+ * none for files the template already links; deduplicated per render, in first-seen order.
+ */
+export function createChunkLinks(map: TChunkLinksMap, template: string): TSSRChunkLinks {
+  /** file → its tag without the closing `>` (a nonce goes there), `''` when the template links it */
+  const tagOf = new Map<string, string>()
+  const fileTag = (file: string): string => {
+    let tag = tagOf.get(file)
+    if (tag === undefined) {
+      const rel = file.endsWith('.css') ? 'stylesheet' : 'modulepreload'
+      const href = escapeAttr(file)
+      tag = template.includes(`href="${href}"`)
+        ? ''
+        : `<link rel="${rel}" crossorigin href="${href}"`
+      tagOf.set(file, tag)
+    }
+    return tag
+  }
+  const byModule = new Map<string, string[]>()
+  for (const [id, files] of Object.entries(map)) {
+    byModule.set(id, files.map((file) => fileTag(file)).filter(Boolean))
+  }
+  return (modules, nonceAttr) => {
+    const tags = new Set<string>()
+    for (const id of modules) {
+      for (const tag of byModule.get(id) ?? []) {
+        tags.add(tag)
+      }
+    }
+    return [...tags].map((tag) => `${tag}${nonceAttr}>`).join('')
+  }
+}
+
 /**
  * Applies an SSR render result to the HTTP response: sets the status code and
- * headers, then fills the outlet, state and head markers and the CSP nonce
- * into the template. Shared by all three render call sites (the dev middleware,
- * the dev `createSSRServer` branch and the prod `createSSRServer` branch) so the
- * render contract stays identical across them.
+ * headers, then fills the outlet, state and head markers, the CSP nonce and (in
+ * production) the `<link>` tags of the rendered modules into the template.
+ * Shared by all three render call sites (the dev middleware, the dev
+ * `createSSRServer` branch and the prod `createSSRServer` branch) so the render
+ * contract stays identical across them.
  *
- * Fully backwards compatible: every field beyond `html` is optional, a missing
- * marker in the template is a no-op `String.replace`, and headers from the render
- * result are applied after the default `Content-Type: text/html` so a render can
- * override it. Replacements use a function argument so `$`-sequences in the
+ * A missing marker in the template is a no-op `String.replace`, and headers from
+ * the render result are applied after the default `Content-Type: text/html` so a
+ * render can override it. Replacements use a function argument so `$`-sequences in the
  * rendered payloads (JSON state, JSON-LD `<head>` tags) are inserted literally
  * rather than interpreted as `String.replace` special patterns.
  */
@@ -158,10 +219,16 @@ export function sendSSRResponse(
   const stateScript = result.state
     ? `<script${nonceAttr}>window.__SSR_STATE__=${result.state}</script>`
     : ''
-  const page =
+  let page =
     nonce && markers.cspNonce
       ? template.split(`nonce="${markers.cspNonce}"`).join(`nonce="${nonce}"`)
       : template
+  const links = result.modules && markers.chunkLinks?.(result.modules, nonceAttr)
+  if (links) {
+    // before the template's </head> (rendered payloads are not searched), after every tag Vite
+    // injected into <head>: lazy CSS cascades after the entry CSS
+    page = page.replace(/<\/head>/i, (headEnd) => links + headEnd)
+  }
   res.end(
     page
       .replace(markers.ssrOutlet, () => result.html)

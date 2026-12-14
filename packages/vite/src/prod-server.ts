@@ -22,8 +22,10 @@ import {
   setResponseHeaders,
   validateHeaders,
 } from './server-middleware'
-import type { TSSRHttpContextRunner, TSSRRender } from './utils'
+import type { TSSRChunkLinks, TSSRHttpContextRunner, TSSRMarkers, TSSRRender } from './utils'
 import {
+  CHUNK_LINKS_FILE,
+  createChunkLinks,
   DEFAULT_SSR_HEAD,
   DEFAULT_SSR_OUTLET,
   DEFAULT_SSR_STATE,
@@ -287,6 +289,20 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
     render = ssrModule.render
   }
 
+  // The plugin's map of the lazy chunks links a render's `modules`; without it (a client
+  // not built by the plugin) `modules` is ignored.
+  const linksFile = path.resolve(clientDir, CHUNK_LINKS_FILE)
+  const linksJson = render ? await fs.readFile(linksFile, 'utf8').catch(() => null) : null
+  let chunkLinks: TSSRChunkLinks | undefined
+  if (linksJson !== null) {
+    try {
+      chunkLinks = createChunkLinks(JSON.parse(linksJson), template)
+    } catch (error) {
+      throw new Error(`[moost-vite] invalid ${linksFile} (a broken build?)`, { cause: error })
+    }
+  }
+  const markers: TSSRMarkers = { ssrOutlet, ssrState, ssrHead, cspNonce, chunkLinks }
+
   // Patch MoostHttp.listen to capture the handler instead of binding a port
   const { MoostHttp, enableLocalFetch } = await import('@moostjs/event-http')
   let moostHandler: ((req: IncomingMessage, res: ServerResponse) => void) | null = null
@@ -370,7 +386,7 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
         if (cache?.html) {
           presetHeader(res, 'Cache-Control', cache.html)
         }
-        sendSSRResponse(res, template, { ssrOutlet, ssrState, ssrHead, cspNonce }, result)
+        sendSSRResponse(res, template, markers, result)
       } else {
         sendSpaShell(req, res, spaShell, cache)
       }

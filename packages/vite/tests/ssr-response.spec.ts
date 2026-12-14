@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { TSSRMarkers, TSSRRenderResult } from '../src/utils'
 import {
+  createChunkLinks,
   DEFAULT_SSR_HEAD,
   DEFAULT_SSR_OUTLET,
   DEFAULT_SSR_STATE,
@@ -185,5 +186,128 @@ describe('sendSSRResponse — CSP nonce', () => {
     }
     expect(message).toContain('invalid `nonce`')
     expect(message).not.toContain(attempt)
+  })
+})
+
+describe('sendSSRResponse — chunk links of the rendered modules', () => {
+  /** A template as Vite builds it: entry script, a shared chunk and the entry CSS in <head>. */
+  const ENTRY_TAGS =
+    '<script type="module" crossorigin src="/assets/index-a1.js"></script>' +
+    '<link rel="modulepreload" crossorigin href="/assets/vendor-b2.js">' +
+    '<link rel="stylesheet" crossorigin href="/assets/index-c3.css">'
+  const BUILT_TEMPLATE =
+    `<html><head><!--ssr-head-->${ENTRY_TAGS}</head>` +
+    '<body><!--ssr-outlet--><!--ssr-state--></body></html>'
+  /** The plugin's chunk-links map: module id → its lazy chunks and their CSS, `base` included. */
+  const MANIFEST = {
+    'src/pages/About.vue': ['/assets/About-d4.js', '/assets/About-e5.css'],
+    // a chunk importing the template's vendor chunk and About's chunk
+    'src/components/Card.vue': [
+      '/assets/Card-g7.js',
+      '/assets/vendor-b2.js',
+      '/assets/About-d4.js',
+      '/assets/About-e5.css',
+      '/assets/Card-h8.css',
+    ],
+    'src/legacy.ts': ['/assets/legacy-j0.mjs'],
+  }
+  const css = (href: string, attrs = '') =>
+    `<link rel="stylesheet" crossorigin href="${href}"${attrs}>`
+  const js = (href: string, attrs = '') =>
+    `<link rel="modulepreload" crossorigin href="${href}"${attrs}>`
+
+  const withLinks = (
+    result: TSSRRenderResult,
+    template = BUILT_TEMPLATE,
+    manifest: Record<string, string[]> = MANIFEST,
+  ) => {
+    const fake = fakeRes()
+    const chunkLinks = createChunkLinks(manifest, template)
+    sendSSRResponse(fake.res, template, { ...MARKERS, chunkLinks }, result)
+    return fake.body
+  }
+
+  it("links the rendered modules' CSS and JS before </head>, after the template's head tags", () => {
+    const body = withLinks({
+      html: 'x',
+      head: '<title>About</title>',
+      modules: new Set(['src/App.vue', 'src/pages/About.vue']),
+    })
+    expect(body).toBe(
+      `<html><head><title>About</title>${ENTRY_TAGS}` +
+        `${js('/assets/About-d4.js')}${css('/assets/About-e5.css')}</head><body>x</body></html>`,
+    )
+  })
+
+  it('dedupes in first-seen order and skips files the template links', () => {
+    const body = withLinks({
+      html: 'x',
+      modules: ['src/pages/About.vue', 'src/components/Card.vue', 'src/legacy.ts'],
+    })
+    expect(body).toContain(
+      `${js('/assets/About-d4.js')}${css('/assets/About-e5.css')}` +
+        `${js('/assets/Card-g7.js')}${css('/assets/Card-h8.css')}` +
+        `${js('/assets/legacy-j0.mjs')}</head>`,
+    )
+    // vendor-b2.js stays the template's own modulepreload, nothing else is added
+    expect(body.split('vendor-b2.js')).toHaveLength(2)
+  })
+
+  it('adds nothing without modules, for modules missing from the map, or without the map', () => {
+    const plain = fakeRes()
+    sendSSRResponse(plain.res, BUILT_TEMPLATE, MARKERS, { html: 'x' })
+    // no map: dev, or a client not built by the plugin
+    const noMap = fakeRes()
+    sendSSRResponse(noMap.res, BUILT_TEMPLATE, MARKERS, {
+      html: 'x',
+      modules: ['src/pages/About.vue'],
+    })
+    for (const body of [
+      withLinks({ html: 'x' }),
+      withLinks({ html: 'x', modules: [] }),
+      withLinks({ html: 'x', modules: ['src/unknown.vue', 'src/App.vue'] }),
+      noMap.body,
+    ]) {
+      expect(body).toBe(plain.body)
+    }
+  })
+
+  it("carries the render's nonce", () => {
+    const body = withLinks({ html: 'x', modules: ['src/pages/About.vue'], nonce: 'n0nce+/=' })
+    const nonce = ' nonce="n0nce+/="'
+    expect(body).toContain(
+      `${js('/assets/About-d4.js', nonce)}${css('/assets/About-e5.css', nonce)}</head>`,
+    )
+  })
+
+  it('goes before </head> wherever the ssrHead marker sits (or without one)', () => {
+    for (const template of [
+      '<html><head><title>T</title></head><body><!--ssr-head--><!--ssr-outlet--></body></html>',
+      '<html><HEAD><title>T</title></HEAD><body><!--ssr-outlet--></body></html>',
+    ]) {
+      const body = withLinks({ html: 'x', modules: ['src/pages/About.vue'] }, template)
+      expect(body).toContain(`<title>T</title>${js('/assets/About-d4.js')}`)
+      expect(body).toMatch(/About-e5\.css"><\/head>/i)
+    }
+  })
+
+  it('does not search the rendered payloads for </head>', () => {
+    const body = withLinks({
+      html: '<pre>&lt;/head&gt; </head></pre>',
+      modules: ['src/pages/About.vue'],
+    })
+    expect(body).toContain(`${css('/assets/About-e5.css')}</head><body><pre>`)
+  })
+
+  it('escapes the href, and matches the escaped form against the template', () => {
+    const template =
+      '<html><head><link rel="stylesheet" crossorigin href="/assets/a&amp;b.css"></head>' +
+      '<body><!--ssr-outlet--></body></html>'
+    const body = withLinks({ html: 'x', modules: ['src/x.vue'] }, template, {
+      'src/x.vue': ['/assets/a&b.css', '/assets/q"><script>alert(1)</script>.js'],
+    })
+    expect(body.split('a&amp;b.css')).toHaveLength(2)
+    expect(body).toContain(js('/assets/q&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;.js'))
+    expect(body).not.toContain('<script>alert(1)')
   })
 })
