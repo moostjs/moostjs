@@ -1,3 +1,12 @@
+## [0.7.24](https://github.com/moostjs/moostjs/compare/v0.7.23...v0.7.24) (2026-12-14)
+
+
+### Performance Improvements
+
+* **vite:** the SSR chunk map stores each lazy chunk's links once; modules point to them by index ([36ee1d4](https://github.com/moostjs/moostjs/commit/36ee1d403b315432f25212db297a94a3fbd75150))
+
+
+
 ## [0.7.23](https://github.com/moostjs/moostjs/compare/v0.7.22...v0.7.23) (2026-12-14)
 
 
