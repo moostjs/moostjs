@@ -6,11 +6,12 @@ import type { TChunkLinksMap } from './utils'
 import { CHUNK_LINKS_FILE, PLUGIN_NAME } from './utils'
 
 /**
- * Writes {@link CHUNK_LINKS_FILE} into an SSR client build: for every module of a non-entry
- * chunk (keyed like Vite's SSR manifest and Vue's `ctx.modules`: the path relative to the root),
- * the URLs Vite's preload helper loads for that chunk — the chunk, the chunks it imports and
- * their CSS, in the helper's order. Entry chunks are left out (`index.html` links them), and so
- * are assets (`?url` imports, images, fonts): the production server links nothing else.
+ * Writes {@link CHUNK_LINKS_FILE} ({@link TChunkLinksMap}) into an SSR client build: for every
+ * non-entry chunk, the URLs Vite's preload helper loads for it — the chunk, the chunks it imports
+ * and their CSS, in the helper's order — and its modules keyed like Vite's SSR manifest and Vue's
+ * `ctx.modules` (the path relative to the root). Entry chunks are left out (`index.html` links
+ * them), and so are assets (`?url` imports, images, fonts): the production server links nothing
+ * else.
  */
 export function chunkLinksPlugin(): Plugin {
   return {
@@ -39,18 +40,19 @@ export function chunkLinksPlugin(): Plugin {
             hrefs.push(base + css)
           }
         }
-        const links: TChunkLinksMap = {}
+        const map: TChunkLinksMap = { links: [], modules: {} }
         for (const chunk of Object.values(bundle)) {
           if (chunk.type !== 'chunk' || chunk.isEntry) {
             continue
           }
           const hrefs: string[] = []
           collect(chunk.fileName, hrefs, new Set())
+          const index = map.links.push(hrefs) - 1
           for (const id of Object.keys(chunk.modules)) {
-            links[normalizePath(relative(root, id))] = hrefs
+            map.modules[normalizePath(relative(root, id))] = index
           }
         }
-        this.emitFile({ type: 'asset', fileName: CHUNK_LINKS_FILE, source: JSON.stringify(links) })
+        this.emitFile({ type: 'asset', fileName: CHUNK_LINKS_FILE, source: JSON.stringify(map) })
       },
     },
   }

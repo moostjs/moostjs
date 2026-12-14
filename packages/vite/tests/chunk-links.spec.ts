@@ -116,11 +116,16 @@ describe('chunk links — vite build', () => {
         expect.stringMatching(/^assets\/shared-[\w-]+\.css$/),
         expect.stringMatching(/^assets\/a-[\w-]+\.css$/),
       ])
-      expect(map['src/a.ts']).toEqual(depsA.map((dep) => `${base}${dep}`))
-      expect(map['src/b.ts']).toEqual(preloadDeps(entry, 'b').map((dep) => `${base}${dep}`))
-      expect(map['src/shared.ts']).toEqual(depsA.slice(1, 3).map((dep) => `${base}${dep}`))
+      const hrefs = (id: string) => map.links[map.modules[id]]
+      expect(hrefs('src/a.ts')).toEqual(depsA.map((dep) => `${base}${dep}`))
+      expect(hrefs('src/b.ts')).toEqual(preloadDeps(entry, 'b').map((dep) => `${base}${dep}`))
+      expect(hrefs('src/shared.ts')).toEqual(depsA.slice(1, 3).map((dep) => `${base}${dep}`))
+      // one list per lazy chunk (a, b, shared), shared by the modules of the chunk
+      expect(map.links).toHaveLength(3)
+      expect(map.modules['src/a.css']).toBe(map.modules['src/a.ts'])
+      expect(map.modules['src/shared.css']).toBe(map.modules['src/shared.ts'])
       // entry modules (the template links their chunk) and `?url` assets are never in it
-      expect(map['src/client.ts']).toBeUndefined()
+      expect(map.modules['src/client.ts']).toBeUndefined()
       expect(JSON.stringify(map)).not.toMatch(/dark-|worker-|icon-/)
 
       // a render with the lazy route `a`: its chunks and all their CSS; entry modules add nothing

@@ -551,11 +551,8 @@ describe('createSSRServer (production) — chunk links of the rendered modules',
   it("links the lazy chunks of a render's modules from the build's chunk-links map", async () => {
     writeMap(
       JSON.stringify({
-        'src/Lazy.vue': [
-          '/assets/Lazy-def456.js',
-          '/assets/Lazy-def456.css',
-          '/assets/index-abc123.css',
-        ],
+        links: [['/assets/Lazy-def456.js', '/assets/Lazy-def456.css', '/assets/index-abc123.css']],
+        modules: { 'src/Lazy.vue': 0 },
       }),
     )
     const server = await startSsr()
@@ -573,9 +570,14 @@ describe('createSSRServer (production) — chunk links of the rendered modules',
     expect(map.body.toString()).not.toContain('src/Lazy.vue')
   })
 
-  it('fails startup naming the map when it is not valid JSON', async () => {
-    writeMap('{"src/Lazy.vue": ["/assets/Lazy')
-    await expect(startSsr()).rejects.toThrow(join(dir, CHUNK_LINKS_FILE))
+  it('fails startup naming the map when it is not valid JSON or not the expected shape', async () => {
+    for (const content of [
+      '{"links": [["/assets/Lazy',
+      JSON.stringify({ 'src/Lazy.vue': ['/assets/Lazy-def456.js'] }),
+    ]) {
+      writeMap(content)
+      await expect(startSsr()).rejects.toThrow(join(dir, CHUNK_LINKS_FILE))
+    }
   })
 
   it('ignores `modules` when the client build has no chunk-links map', async () => {

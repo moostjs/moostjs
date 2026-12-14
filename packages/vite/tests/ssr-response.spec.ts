@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
 
-import type { TSSRMarkers, TSSRRenderResult } from '../src/utils'
+import type { TChunkLinksMap, TSSRMarkers, TSSRRenderResult } from '../src/utils'
 import {
   createChunkLinks,
   DEFAULT_SSR_HEAD,
@@ -198,18 +198,26 @@ describe('sendSSRResponse — chunk links of the rendered modules', () => {
   const BUILT_TEMPLATE =
     `<html><head><!--ssr-head-->${ENTRY_TAGS}</head>` +
     '<body><!--ssr-outlet--><!--ssr-state--></body></html>'
-  /** The plugin's chunk-links map: module id → its lazy chunks and their CSS, `base` included. */
-  const MANIFEST = {
-    'src/pages/About.vue': ['/assets/About-d4.js', '/assets/About-e5.css'],
-    // a chunk importing the template's vendor chunk and About's chunk
-    'src/components/Card.vue': [
-      '/assets/Card-g7.js',
-      '/assets/vendor-b2.js',
-      '/assets/About-d4.js',
-      '/assets/About-e5.css',
-      '/assets/Card-h8.css',
+  /** The plugin's chunk-links map: per lazy chunk its URLs (`base` included), module id → chunk. */
+  const MANIFEST: TChunkLinksMap = {
+    links: [
+      ['/assets/About-d4.js', '/assets/About-e5.css'],
+      // a chunk importing the template's vendor chunk and About's chunk
+      [
+        '/assets/Card-g7.js',
+        '/assets/vendor-b2.js',
+        '/assets/About-d4.js',
+        '/assets/About-e5.css',
+        '/assets/Card-h8.css',
+      ],
+      ['/assets/legacy-j0.mjs'],
     ],
-    'src/legacy.ts': ['/assets/legacy-j0.mjs'],
+    modules: {
+      'src/pages/About.vue': 0,
+      'src/components/Card.vue': 1,
+      'src/components/CardBody.vue': 1,
+      'src/legacy.ts': 2,
+    },
   }
   const css = (href: string, attrs = '') =>
     `<link rel="stylesheet" crossorigin href="${href}"${attrs}>`
@@ -219,7 +227,7 @@ describe('sendSSRResponse — chunk links of the rendered modules', () => {
   const withLinks = (
     result: TSSRRenderResult,
     template = BUILT_TEMPLATE,
-    manifest: Record<string, string[]> = MANIFEST,
+    manifest: TChunkLinksMap = MANIFEST,
   ) => {
     const fake = fakeRes()
     const chunkLinks = createChunkLinks(manifest, template)
@@ -242,7 +250,12 @@ describe('sendSSRResponse — chunk links of the rendered modules', () => {
   it('dedupes in first-seen order and skips files the template links', () => {
     const body = withLinks({
       html: 'x',
-      modules: ['src/pages/About.vue', 'src/components/Card.vue', 'src/legacy.ts'],
+      modules: [
+        'src/pages/About.vue',
+        'src/components/Card.vue',
+        'src/components/CardBody.vue',
+        'src/legacy.ts',
+      ],
     })
     expect(body).toContain(
       `${js('/assets/About-d4.js')}${css('/assets/About-e5.css')}` +
@@ -304,7 +317,8 @@ describe('sendSSRResponse — chunk links of the rendered modules', () => {
       '<html><head><link rel="stylesheet" crossorigin href="/assets/a&amp;b.css"></head>' +
       '<body><!--ssr-outlet--></body></html>'
     const body = withLinks({ html: 'x', modules: ['src/x.vue'] }, template, {
-      'src/x.vue': ['/assets/a&b.css', '/assets/q"><script>alert(1)</script>.js'],
+      links: [['/assets/a&b.css', '/assets/q"><script>alert(1)</script>.js']],
+      modules: { 'src/x.vue': 0 },
     })
     expect(body.split('a&amp;b.css')).toHaveLength(2)
     expect(body).toContain(js('/assets/q&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;.js'))

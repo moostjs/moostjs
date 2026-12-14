@@ -125,11 +125,16 @@ export interface TSSRMarkers {
 /** A CSP nonce: base64 / base64url characters, optional `=` padding. */
 const NONCE_RE = /^[\w+/-]+={0,2}$/
 
-/** Written into an SSR client build by the plugin: module id → URLs of its lazy chunks + CSS. */
+/** Written into an SSR client build by the plugin: the URLs of each module's lazy chunks + CSS. */
 export const CHUNK_LINKS_FILE = '.vite/moost-chunk-links.json'
 
 /** The content of {@link CHUNK_LINKS_FILE}. */
-export type TChunkLinksMap = Record<string, string[]>
+export interface TChunkLinksMap {
+  /** One URL list per lazy chunk: the chunk, the chunks it imports and their CSS. */
+  links: string[][]
+  /** Module id → index of its chunk's list in `links`. */
+  modules: Record<string, number>
+}
 
 /** The `<link>` tags for the client files of the rendered `modules` (`nonceAttr`: ` nonce="…"`). */
 export type TSSRChunkLinks = (modules: Iterable<string>, nonceAttr: string) => string
@@ -167,14 +172,12 @@ export function createChunkLinks(map: TChunkLinksMap, template: string): TSSRChu
     }
     return tag
   }
-  const byModule = new Map<string, string[]>()
-  for (const [id, files] of Object.entries(map)) {
-    byModule.set(id, files.map((file) => fileTag(file)).filter(Boolean))
-  }
+  const tagLists = map.links.map((files) => files.map((file) => fileTag(file)).filter(Boolean))
+  const listOf = map.modules
   return (modules, nonceAttr) => {
     const tags = new Set<string>()
     for (const id of modules) {
-      for (const tag of byModule.get(id) ?? []) {
+      for (const tag of tagLists[listOf[id]] ?? []) {
         tags.add(tag)
       }
     }
