@@ -1,3 +1,12 @@
+## [0.7.23](https://github.com/moostjs/moostjs/compare/v0.7.22...v0.7.23) (2026-12-14)
+
+
+### Features
+
+* **vite:** SSR links the CSS and JS chunks of lazily loaded components rendered on the server (render returns modules) ([503e3a6](https://github.com/moostjs/moostjs/commit/503e3a61e68ace4729d705730a0eb5e1edac0c9c))
+
+
+
 ## [0.7.22](https://github.com/moostjs/moostjs/compare/v0.7.21...v0.7.22) (2026-12-08)
 
 
