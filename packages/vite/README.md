@@ -147,6 +147,8 @@ The three markers (`ssrOutlet`, `ssrState`, `ssrHead`) are plain string replacem
 
 `status` and `headers` give the render control over the response: return `status: 404` for a real not-found (crawlers treat soft-404s worse), set `cache-control`, or redirect with `status: 301` + `headers: { location: '/new-url' }`. Headers are applied after the default `Content-Type: text/html`, so a render may override it.
 
+The server escapes every `<` in `state`, so user data cannot close the script. `HEAD` requests are rendered like `GET` and answered without the body. A render that throws is logged and answered with a plain-text, uncacheable `500` without the error message; for your own error page, catch inside `render()` and return `{ status: 500, html, headers }`.
+
 ### SPA Mode
 
 Omit `ssrEntry` and Vite serves the app as a standard SPA. The production build still generates a server that serves static files and API routes — it just skips server-side rendering.
@@ -188,6 +190,10 @@ router.afterEach(() => {
 ```
 
 It checks when the page becomes visible again, is restored from the back/forward cache or the device comes back online, at most once per `interval` (default one minute), and calls `onNewBuild(reload, { current, latest })` once per new build; failed checks are ignored, and a network error is retried once after 5 seconds. `reload()` reloads at most once a minute per tab (it returns `false` otherwise), so a broken deploy cannot cause a reload loop. When a lazy chunk fails to load (`vite:preloadError`), it reloads under the same guard and suppresses further preload errors while the page reloads; `reloadOnPreloadError: false` turns that off. Without the build id (dev, SSR render) it does nothing. For a "check for updates" button, `checkBuild()` asks the server at once and resolves `{ current, latest }`, or `null` when that is unknown (no build id, failed request); it does not reload. Details: [Reloading Open Pages After a Deploy](https://moost.org/webapp/vite#reloading-open-pages-after-a-deploy).
+
+### WebSockets
+
+An app with an HTTP-integrated WebSocket adapter (`new MoostWs({ httpApp: http })`) needs no extra configuration: the dev server and the generated production server hand every WebSocket upgrade to it (Vite keeps its own HMR socket and `server.proxy` WebSockets). In dev, a reload closes the open connections, so clients reconnect to the new code.
 
 ### Custom Server Entry
 
@@ -281,7 +287,7 @@ Disable with `ssrFetch: false` when running behind Nitro or another framework th
 Both modes support full HMR for Moost controllers:
 
 1. File change detected → Vite invalidates the module graph
-2. Moost DI container is cleaned up (stale instances ejected, dependants cascade)
+2. Moost DI container is cleaned up (stale instances ejected and disposed, dependants cascade), and the `app.addDisposeHook()` functions of the replaced app run
 3. The SSR entry is re-imported → Moost re-initializes with updated controllers
 4. New requests use the updated code — no server restart needed
 
@@ -298,7 +304,7 @@ The plugin injects a `__VITE_ID` decorator on `@Injectable` and `@Controller` cl
 | `format`           | `'cjs' \| 'esm'`                                 | `'esm'`                | Output module format (backend mode only)                                                                                                                                                                                                                                                                                                                    |
 | `sourcemap`        | `boolean`                                        | `true`                 | Generate source maps (both modes; in middleware mode applies to the `dist/server` SSR build)                                                                                                                                                                                                                                                                |
 | `externals`        | `boolean \| object`                              | `true`                 | Configure external dependencies (backend mode only)                                                                                                                                                                                                                                                                                                         |
-| `onEject`          | `function`                                       | —                      | Hook to control DI instance ejection during HMR                                                                                                                                                                                                                                                                                                             |
+| `onEject`          | `function`                                       | —                      | Hook `(instance, dependency) => boolean`: `false` keeps an instance a hot reload would eject. `dependency` is a class or an `@Inject` key                                                                                                                                                                                                                   |
 | `ssrFetch`         | `boolean`                                        | `true`                 | Enable local fetch interception for SSR                                                                                                                                                                                                                                                                                                                     |
 | `middleware`       | `boolean`                                        | `false`                | Run Moost as Connect middleware (Vite serves frontend)                                                                                                                                                                                                                                                                                                      |
 | `prefix`           | `string \| string[]`                             | —                      | API mount(s) for middleware mode: requests outside skip Moost, unmatched routes inside get Moost's `404`                                                                                                                                                                                                                                                    |

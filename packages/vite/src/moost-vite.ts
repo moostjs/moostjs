@@ -1,7 +1,14 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
-import type { EnvironmentModuleGraph, PluginOption, ResolvedConfig, UserConfig } from 'vite'
+import type { Duplex } from 'node:stream'
+import type {
+  EnvironmentModuleGraph,
+  PluginOption,
+  ResolvedConfig,
+  UserConfig,
+  ViteDevServer,
+} from 'vite'
 import { createServerModuleRunner } from 'vite'
 import MagicString from 'magic-string'
 
@@ -27,7 +34,7 @@ import {
 import { findDevSplitPackages, formatDevSplitPackagesWarning } from './ssr-externals-dev-check'
 import { precompressDir } from './precompress'
 import type { TPrecompressOptions } from './precompress'
-import { apiMountNoMatch, isPublicFile, resolvePrecompressed } from './prod-static'
+import { apiMountNoMatch, frontendNoMatch, isPublicFile, resolvePrecompressed } from './prod-static'
 import type { TCacheControlOptions, TPrecompressedOptions } from './prod-static'
 import {
   DEFAULT_SSR_HEAD,
@@ -37,11 +44,12 @@ import {
   gatherAllImporters,
   getExternals,
   getLogger,
+  getUpgradeListener,
   matchesPrefix,
   normalizePrefixes,
   PLUGIN_NAME,
 } from './utils'
-import type { TSSRHttpContextRunner } from './utils'
+import type { TMoostHttpServerHost, TSSRHttpContextRunner } from './utils'
 import { devSSRFallback } from './dev-ssr'
 import { SERVER_PLUGIN_NAME, setResponseHeaders, validateHeaders } from './server-middleware'
 
@@ -54,6 +62,13 @@ type TMiddleware = (req: IncomingMessage, res: ServerResponse) => any
  * which drives the per-module eject on reload.
  */
 const REG_DI_CLASS = /(^\s*@(Injectable|Controller|Interceptor)\()/gm
+
+/**
+ * What a hot reload rebuilds under a kept instance: the class of a constructor parameter, or
+ * the `@Inject` key of one that is not typed with a class (a string, or the symbol
+ * `@Inject(Class)` stands for).
+ */
+export type TEjectDependency = Function | string | symbol
 
 export interface TMoostViteDevOptions {
   /**
@@ -126,7 +141,14 @@ export interface TMoostViteDevOptions {
         workspace?: boolean
       }
     | boolean
-  onEject?: (instance: object, dependency: Function) => boolean
+  /**
+   * Dev only. Asked before a hot reload ejects (and disposes) an instance of an unchanged module
+   * because of a constructor dependency the reload rebuilds: a replaced class, or a value
+   * injected by `@Inject` key (every reload builds a new provide registry). Return `false` to
+   * keep the instance, and with it the ones that depend on it. Not asked for instances of
+   * changed modules, nor on a server restart.
+   */
+  onEject?: (instance: object, dependency: TEjectDependency) => boolean
   /**
    * Whether to enable local fetch interception for SSR.
    * When enabled, `fetch('/path')` calls are routed to the Moost HTTP adapter
@@ -374,6 +396,21 @@ function generatedServerEntry(root?: string): string {
   return entryPath
 }
 
+/** Whether Vite takes this upgrade itself: its own HMR socket, or a `server.proxy` WebSocket. */
+function isViteUpgrade(server: ViteDevServer, req: IncomingMessage): boolean {
+  if (['vite-hmr', 'vite-ping'].includes(req.headers['sec-websocket-protocol'] ?? '')) {
+    return true
+  }
+  const url = req.url ?? '/'
+  return Object.entries(server.config.server.proxy ?? {}).some(([context, proxy]) => {
+    const { ws, target } = typeof proxy === 'string' ? { ws: false, target: proxy } : proxy
+    return (
+      (ws || /^wss?:/.test(String(target))) &&
+      (context.startsWith('^') ? new RegExp(context).test(url) : url.startsWith(context))
+    )
+  })
+}
+
 /** Minimal shape of an emitted bundle entry — chunks carry both sides of the split check. */
 interface TEmittedEntry {
   type: string
@@ -427,7 +464,11 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
    * resolved config for the `createSSRServer()` dev branch; re-pointed on every
    * boot, cleared on eject.
    */
-  const moostHttpRef: { current: TSSRHttpContextRunner | null } = { current: null }
+  const moostHttpRef: { current: (TSSRHttpContextRunner & TMoostHttpServerHost) | null } = {
+    current: null,
+  }
+  /** Open sockets the current app upgraded (WebSocket clients); a reload closes them. */
+  const upgradedSockets = new Set<Duplex>()
   const ssrForwarding = options.ssrFetchForwarding !== false
   const ssrOutlet = options.ssrOutlet || DEFAULT_SSR_OUTLET
   const ssrState = options.ssrState || DEFAULT_SSR_STATE
@@ -490,22 +531,25 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
               )
             }
             httpCaptured = true
-            moostHttpRef.current = this as unknown as TSSRHttpContextRunner
+            moostHttpRef.current = this as unknown as typeof moostHttpRef.current
             if (options.middleware) {
               // A request reaching Moost in prefix mode is inside a mount: an API mount answers
               // a route miss with a public file (Vite serves it) or Moost's own 404; otherwise
               // the miss goes on to Vite (frontend, static, HMR).
               const toVite = (req: IncomingMessage) => pendingNextMap.get(req)?.()
               moostMiddleware = this.getServerCb(
-                prefixes && !options.prefixFallthrough
-                  ? apiMountNoMatch(
-                      (req, res, miss) =>
-                        isPublicFile(resolvedConfig?.publicDir, req.url || '/')
-                          ? toVite(req)
-                          : miss(req, res),
-                      this.getServerCb(),
-                    )
-                  : toVite,
+                frontendNoMatch(
+                  this,
+                  prefixes && !options.prefixFallthrough
+                    ? apiMountNoMatch(
+                        (req, res, miss) =>
+                          isPublicFile(resolvedConfig?.publicDir, req.url || '/')
+                            ? toVite(req)
+                            : miss(req, res),
+                        this.getServerCb(),
+                      )
+                    : toVite,
+                ),
               )
             } else {
               moostMiddleware = this.getServerCb()
@@ -553,7 +597,8 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
     moduleGraph.getModuleByUrl(options.entry)
   /**
    * Drops the captured Moost app so the next request triggers a full reload:
-   * releases the middleware + local fetch and queues the changed module IDs for
+   * releases the middleware + local fetch, closes the WebSocket connections the
+   * app holds (their clients reconnect to the new one) and queues the changed module IDs for
    * DI cleanup. The cleanup itself (infact ejects, wooks reset) is deferred to
    * runReload, under the reload lock: running it here, per hot-update wave,
    * raced in-flight requests and mid-boot imports mutating the same global
@@ -569,6 +614,9 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
     if (localFetchTeardown) {
       localFetchTeardown()
       localFetchTeardown = null
+    }
+    for (const socket of upgradedSockets) {
+      socket.destroy()
     }
     pendingCleanup = mergeCleanup(pendingCleanup, cleanup)
     reloadRequired = true
@@ -1137,6 +1185,29 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
       // sets bootError instead of taking the dev server down; the next hot update
       // retries. See `captureMoostInit`.
       await settleBootInit()
+
+      // WebSocket upgrades go to the app that is current when they arrive. `prefix` does not
+      // apply: it separates API routes from pages, and an upgrade never asks for a page.
+      server.httpServer?.on(
+        'upgrade',
+        async (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+          if (isViteUpgrade(server, req)) {
+            return
+          }
+          socket.on('error', () => socket.destroy())
+          await drainReload()
+          if (bootError) {
+            socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
+            return
+          }
+          const upgrade = getUpgradeListener(moostHttpRef.current)
+          if (upgrade && !socket.destroyed) {
+            upgradedSockets.add(socket)
+            socket.once('close', () => upgradedSockets.delete(socket))
+            upgrade(req, socket, head)
+          }
+        },
+      )
 
       // Attach Moost as a middleware if present
       server.middlewares.use(async (req, res, next) => {

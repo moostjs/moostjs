@@ -18,8 +18,11 @@ interface TProbe {
 interface TReport {
   route: TProbe
   routeOwn: TProbe
+  routeHead: TProbe
   page: TProbe
   pageOwn: TProbe
+  pageHead: TProbe
+  pageError: TProbe
   publicFile: TProbe
   module: TProbe
   mwOnly?: TProbe
@@ -56,6 +59,28 @@ describe.each([
     expect(publicFile.headers['x-frame-options']).toBe('DENY')
     expect(module.text).toContain('client_v1')
     expect(module.headers).toMatchObject(HEADERS)
+  })
+
+  it('answers HEAD on a page like GET, without the body', () => {
+    const { page, pageHead } = report()
+    expect(pageHead).toEqual({ status: 200, headers: page.headers, text: '' })
+  })
+
+  it('answers HEAD on the path of a GET route with 404, never with the page', () => {
+    const { status, headers } = report().routeHead
+    expect(status).toBe(404)
+    expect(headers['content-type']).toContain('application/json')
+  })
+
+  it('shows a render error as uncacheable plain text', () => {
+    const { status, headers, text } = report().pageError
+    expect(status).toBe(500)
+    expect(text).toMatch(/^<b>render failed<\/b>/) // Vite may append a note on its stack trace
+    expect(headers).toMatchObject({
+      ...HEADERS,
+      'content-type': 'text/plain',
+      'cache-control': 'no-store',
+    })
   })
 
   it('lets a route and the render result replace them', () => {

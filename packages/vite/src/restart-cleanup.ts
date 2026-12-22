@@ -1,6 +1,14 @@
-import { clearGlobalWooks, disposeInstances, getMoostInfact, getMoostMate } from 'moost'
+import {
+  clearGlobalWooks,
+  disposeInstances,
+  getMoostInfact,
+  getMoostMate,
+  MoostDispose,
+} from 'moost'
 
-import type { TMoostViteDevOptions } from './moost-vite'
+import { takeAppDisposeHooks } from './moost-logging'
+import type { TAppDisposeHook } from './moost-logging'
+import type { TEjectDependency, TMoostViteDevOptions } from './moost-vite'
 import { getLogger } from './utils'
 
 /** Metadata key the transform's `@__VITE_ID(<module id>)` stamps on DI classes. */
@@ -36,7 +44,8 @@ export function mergeCleanup(
  * Every instance actually removed from the registry is **disposed** before the
  * caches are dropped: its `@MoostDispose` hooks (or `Symbol.asyncDispose` /
  * `Symbol.dispose`) are awaited, so a singleton owning a connection, consumer,
- * timer or file handle releases it instead of leaking one copy per reload. An
+ * timer or file handle releases it instead of leaking one copy per reload. The
+ * replaced apps' `addDisposeHook()` functions run in the same pass. An
  * instance kept by an `onEject` veto is never disposed (there is no veto on a
  * full reboot: the registry is dropped either way). A failing hook is warned
  * about and the reload continues.
@@ -82,7 +91,7 @@ export async function moostRestartCleanup(
 
     // Eject, transitively, everything that depends on a class that is not in
     // the registry — the re-instantiated `Moost` and adapters never are, nor is
-    // anything just removed above.
+    // anything just removed above — or on an `@Inject` key.
     clearDependantRegistry(registry, onEject, ejected)
     infact.registry = registry
   }
@@ -92,7 +101,7 @@ export async function moostRestartCleanup(
   // re-imports, so the replacement instance never races the old one for the
   // same connection/consumer/handle. Best effort: a throwing hook must not
   // break the dev loop.
-  await disposeEjected(ejected)
+  await disposeEjected([...ejected, ...takeAppDisposeHooks().map(appHookOwner)])
 
   // Drop Mate's read cache and reset global wooks. NOTE: `Mate._cleanup()` does
   // NOT wipe decorator metadata in Node — mate's reflect shim only carries a
@@ -106,6 +115,21 @@ export async function moostRestartCleanup(
   getMoostMate()._cleanup()
   clearGlobalWooks()
   return ejected
+}
+
+/** Wraps an app's dispose hook, so it takes its `priority` place among the instance hooks. */
+function appHookOwner(hook: TAppDisposeHook): object {
+  class App {
+    [hook.name]() {
+      return hook.run()
+    }
+  }
+  MoostDispose({ priority: hook.priority })(
+    App.prototype,
+    hook.name,
+    Object.getOwnPropertyDescriptor(App.prototype, hook.name)!,
+  )
+  return new App()
 }
 
 /** Awaits the `@MoostDispose` hooks of the ejected instances; never throws. */
@@ -128,8 +152,10 @@ async function disposeEjected(ejected: object[]) {
 }
 
 /**
- * Ejects, to a fixed point, every instance whose constructor dependency is not
- * in the registry: an instance ejected in one pass ejects its consumers in the
+ * Ejects, to a fixed point, every instance with a constructor dependency the
+ * next boot rebuilds: a class that is not in the registry, or an `@Inject` key —
+ * the new app brings a new provide registry, so the injected value belongs to
+ * the previous boot. An instance ejected in one pass ejects its consumers in the
  * next (Moost → Database → Repository → Worker loses the whole chain). An
  * `onEject` veto keeps the instance present, and with it its consumers.
  */
@@ -146,7 +172,15 @@ function clearDependantRegistry(
     const present = new Set<unknown>(keys.map((key) => registry[key].constructor))
     for (const key of keys) {
       const instance = registry[key]
-      if (checkAndEject(instance, present, onEject, registry, key, logger)) {
+      const dependency = rebuiltDependencies(instance, present).find(
+        (d) => !onEject || onEject(instance, d),
+      )
+      if (dependency !== undefined) {
+        delete registry[key]
+        const name = typeof dependency === 'function' ? dependency.name : String(dependency)
+        logger.debug(
+          `✖️  Ejecting "${constructorName(instance)}" (depends on "${name}", rebuilt by this reload)`,
+        )
         ejected.push(instance)
         somethingIsDeleted = true
       }
@@ -154,47 +188,19 @@ function clearDependantRegistry(
   }
 }
 
-function checkAndEject(
-  instance: object,
-  objSet: Set<unknown>,
-  onEject: TMoostViteDevOptions['onEject'] | undefined,
-  registry: Record<symbol, object>,
-  key: symbol,
-  logger: ReturnType<typeof getLogger>,
-): boolean {
-  let ejected = false
-  scanParams(instance, (type: Function) => {
-    if (!objSet.has(type) && (!onEject || onEject(instance, type))) {
-      delete registry[key]
-      logger.debug(
-        `✖️  Ejecting "${constructorName(instance)}" (depends on "${type.name}", rebuilt by this reload)`,
-      )
-      ejected = true
-      return true
-    }
-  })
-  return ejected
-}
+/** Constructor parameter types that are never DI classes. */
+const PLAIN_TYPES = new Set<unknown>([undefined, Array, String, Number, Boolean, Object])
 
-function scanParams(instance: object, cb: (type: Function) => boolean | undefined) {
-  const mate = getMoostMate()
-  const params = mate.read(instance)?.params
-  if (params?.length) {
-    for (const param of params) {
-      if (
-        param.type === undefined ||
-        [Array, String, Number, Boolean, Object].includes(
-          param.type as unknown as StringConstructor,
-        )
-      ) {
-        // skip undefined and primitive types
-        continue
-      }
-      if (cb(param.type)) {
-        break
-      }
+/** The constructor dependencies of `instance` the next boot rebuilds: classes, or `@Inject` keys. */
+function rebuiltDependencies(instance: object, present: Set<unknown>): TEjectDependency[] {
+  const rebuilt: TEjectDependency[] = []
+  for (const { type, inject } of getMoostMate().read(instance)?.params ?? []) {
+    const dependency = (PLAIN_TYPES.has(type) ? inject : type) as TEjectDependency | undefined
+    if (dependency !== undefined && (inject !== undefined || !present.has(dependency))) {
+      rebuilt.push(dependency)
     }
   }
+  return rebuilt
 }
 
 function constructorName(i: object) {

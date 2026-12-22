@@ -64,6 +64,21 @@ describe('sendSSRResponse', () => {
     )
   })
 
+  it('keeps user data in the state from closing or opening a script (XSS)', () => {
+    const data = { a: '</script><script>alert(1)</script>', b: '<!--<script>', c: '\\<' }
+    // already escaped serializers produce no raw `<`: both forms stay the same data
+    const escaped = JSON.stringify(data).replaceAll('<', String.raw`\u003C`)
+    for (const state of [JSON.stringify(data), escaped]) {
+      const fake = fakeRes()
+      render(fake, { html: '', state })
+      expect(fake.body.match(/<\/?script|<!--/g)).toEqual(['<script', '</script'])
+      const script = /<script>(.*)<\/script>/.exec(fake.body)![1]
+      const window: { __SSR_STATE__?: unknown } = {}
+      new Function('window', script)(window)
+      expect(window.__SSR_STATE__).toEqual(data)
+    }
+  })
+
   it('defaults status to 200 and Content-Type to text/html', () => {
     const fake = fakeRes()
     render(fake, { html: 'x' })

@@ -151,6 +151,23 @@ export function captureMoostInit(onCapture: (promise: Promise<void>) => void): v
   onInitCaptured = onCapture
 }
 
+/** One `app.addDisposeHook()` function of a dev boot, run at most once. */
+export interface TAppDisposeHook {
+  /** As `Moost.dispose()` names it in failures. */
+  name: string
+  priority: number
+  run: () => unknown
+}
+
+let appDisposeHooks: TAppDisposeHook[] = []
+
+/** The `addDisposeHook()` functions of the apps booted since the last call (dev only). */
+export function takeAppDisposeHooks(): TAppDisposeHook[] {
+  const hooks = appDisposeHooks
+  appDisposeHooks = []
+  return hooks
+}
+
 /**
  * Patches Moost’s .init() and .logMappedHandler() methods — once per process —
  * so that, during dev:
@@ -158,6 +175,7 @@ export function captureMoostInit(onCapture: (promise: Promise<void>) => void): v
  * - Removed handlers are logged/stroked out to indicate removal.
  * - Prevents repeated logs from flooding the console across multiple hot reloads.
  * - Every init() promise reaches the {@link captureMoostInit} slot, if filled.
+ * - Every addDisposeHook() function is kept for the reload that replaces its app.
  */
 export function patchMoostHandlerLogging(): void {
   if (installed) {
@@ -213,6 +231,29 @@ export function patchMoostHandlerLogging(): void {
       onInitCaptured(promise)
     }
     return promise
+  }
+
+  const origAddDisposeHook = Moost.prototype.addDisposeHook
+  Moost.prototype.addDisposeHook = function addDisposeHook(this: Moost, fn, opts) {
+    if (!onInitCaptured) {
+      origAddDisposeHook.call(this, fn, opts)
+      return
+    }
+    // once, whichever comes first: the reload or the app's own dispose()
+    let called = false
+    const once = (app: Moost) => {
+      if (!called) {
+        called = true
+        return fn(app as never)
+      }
+    }
+    Object.defineProperty(once, 'name', { value: fn.name })
+    appDisposeHooks.push({
+      name: `addDisposeHook(${fn.name || 'anonymous'})`,
+      priority: opts?.priority ?? 0,
+      run: () => once(this),
+    })
+    origAddDisposeHook.call(this, once as typeof fn, opts)
   }
 
   /**

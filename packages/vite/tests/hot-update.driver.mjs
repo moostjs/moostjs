@@ -10,6 +10,7 @@
 // Imports the BUILT plugin: run `pnpm build vite` first.
 // Emits one `__RESULT__ {json}` line on stdout and exits 0 on success.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -106,11 +107,12 @@ const FIXTURE_FILES = {
   }
 }
 `,
-  'src/main.ts': `import { Moost } from 'moost'
+  'src/main.ts': `import { key, Moost } from 'moost'
 import { MoostHttp } from '@moostjs/event-http'
 
 import { ApiController } from './controller'
 import { FailController, FailOwner } from './failing'
+import { globalLog } from './fixture-state'
 import { JobRunner } from './jobs'
 import { ReadyMarker } from './ready'
 import { BrokenResource, ResourceOwner } from './resource'
@@ -119,9 +121,20 @@ import { ChainWorker } from './worker'
 const g = globalThis as Record<string, unknown>
 g.__fixture_boot = ((g.__fixture_boot as number) ?? 0) + 1
 
+const boot = String(g.__fixture_boot)
 const app = new Moost()
 const http = new MoostHttp()
+// the contract a WebSocket adapter fulfils, answering the handshake by hand
+http.getHttpApp().ws({
+  reqKey: key('fixture.req'),
+  socketKey: key('fixture.socket'),
+  headKey: key('fixture.head'),
+  handleUpgrade: (req, socket) => {
+    socket.write('HTTP/1.1 101 Switching Protocols\\r\\n\\r\\nws ' + req.url + ' boot ' + boot)
+  },
+})
 app.adapter(http).listen(3000)
+app.addDisposeHook(() => void globalLog('__fixture_hook_log').push('hook:' + boot))
 app.registerControllers(
   ApiController,
   ResourceOwner,
@@ -158,6 +171,7 @@ export class ApiController {
       ticks: (g.__fixture_job_ticks as Record<string, number>) ?? {},
       fails: (g.__fixture_fail_log as string[]) ?? [],
       ready: (g.__fixture_ready as number) ?? 0,
+      hooks: (g.__fixture_hook_log as string[]) ?? [],
     }
   }
 }
@@ -383,6 +397,21 @@ for (const [rel, content] of Object.entries(FIXTURE_FILES)) {
   const abs = resolve(FIXTURE_ROOT, rel)
   mkdirSync(dirname(abs), { recursive: true })
   writeFileSync(abs, content)
+}
+
+/** Sends a WebSocket handshake; `answer` grows with what the server sends. */
+function openSocket(port, path, protocol) {
+  const client = { answer: '', closed: false, socket: connect(port, 'localhost') }
+  client.socket.on('data', (chunk) => (client.answer += chunk.toString('latin1')))
+  client.socket.on('close', () => (client.closed = true))
+  client.socket.on('error', () => {})
+  client.socket.write(
+    `GET ${path} HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
+      `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n${
+        protocol ? `Sec-WebSocket-Protocol: ${protocol}\r\n` : ''
+      }\r\n`,
+  )
+  return client
 }
 
 const { createServer } = await import('vite')
@@ -611,7 +640,39 @@ try {
   const importerAfter = await pollUntil(getHealth, (h) => bootOf(h) > bootOf(importerBefore))
   report.importerEdit = { before: importerBefore, after: importerAfter }
 
-  // 15. server.restart() keeps this plugin instance but brings a NEW module
+  // 15. WebSocket upgrades: the current app answers them (outside `prefix` too), a reload
+  // closes what the replaced app holds, and Vite keeps its own HMR socket.
+  const { port } = server.httpServer.address()
+  const answered = (client) => pollUntil(() => client.answer, Boolean, 5000)
+  const wsBefore = openSocket(port, '/ws')
+  await answered(wsBefore)
+  const hmr = openSocket(port, '/', 'vite-hmr')
+  await answered(hmr)
+  const wsHealth = await getHealth()
+  const wsHooks = wsHealth.json.hooks.length
+  editFile('src/controller.ts', `${FIXTURE_FILES['src/controller.ts']}\n// ws\n`)
+  // no HTTP request: the reconnecting client alone must bring the new app up
+  await pollUntil(() => wsBefore.closed, Boolean, 5000)
+  const wsAfter = openSocket(port, '/ws')
+  await answered(wsAfter)
+  const wsHealthAfter = await getHealth()
+  report.upgrades = {
+    boot: bootOf(wsHealth),
+    before: wsBefore.answer,
+    beforeClosed: wsBefore.closed,
+    after: wsAfter.answer,
+    hmr: hmr.answer,
+    hmrClosed: hmr.closed,
+  }
+  report.appHooks = {
+    boot: bootOf(wsHealthAfter),
+    newHooks: wsHealthAfter.json.hooks.slice(wsHooks),
+    all: wsHealthAfter.json.hooks,
+  }
+  hmr.socket.destroy()
+  wsAfter.socket.destroy()
+
+  // 16. server.restart() keeps this plugin instance but brings a NEW module
   // runner and drops the DI registry: every instance must be disposed first,
   // and the re-imported entry's listen() must still be captured, not bind the
   // app's port for real (which also kept the process alive after close()).

@@ -67,6 +67,15 @@ interface TReport {
   readyGate: { before: number; count: number; violations: THealth[]; last: THealth }
   indirectChain: { probes: TChainProbe[] }
   importerEdit: { before: THealth; after: THealth }
+  upgrades: {
+    boot: number
+    before: string
+    beforeClosed: boolean
+    after: string
+    hmr: string
+    hmrClosed: boolean
+  }
+  appHooks: { boot: number; newHooks: string[]; all: string[] }
   restart: { before: THealth; after: THealth; captures: number }
 }
 
@@ -268,6 +277,25 @@ describe('moost-vite scoped hot reload', () => {
 
   it('rebuilds the singletons of every module importing an edited one', () => {
     expectAllRebuilt(report.importerEdit)
+  })
+
+  it('gives WebSocket upgrades to the current app, and leaves the HMR socket to Vite', () => {
+    const { boot, before, beforeClosed, after, hmr, hmrClosed } = report.upgrades
+    expect(before).toMatch(new RegExp(`^HTTP/1\\.1 101 [^]*ws /ws boot ${boot}$`))
+    // the reload closed the old app's connection; the reconnect reached the new app
+    expect(beforeClosed).toBe(true)
+    expect(after).toMatch(new RegExp(`ws /ws boot ${boot + 1}$`))
+    expect(hmr).toMatch(/^HTTP\/1\.1 101 [^]*Sec-WebSocket-Protocol: vite-hmr/)
+    expect(hmr).toContain('{"type":"connected"}')
+    expect(hmr).not.toContain('ws /')
+    expect(hmrClosed).toBe(false)
+  })
+
+  it('runs the addDisposeHook() functions of every replaced app, once each', () => {
+    const { boot, newHooks, all } = report.appHooks
+    expect(newHooks).toEqual([`hook:${boot - 1}`])
+    // none for the reload in step 7 that failed before the entry body ran
+    expect(all).toEqual(Array.from({ length: boot - 1 }, (_, i) => `hook:${i + 1}`))
   })
 
   it('disposes every instance on server.restart() and captures listen() again', () => {

@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
+import type { Server } from 'node:net'
+import type { Duplex } from 'node:stream'
 
 import { createLogger } from 'moost'
 import type { EnvironmentModuleNode } from 'vite'
@@ -15,8 +17,10 @@ export interface TSSRRenderResult {
   /** Server-rendered app markup, substituted into the `ssrOutlet` marker. */
   html: string
   /**
-   * Serialized app state. Wrapped in `<script>window.__SSR_STATE__=…</script>`
-   * and substituted into the `ssrState` marker (nothing is emitted when absent).
+   * Serialized app state, e.g. `JSON.stringify(state)`. Wrapped in
+   * `<script>window.__SSR_STATE__=…</script>` and substituted into the `ssrState` marker
+   * (nothing is emitted when absent). Every `<` is written as `\u003C`, so a string in the state
+   * cannot close the script.
    */
   state?: string
   /**
@@ -53,7 +57,7 @@ export interface TSSRRenderResult {
 export interface TSSRRenderContext {
   /** Raw request headers of the page request (node `IncomingMessage.headers`). */
   headers: IncomingMessage['headers']
-  /** HTTP method of the page request (the SSR fallbacks only render `GET`). */
+  /** HTTP method of the page request: `GET`, or `HEAD` (the page is rendered, its body not sent). */
   method: string
   /** Escape hatch for everything else (socket address, etc.). */
   req: IncomingMessage
@@ -77,6 +81,32 @@ export interface TSSRHttpContextRunner {
     res: ServerResponse,
     fn: () => T,
   ): Promise<{ result: Awaited<T>; response: { getSetCookieStrings: () => string[] } }>
+}
+
+/** An `upgrade` listener of a Node HTTP server. */
+export type TUpgradeListener = (req: IncomingMessage, socket: Duplex, head: Buffer) => void
+
+/**
+ * The parts of `MoostHttp` the server that listens in its place needs; structural for the same
+ * reason as {@link TSSRHttpContextRunner}.
+ */
+export interface TMoostHttpServerHost {
+  getServerCb(): (req: IncomingMessage, res: ServerResponse) => void
+  getHttpApp(): {
+    getWooks(): { matchRoute(method: string, path: string): object | null }
+    attachServer(server?: Server): void
+    hasUpgradeHandler(): boolean
+    getUpgradeCb(): TUpgradeListener
+  }
+}
+
+/** The app's WebSocket upgrade listener; `undefined` when no WebSocket adapter uses the HTTP app. */
+export function getUpgradeListener(
+  http: TMoostHttpServerHost | null | undefined,
+): TUpgradeListener | undefined {
+  const httpApp = http?.getHttpApp()
+  // Without a WebSocket adapter `getUpgradeCb()` destroys every socket
+  return httpApp?.hasUpgradeHandler() ? httpApp.getUpgradeCb() : undefined
 }
 
 /**
@@ -219,8 +249,10 @@ export function sendSSRResponse(
     res.setHeader(key, value)
   }
   const nonceAttr = nonce ? ` nonce="${nonce}"` : ''
+  // `<` can only be inside a string of the serialized state, where the escape means the same;
+  // raw, `</script>` or `<!--` in user data would end or swallow the script (XSS)
   const stateScript = result.state
-    ? `<script${nonceAttr}>window.__SSR_STATE__=${result.state}</script>`
+    ? `<script${nonceAttr}>window.__SSR_STATE__=${result.state.replaceAll('<', String.raw`\u003C`)}</script>`
     : ''
   let page =
     nonce && markers.cspNonce

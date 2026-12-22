@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join, resolve, sep } from 'node:path'
 
+import type { TMoostHttpServerHost } from './utils'
+
 /** The build-id file at the client build root (see `buildIdPlugin`): `{ "id": "<id>" }`. */
 export const BUILD_ID_FILE = 'moost-build.json'
 const BUILD_ID_PATH = `/${BUILD_ID_FILE}`
@@ -128,6 +130,23 @@ export function apiMountNoMatch(
     } else {
       notFound(req, res)
     }
+  }
+}
+
+/**
+ * The no-match handler of a server that also answers with files and pages. A HEAD on a path with a
+ * GET route is no page request: it gets Moost's own 404, as without the frontend.
+ */
+export function frontendNoMatch(http: TMoostHttpServerHost, onNoMatch: THandler): THandler {
+  const notFound = http.getServerCb()
+  return (req, res) => {
+    const hasGetRoute =
+      req.method === 'HEAD' &&
+      http
+        .getHttpApp()
+        .getWooks()
+        .matchRoute('GET', req.url || '/')
+    ;(hasGetRoute ? notFound : onNoMatch)(req, res)
   }
 }
 

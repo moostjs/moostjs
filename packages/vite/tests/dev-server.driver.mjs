@@ -27,7 +27,8 @@ const SERVER_HEADERS = { 'x-frame-options': 'DENY', 'x-shared': 'base' }
 const pluginOptions = {
   entry: './src/main.ts',
   middleware: true,
-  prefix: '/api',
+  // `server` mode: no API mount, every request enters Moost first
+  ...(mode === 'plugin' && { prefix: '/api' }),
   ssrEntry: '/src/entry-server.ts',
   headers: PLUGIN_HEADERS,
 }
@@ -77,6 +78,9 @@ app.registerControllers(ApiController)
 void app.init()
 `,
   'src/entry-server.ts': `export function render(url: string) {
+  if (url === '/boom') {
+    throw new Error('<b>render failed</b>')
+  }
   const nonce = 'ZGV2LW5vbmNl'
   return {
     html: '<main>PAGE ' + url + '</main>',
@@ -108,7 +112,14 @@ for (const [rel, content] of Object.entries(FIXTURE_FILES)) {
   writeFileSync(abs, content)
 }
 
-const HEADER_NAMES = ['x-frame-options', 'x-shared', 'x-plugin-only', 'x-mw']
+const HEADER_NAMES = [
+  'content-type',
+  'cache-control',
+  'x-frame-options',
+  'x-shared',
+  'x-plugin-only',
+  'x-mw',
+]
 
 let viteServer
 let exitCode = 0
@@ -161,8 +172,8 @@ try {
     baseUrl = `http://localhost:${httpServer.address().port}`
   }
 
-  const probe = async (path) => {
-    const res = await fetch(`${baseUrl}${path}`)
+  const probe = async (path, method = 'GET') => {
+    const res = await fetch(`${baseUrl}${path}`, { method })
     const text = await res.text()
     const headers = {}
     for (const name of HEADER_NAMES) {
@@ -177,8 +188,11 @@ try {
   const report = {
     route: await probe('/api/plain'),
     routeOwn: await probe('/api/own'),
+    routeHead: await probe('/api/plain', 'HEAD'),
     page: await probe('/page'),
     pageOwn: await probe('/own'),
+    pageHead: await probe('/page', 'HEAD'),
+    pageError: await probe('/boom'),
     publicFile: await probe('/robots.txt'),
     module: await probe('/src/ui/client.ts'),
     ...(mode === 'server'

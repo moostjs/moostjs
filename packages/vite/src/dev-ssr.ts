@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import type { ViteDevServer } from 'vite'
 
 import type { TConnectMiddleware } from './server-middleware'
+import { failPage } from './server-middleware'
 import type { TSSRHttpContextRunner, TSSRMarkers, TSSRRender } from './utils'
 import { renderSSRPage, sendSSRResponse } from './utils'
 
@@ -22,17 +23,18 @@ export interface TDevSSRFallbackOptions {
 
 /**
  * The dev server's SSR page fallback (registered after Vite's own middlewares): renders GET
- * requests nobody answered with the SSR entry, through Vite's `transformIndexHtml`.
+ * and HEAD requests nobody answered with the SSR entry, through Vite's `transformIndexHtml`.
  */
 export function devSSRFallback(
   server: ViteDevServer,
   options: TDevSSRFallbackOptions,
 ): TConnectMiddleware {
   return async (req, res, next) => {
-    if (req.method !== 'GET') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
       next()
       return
     }
+    const headers = res.getHeaders()
     const url = (req as { originalUrl?: string }).originalUrl || req.url || '/'
     try {
       if (await options.gate?.(res)) {
@@ -54,9 +56,7 @@ export function devSSRFallback(
       if (error instanceof Error) {
         server.ssrFixStacktrace(error)
       }
-      console.error(error)
-      res.statusCode = 500
-      res.end((error as Error | undefined)?.message)
+      failPage(res, error, headers, (error as Error | undefined)?.message)
     }
   }
 }

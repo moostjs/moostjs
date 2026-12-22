@@ -2,6 +2,7 @@
 import { Get, MoostHttp } from '@moostjs/event-http'
 import {
   Controller,
+  createProvideRegistry,
   getInfactSingletonInstances,
   getMoostInfact,
   getMoostMate,
@@ -13,6 +14,7 @@ import {
 } from 'moost'
 import { describe, expect, it } from 'vitest'
 
+import { captureMoostInit, patchMoostHandlerLogging } from '../src/moost-logging'
 import {
   EJECT_ALL,
   mergeCleanup,
@@ -121,6 +123,100 @@ describe('moostRestartCleanup — dependency ejection', () => {
     expect(alive).not.toContain(Connection)
     // The veto keeps Pool in the registry, so Consumer's dependency is present.
     expect(alive).toEqual(expect.arrayContaining([Pool, Consumer]))
+  })
+})
+
+describe('moostRestartCleanup — @Inject keys', () => {
+  /** The client the entry makes per boot; `closed` once a `@MoostDispose` hook released it. */
+  interface TClient {
+    boot: number
+    closed: boolean
+  }
+
+  /** Two controllers sharing one string key: no class and no constructor link between them. */
+  function sharedKeyApp() {
+    const log: string[] = []
+    let boots = 0
+
+    @Controller()
+    class Consumer {
+      constructor(@Inject('SHARED_CLIENT') readonly client: TClient) {}
+
+      @MoostDispose()
+      stop() {
+        log.push(`stop:${this.client.boot}`)
+      }
+    }
+
+    @Controller()
+    class Closer {
+      constructor(@Inject('SHARED_CLIENT') readonly client: TClient) {}
+
+      @MoostDispose()
+      close() {
+        this.client.closed = true
+        log.push(`close:${this.client.boot}`)
+      }
+    }
+
+    @Injectable()
+    class Dependant {
+      constructor(readonly consumer: Consumer) {}
+    }
+
+    @Injectable()
+    class Unrelated {}
+
+    /** One evaluation of the entry: a new client, a new app, a new provide registry. */
+    const boot = async () => {
+      const client: TClient = { boot: ++boots, closed: false }
+      const app = new Moost()
+      app.setProvideRegistry(createProvideRegistry(['SHARED_CLIENT', () => client]))
+      app.registerControllers(Consumer, Closer, Dependant, Unrelated)
+      await app.init()
+      return client
+    }
+    const alive = <T extends object>(cls: new (...args: any[]) => T): T | undefined =>
+      getInfactSingletonInstances().find((i): i is T => i instanceof cls)
+
+    return { Consumer, Closer, Dependant, Unrelated, alive, boot, log }
+  }
+
+  it('rebuilds every holder of an app-level provided value when an unrelated module is edited', async () => {
+    const { Consumer, Closer, Dependant, Unrelated, alive, boot, log } = sharedKeyApp()
+    await boot()
+    const unrelated = alive(Unrelated)
+
+    await moostRestartCleanup(undefined, new Set(['/src/unrelated.ts']))
+    expect(log.toSorted()).toEqual(['close:1', 'stop:1'])
+    expect(alive(Dependant)).toBeUndefined()
+
+    const client = await boot()
+    expect(client).toEqual({ boot: 2, closed: false })
+    expect(alive(Consumer)?.client).toBe(client)
+    expect(alive(Closer)?.client).toBe(client)
+    expect(alive(Dependant)?.consumer).toBe(alive(Consumer))
+    // no @Inject-key parameter, no rebuilt dependency: the same instance
+    expect(alive(Unrelated)).toBe(unrelated)
+  })
+
+  it('hands the key to onEject, whose veto keeps the instance and its dependants', async () => {
+    const { Consumer, Closer, Dependant, alive, boot, log } = sharedKeyApp()
+    await boot()
+
+    const asked: unknown[] = []
+    await moostRestartCleanup((instance, dependency) => {
+      if (instance instanceof Consumer || instance instanceof Closer) {
+        asked.push(dependency)
+      }
+      return !(instance instanceof Consumer)
+    }, new Set())
+
+    expect(new Set(asked)).toEqual(new Set(['SHARED_CLIENT']))
+    expect(alive(Closer)).toBeUndefined()
+    expect(alive(Consumer)).toBeDefined()
+    expect(alive(Dependant)?.consumer).toBe(alive(Consumer))
+    expect(log).toEqual(['close:1'])
   })
 })
 
@@ -250,5 +346,46 @@ describe('moostRestartCleanup — app reload on the global Wooks', () => {
     expect(warnings.filter((w) => w.includes('A second Moost app binds'))).toEqual([])
     const res = await http.request('/ping')
     expect(await res?.text()).toBe('pong')
+  })
+})
+
+describe('moostRestartCleanup — app.addDisposeHook()', () => {
+  it('runs the hooks of the replaced app with the instance hooks, by priority, once', async () => {
+    // as the dev server does: the hooks of every app booted from here on are kept
+    patchMoostHandlerLogging()
+    captureMoostInit(() => {})
+    const log: string[] = []
+
+    @Injectable()
+    class Store {
+      constructor(readonly app: Moost) {}
+
+      @MoostDispose()
+      close() {
+        log.push('store')
+      }
+    }
+
+    const app = new Moost()
+    app.registerControllers(Store)
+    app.addDisposeHook((a) => void log.push(`after app=${a === app}`))
+    app.addInitHook(() => {
+      app.addDisposeHook(
+        function stopSweep() {
+          log.push('sweep')
+          throw new Error('already stopped')
+        },
+        { priority: -10 },
+      )
+    })
+    await app.init()
+
+    await moostRestartCleanup(undefined, new Set())
+    expect(log).toEqual(['sweep', 'store', 'after app=true'])
+
+    // neither the next reload nor the old app's own dispose() repeats them
+    await moostRestartCleanup(undefined, new Set())
+    await app.dispose()
+    expect(log).toHaveLength(3)
   })
 })

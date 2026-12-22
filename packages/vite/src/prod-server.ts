@@ -5,6 +5,7 @@ import type { TCacheControlOptions, TPrecompressedOptions, TSpaShell } from './p
 import {
   apiMountNoMatch,
   createStaticHandler,
+  frontendNoMatch,
   loadSpaShell,
   presetHeader,
   resolveCacheControl,
@@ -16,19 +17,27 @@ import type { TDevSSRFallbackOptions } from './dev-ssr'
 import type { TConnectMiddleware } from './server-middleware'
 import {
   assertMiddleware,
+  failPage,
   failRequest,
   runMiddlewares,
   SERVER_PLUGIN_NAME,
   setResponseHeaders,
   validateHeaders,
 } from './server-middleware'
-import type { TSSRChunkLinks, TSSRHttpContextRunner, TSSRMarkers, TSSRRender } from './utils'
+import type {
+  TMoostHttpServerHost,
+  TSSRChunkLinks,
+  TSSRHttpContextRunner,
+  TSSRMarkers,
+  TSSRRender,
+} from './utils'
 import {
   CHUNK_LINKS_FILE,
   createChunkLinks,
   DEFAULT_SSR_HEAD,
   DEFAULT_SSR_OUTLET,
   DEFAULT_SSR_STATE,
+  getUpgradeListener,
   matchesPrefix,
   normalizePrefixes,
   renderSSRPage,
@@ -315,9 +324,12 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
     // dev middleware's onNoMatch → next(). serveStatic is assigned below, before any request
     // can reach this callback.
     moostHandler = this.getServerCb(
-      prefixes && !prefixFallthrough
-        ? apiMountNoMatch((req, res, miss) => serveStatic(req, res, miss), this.getServerCb())
-        : (req, res) => serveStatic(req, res),
+      frontendNoMatch(
+        this,
+        prefixes && !prefixFallthrough
+          ? apiMountNoMatch((req, res, miss) => serveStatic(req, res, miss), this.getServerCb())
+          : (req, res) => serveStatic(req, res),
+      ),
     )
     moostHttpRef.instance = this
     captured = true
@@ -368,11 +380,13 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
 
   /** HTML page fallback: SSR render or the SPA shell. */
   const servePage = async (req: IncomingMessage, res: ServerResponse) => {
-    if (req.method !== 'GET') {
+    // Node drops the body of a HEAD answer
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.statusCode = 404
       res.end()
       return
     }
+    const headersBefore = res.getHeaders()
     try {
       if (render) {
         const result = await renderSSRPage({
@@ -390,10 +404,8 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
       } else {
         sendSpaShell(req, res, spaShell, cache)
       }
-    } catch (error: any) {
-      console.error(error)
-      res.statusCode = 500
-      res.end(error.message)
+    } catch (error) {
+      failPage(res, error, headersBefore)
     }
   }
 
@@ -431,6 +443,14 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
           serveStatic(req, res)
         })
       })
+      const moostHttp = moostHttpRef.instance as TMoostHttpServerHost | null
+      // The app owns the server that listens in its place: `app.dispose()` closes it, and lets
+      // running requests finish, before any dispose hook runs.
+      moostHttp?.getHttpApp().attachServer(server)
+      const upgrade = getUpgradeListener(moostHttp)
+      if (upgrade) {
+        server.on('upgrade', upgrade)
+      }
       server.listen(port || defaultPort, host || defaultHost)
       await once(server, 'listening')
       console.log(`Server running at ${serverUrl(server)}`)

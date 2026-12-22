@@ -1,4 +1,4 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import { validateHeaderName, validateHeaderValue } from 'node:http'
 
 import { PLUGIN_NAME } from './utils'
@@ -124,4 +124,37 @@ export function failRequest(res: ServerResponse, error: unknown) {
   }
   res.statusCode = errorStatus(error)
   res.end()
+}
+
+/**
+ * Answers a page request whose render failed: logs the error, sends a plain-text `500` no cache
+ * may keep. `headers` are the response's headers from before the render: whatever was set for
+ * the page since is dropped. `body` must not carry the error's message in production.
+ */
+export function failPage(
+  res: ServerResponse,
+  error: unknown,
+  headers: OutgoingHttpHeaders,
+  body = 'Internal Server Error',
+) {
+  console.error(error)
+  if (res.writableEnded) {
+    return
+  }
+  if (res.headersSent) {
+    res.destroy()
+    return
+  }
+  for (const name of res.getHeaderNames()) {
+    if (headers[name] === undefined) {
+      res.removeHeader(name)
+    }
+  }
+  for (const [name, value] of Object.entries(headers)) {
+    res.setHeader(name, value!)
+  }
+  res.statusCode = 500
+  res.setHeader('Content-Type', 'text/plain')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(body)
 }

@@ -1,14 +1,14 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingHttpHeaders } from 'node:http'
-import { get as httpGet } from 'node:http'
+import { request as httpRequest } from 'node:http'
 import type { AddressInfo, Server } from 'node:net'
-import { createServer as createNetServer } from 'node:net'
+import { connect, createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { Get, MoostHttp, SetHeader } from '@moostjs/event-http'
-import { clearGlobalWooks, Controller, Moost } from 'moost'
+import { clearGlobalWooks, Controller, key, Moost, MoostDispose } from 'moost'
 import type { Plugin } from 'vite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -240,17 +240,30 @@ function get(
   server: Server,
   path: string,
   headers: Record<string, string> = {},
+  method = 'GET',
 ): Promise<TRawResponse> {
   return new Promise((resolve, reject) => {
     const { port } = address(server)
-    httpGet({ host: '127.0.0.1', port, path, headers, agent: false }, (res) => {
+    httpRequest({ host: '127.0.0.1', port, path, headers, method, agent: false }, (res) => {
       const chunks: Buffer[] = []
       res.on('data', (chunk: Buffer) => chunks.push(chunk))
       res.on('end', () =>
         resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
       )
-    }).on('error', reject)
+    })
+      .on('error', reject)
+      .end()
   })
+}
+
+/** `HEAD path` answers with the status and headers of `GET path`, without a body. */
+async function expectHeadLikeGet(server: Server, path: string, headers = {}) {
+  const page = await get(server, path, headers)
+  const head = await get(server, path, headers, 'HEAD')
+  expect(head.status).toBe(page.status)
+  expect(head.body).toHaveLength(0)
+  const { 'content-length': _, date: _date, ...expected } = page.headers
+  expect(head.headers).toMatchObject(expected)
 }
 
 function decode(res: TRawResponse): string {
@@ -352,6 +365,13 @@ describe('createSSRServer (production) — static files', () => {
     const plain = await get(server, '/some/client/route')
     expect(plain.headers['content-encoding']).toBeUndefined()
     expect(plain.body.toString()).toBe(SPA_TEMPLATE)
+  })
+
+  it('answers HEAD on the SPA shell like GET, any other method with 404', async () => {
+    const server = await startStatic()
+    await expectHeadLikeGet(server, '/some/route', { 'accept-encoding': 'br' })
+    const post = await get(server, '/some/route', {}, 'POST')
+    expect(post.status).toBe(404)
   })
 
   it('routes /index.html (and its variants) to the page fallback', async () => {
@@ -475,7 +495,13 @@ describe('createSSRServer (production) — SSR pages', () => {
       `export function render(url) {
         return url.startsWith('/cached')
           ? { html: 'CACHED', headers: { 'cache-control': 'public, max-age=60' } }
-          : { html: 'RENDERED ' + url }
+          : url === '/gone'
+            ? { html: 'GONE', status: 410, headers: { 'x-page': 'gone' } }
+            : url === '/boom'
+              ? Promise.reject(new Error('connect ECONNREFUSED db.internal:5432'))
+              : url === '/bad-header'
+                ? { html: 'BAD', headers: { 'x-page': 'bad', 'cache-control': 'public', 'x-bad': 'a\\nb' } }
+                : { html: 'RENDERED ' + url }
       }`,
     )
     g.__MOOST_SSR_ENTRY__ = pathToFileURL(ssrEntry).href
@@ -485,7 +511,8 @@ describe('createSSRServer (production) — SSR pages', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  const startSsr = async () => start({ port: await freePort(), clientDir: dir } as { port: number })
+  const startSsr = async (options: Partial<TSSRServerOptions> = {}) =>
+    start({ port: await freePort(), clientDir: dir, ...options } as { port: number })
 
   it('renders /index.html instead of leaking the raw template', async () => {
     const server = await startSsr()
@@ -493,6 +520,39 @@ describe('createSSRServer (production) — SSR pages', () => {
       const res = await get(server, path, { 'accept-encoding': 'gzip' })
       // rendered for the requested url, placeholders filled
       expect(decode(res)).toBe(`<html><head></head><body>RENDERED ${path}</body></html>`)
+    }
+  })
+
+  it('renders HEAD like GET: the status and headers of the page, no body', async () => {
+    const server = await startSsr()
+    for (const path of ['/', '/gone', '/cached']) {
+      await expectHeadLikeGet(server, path)
+    }
+    const gone = await get(server, '/gone', {}, 'HEAD')
+    expect(gone.status).toBe(410)
+  })
+
+  it('answers a failed render with an opaque, uncacheable text 500', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const server = await startSsr({ headers: { 'x-frame-options': 'DENY' } })
+      for (const path of ['/boom', '/bad-header']) {
+        const res = await get(server, path)
+        expect(res.status).toBe(500)
+        expect(res.body.toString()).toBe('Internal Server Error')
+        expect(res.headers).toMatchObject({
+          'content-type': 'text/plain',
+          'cache-control': 'no-store',
+          'x-frame-options': 'DENY',
+        })
+        // what the page had set before it failed is gone
+        expect(res.headers['x-page']).toBeUndefined()
+        const head = await get(server, path, {}, 'HEAD')
+        expect(head.status).toBe(500)
+      }
+      expect(errors.mock.calls.join(' ')).toContain('ECONNREFUSED')
+    } finally {
+      errors.mockRestore()
     }
   })
 
@@ -688,6 +748,25 @@ async function bootRoutes() {
   await app.init()
   await http.listen()
 }
+
+describe('createSSRServer (production) — HEAD on the path of a GET route', () => {
+  it.each([undefined, '/api'])(
+    'is answered like without a frontend: 404 (prefix: %s)',
+    async (prefix) => {
+      const server = await start({
+        host: '127.0.0.1',
+        port: await freePort(),
+        entry: bootRoutes,
+        ...(prefix && { prefix }),
+      } as TSSRServerOptions)
+      expect(await get(server, '/api/plain')).toMatchObject({ status: 200 })
+      const head = await get(server, '/api/plain?x=1', {}, 'HEAD')
+      expect(head.status).toBe(404)
+      expect(head.headers['content-type']).toContain('application/json')
+      await expectHeadLikeGet(server, '/some/page')
+    },
+  )
+})
 
 describe('createSSRServer (production) — headers option', () => {
   const HEADERS = { 'x-frame-options': 'DENY', 'x-shared': 'base' }
@@ -939,6 +1018,86 @@ describe('createSSRServer (production) — failing use() middleware', () => {
     const app = await createSSRServer({ clientDir: dir, entry: () => new MoostHttp().listen() })
     const errorHandler = (_err: unknown, _req: unknown, _res: unknown, _next: unknown) => {}
     expect(() => app.use(errorHandler as never)).toThrow(/error-handling/)
+  })
+})
+
+describe('createSSRServer (production) — the app owns the server', () => {
+  /** Boots an app with a slow route, whose singleton must outlive the running requests. */
+  async function startApp(attachWs = false) {
+    const log: string[] = []
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let entered = () => {}
+    const running = new Promise<void>((resolve) => (entered = resolve))
+
+    @Controller('api')
+    class SlowController {
+      @Get('slow')
+      async slow() {
+        entered()
+        await gate
+        log.push('answered')
+        return 'slow'
+      }
+
+      @MoostDispose()
+      close() {
+        log.push('disposed')
+      }
+    }
+
+    const moost = new Moost()
+    const http = moost.adapter(new MoostHttp())
+    if (attachWs) {
+      // the contract a WebSocket adapter fulfils, answering the handshake by hand
+      http.getHttpApp().ws({
+        reqKey: key('test.req'),
+        socketKey: key('test.socket'),
+        headKey: key('test.head'),
+        handleUpgrade: (req, socket) =>
+          socket.end(`HTTP/1.1 101 Switching Protocols\r\n\r\nUPGRADED ${req.url}`),
+      })
+    }
+    const server = await start({
+      port: await freePort(),
+      entry: async () => {
+        await http.listen()
+        moost.registerControllers(SlowController)
+        await moost.init()
+      },
+    } as { port: number })
+    return { moost, server, log, release, running }
+  }
+
+  it('closes the server on dispose(): running requests finish before the dispose hooks', async () => {
+    const { moost, server, log, release, running } = await startApp()
+    const slow = get(server, '/api/slow')
+    await running
+    const disposed = moost.dispose()
+    expect(server.listening).toBe(false)
+    release()
+    const answer = await slow
+    expect(answer.body.toString()).toBe('slow')
+    await disposed
+    expect(log).toEqual(['answered', 'disposed'])
+  })
+
+  /** Sends a WebSocket handshake, resolves with everything the server answered. */
+  const upgrade = (server: Server, path: string) =>
+    new Promise<string>((resolve, reject) => {
+      let answer = ''
+      const socket = connect(address(server).port, '127.0.0.1')
+      socket.on('data', (chunk) => (answer += chunk.toString()))
+      socket.on('close', () => resolve(answer))
+      socket.on('error', reject)
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+      )
+    })
+
+  it("hands WebSocket upgrades to the app's WebSocket adapter", async () => {
+    const { server } = await startApp(true)
+    expect(await upgrade(server, '/ws')).toMatch(/^HTTP\/1\.1 101 [^]*UPGRADED \/ws$/)
   })
 })
 
