@@ -70,7 +70,7 @@ Use `while` with a nested `steps` array to repeat a group of steps until the con
 ])
 ```
 
-The `while` condition (function or string) is checked before each iteration. When it returns `false`, execution moves past the loop.
+The `while` condition (function or string) is checked before each iteration. When it returns `false`, execution moves past the loop. An iteration that paused is finished on resume without checking it again.
 
 ## Break and Continue
 
@@ -94,6 +94,8 @@ Inside a loop's `steps` array, you can use `break` and `continue` for flow contr
 
 - **`break`** — exits the loop immediately when the condition is `true`
 - **`continue`** — skips the remaining steps in the current iteration and starts the next one
+
+Both act on the `steps` list they stand in. In a group nested inside the loop body they end only that group, and the iteration goes on after it.
 
 Both accept function or string conditions, just like `condition` and `while`.
 
@@ -212,5 +214,5 @@ A schema is an array of items. Each item can be:
 | `{ steps: [...] }` | Nested group of steps |
 | `{ steps: [...], condition: fn \| string }` | Conditional group |
 | `{ steps: [...], while: fn \| string }` | Loop until condition is false |
-| `{ break: fn \| string }` | Exit enclosing loop if condition passes |
-| `{ continue: fn \| string }` | Skip to next loop iteration if condition passes |
+| `{ break: fn \| string }` | End the enclosing `steps` list (its loop, in a loop body) if condition passes |
+| `{ continue: fn \| string }` | Skip the rest of the enclosing `steps` list if condition passes; a loop goes on with its next iteration |

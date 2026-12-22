@@ -57,7 +57,11 @@ list() { /* operationId: "listUsers" */ }
 list() { /* operationId: "listUsers" */ }
 ```
 
-`@SwaggerOperationId` takes priority over `@Id()`, which takes priority over the auto-generated value. Operation IDs must be unique across the entire spec.
+`@SwaggerOperationId` takes priority over `@Id()`, which takes priority over the auto-generated value. Operation IDs are unique across the spec: when the same ID is declared again (a controller mounted twice, an `@All()` route), the first operation keeps it and the others get the auto-generated value.
+
+## `@All()` and `@Upgrade()` routes
+
+An `@All()` route is documented as `get`, `post`, `put`, `patch` and `delete` operations: OpenAPI has no "any method" key. A method that has a route of its own on the same path keeps its own documentation, whichever is declared first. `@Upgrade()` routes (WebSocket handshakes) are left out, since OpenAPI cannot describe them.
 
 ## Deprecated
 
@@ -133,7 +137,7 @@ The generator recognizes several framework-level decorators from `moost`, so you
 | `@Label()` | Operation `summary` and schema `title` |
 | `@Description()` | Operation `description` and schema `description` |
 | `@Id()` | Fallback for `operationId` |
-| `@Optional()` | Clears the `required` flag on parameters and the request body (params are required by default; `@Required()` has no swagger effect) |
+| `@Optional()` | Clears the `required` flag on query parameters and the request body (params are required by default, path parameters always; `@Required()` has no swagger effect) |
 
 By reusing these generic decorators, your validation, documentation, and other modules stay aligned without duplicating annotations.
 

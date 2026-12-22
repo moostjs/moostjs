@@ -117,7 +117,7 @@ Initializing the ref from the transferred state is what makes the `window.__SSR_
 
 ## The render contract
 
-`entry-server.ts` exports the `render(url, ctx?)` function the server calls for every non-API request. Beyond the app HTML it can return per-page `<head>` tags and control the HTTP response — the whole point of SSR for a public, crawlable site:
+`entry-server.ts` exports the `render(url, ctx?)` function the server calls for every `GET` or `HEAD` request that is not an API route or a static file. Beyond the app HTML it can return per-page `<head>` tags and control the HTTP response — the whole point of SSR for a public, crawlable site:
 
 ```ts
 // src/entry-server.ts
@@ -137,14 +137,14 @@ export async function render(url: string, ctx?: TSSRRenderContext): Promise<TSSR
 }
 ```
 
-Only `html` is required. Every marker is a plain string replacement, so a marker missing from `index.html` is simply skipped.
+Only `html` is required. The server escapes every `<` in `state` (as `\u003C`), so user data such as `</script>` cannot break out of the script: pass the output of `JSON.stringify` as it is. `html` and `head` are inserted verbatim. Every marker is a plain string replacement, so a marker missing from `index.html` is simply skipped.
 
 ### The request context
 
 The second argument, `ctx`, describes the incoming page request. It's optional — a `render(url)` entry works too:
 
 - `ctx.headers` — raw request headers of the page request (`accept-language`, geo headers like `CloudFront-Viewer-*`, A/B or feature-flag cookies).
-- `ctx.method` — HTTP method (the SSR fallbacks only render `GET`).
+- `ctx.method` — HTTP method: `GET`, or `HEAD`. A `HEAD` request (uptime monitors, link checkers) renders the page too and gets its status and headers, without the body.
 - `ctx.req` — the raw Node `IncomingMessage`, as an escape hatch (socket address, etc.).
 
 Use `ctx` for **viewer-dependent rendering** — picking a locale from `accept-language`, branching on a feature-flag cookie. You do *not* need it to authenticate SSR data fetching: identity headers are forwarded to in-process `fetch('/api/...')` calls automatically (see [SSR viewer identity](/webapp/fetch#ssr-viewer-identity)).
@@ -201,6 +201,37 @@ When the chunk loads in the browser, Vite finds its CSS already linked and does 
 - Redirect with `status: 301` and `headers: { location: '/new-url' }`.
 
 Headers are applied after the default `Content-Type: text/html`, so a render may override it. They also replace the plugin's [`headers`](/webapp/vite#response-headers) option for this page.
+
+### When a render fails
+
+A render that throws or rejects is logged, and the visitor gets a plain-text `500 Internal Server Error` with `Cache-Control: no-store`, without the error message and without the headers set for the page. In dev the text is the error message.
+
+To show your own error page instead, catch inside `render()` — around its whole body, so nothing escapes — and return the page with its status:
+
+```ts
+// src/entry-server.ts
+import { renderToString } from 'vue/server-renderer'
+import type { TSSRRenderResult } from '@moostjs/vite/server'
+import { createApp } from './app'
+
+export async function render(url: string): Promise<TSSRRenderResult> {
+  try {
+    const { app, router } = createApp()
+    await router.push(url)
+    await router.isReady()
+    return { html: await renderToString(app) }
+  } catch (error) {
+    console.error(error)
+    return {
+      status: 500,
+      html: '<h1>Something went wrong</h1><p>Please try again in a minute.</p>',
+      headers: { 'cache-control': 'no-store' },
+    }
+  }
+}
+```
+
+Keep the error page static: rendering the app again may fail for the same reason. The client entry still loads on it, so skip hydration there or let the client app replace the page.
 
 ### Content Security Policy nonce
 

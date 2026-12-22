@@ -73,9 +73,7 @@ Server-wide. Reads from adapter state (not EventContext) — works anywhere afte
 
 ## currentConnection
 
-Returns the connection `EventContext` regardless of which handler:
-- In `@Connect`/`@Disconnect` → `current()` directly.
-- In `@Message` → `current().parent` (the connection context).
+Returns the connection's own `EventContext` in every handler: `@Connect`, `@Disconnect` and `@Message`, standalone or HTTP-integrated. Its `.parent` is the HTTP upgrade context in HTTP-integrated mode.
 
 ## Multi-instance: WsBroadcastTransport
 

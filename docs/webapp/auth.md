@@ -140,8 +140,9 @@ Use the `AuthGuard` base class when you need dependency injection:
 
 ```ts
 import { AuthGuard, HttpError } from '@moostjs/event-http'
-import { Injectable } from 'moost'
+import { Inherit, Injectable } from 'moost'
 
+@Inherit()
 @Injectable()
 export class JwtGuard extends AuthGuard<{ bearer: { format: 'JWT' } }> {
     static transports = { bearer: { format: 'JWT' } } as const
@@ -161,6 +162,7 @@ Key points:
 - Extend `AuthGuard<T>` with your transport declaration as the generic
 - Set `static transports` to match (read at runtime)
 - Implement `handle(transports)` with your verification logic
+- Add `@Inherit()`: the subclass takes over the hook and priority of `AuthGuard`; without it `init()` throws
 - Use `@Injectable()` for constructor injection
 
 Apply identically:

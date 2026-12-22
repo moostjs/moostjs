@@ -119,7 +119,7 @@ new SwaggerController({
 })
 ```
 
-The main difference: nullable types use `type: ['string', 'null']` (3.1) instead of `nullable: true` (3.0). The transformation is applied automatically.
+The main difference: nullable types use `type: ['string', 'null']` (3.1) instead of `nullable: true` (3.0). The transformation is applied automatically in both directions, so DTOs whose schemas use a `null` type (such as optional Atscript fields) are valid in either version.
 
 ### CORS
 

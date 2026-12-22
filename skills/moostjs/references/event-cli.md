@@ -252,6 +252,7 @@ class HealthController {
 - Registering a child controller directly AND via `@ImportController` duplicates commands.
 - `reply(v)` in a before-interceptor skips the handler.
 - Help interceptor runs at `BEFORE_ALL` — before guards.
+- The command runs at the end of `init()`, after EVERY adapter's `onInit` — a command can start a workflow whatever the `app.adapter()` order.
 - `CliApp.start()` calls `init()` internally — don't call it again.
 - `defineErrorInterceptor` is **not** re-exported from `@moostjs/event-cli` — import from `moost`.
 - `TInterceptorPriority` is a **type-only** re-export from `@moostjs/event-cli`; using it as a value (`TInterceptorPriority.GUARD`) requires importing the enum from `moost`.

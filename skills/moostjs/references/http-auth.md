@@ -40,6 +40,7 @@ Returns `TAuthGuardDef` — a `TInterceptorDef` plus transport metadata.
 Use when DI is needed.
 
 ```ts
+@Inherit()
 @Injectable()
 class JwtGuard extends AuthGuard<{ bearer: { format: 'JWT' } }> {
   static transports = { bearer: { format: 'JWT' } } as const
@@ -51,7 +52,7 @@ class JwtGuard extends AuthGuard<{ bearer: { format: 'JWT' } }> {
 }
 ```
 
-Requirements: extend `AuthGuard<T>`, set `static transports` matching `T` (read at runtime, not inferred from the generic), implement `handle(transports)`, add `@Injectable()`.
+Requirements: extend `AuthGuard<T>`, set `static transports` matching `T` (read at runtime, not inferred from the generic), implement `handle(transports)`, add `@Inherit()` (from `moost` — takes over the base's hook + priority; without it `init()` throws) and `@Injectable()`.
 
 ## @Authenticate
 
@@ -123,6 +124,7 @@ class AdminController {}
 ### Class-based session guard
 
 ```ts
+@Inherit()
 @Injectable()
 class SessionGuard extends AuthGuard<{ cookie: { name: 'session' } }> {
   static transports = { cookie: { name: 'session' } } as const

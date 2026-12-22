@@ -47,6 +47,8 @@ import { SwaggerRequestBody } from '@moostjs/swagger'
 create(@Body() dto: CreateUserDto) { /* ... */ }
 ```
 
+`contentType` defaults to `application/json`, so `@SwaggerRequestBody({ response: CreateUserDto })` and the short form `@SwaggerRequestBody(CreateUserDto)` do the same.
+
 ### Multiple content types
 
 Call `@SwaggerRequestBody` multiple times to document alternative content types:

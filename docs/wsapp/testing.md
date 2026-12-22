@@ -19,21 +19,14 @@ Both return a **runner function** `<T>(cb: () => T) => T` that executes a callba
 Use `prepareTestWsMessageContext` to create a mock message context with event, path, data, and optional route parameters:
 
 ```ts
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
-  MoostWs,
   prepareTestWsMessageContext,
   useWsMessage,
   useWsConnection,
 } from '@moostjs/event-ws'
 
 describe('ChatController', () => {
-  // useWsConnection() reads module-level adapter state —
-  // constructing the adapter once initializes it (not needed for useWsMessage)
-  beforeAll(() => {
-    new MoostWs()
-  })
-
   it('should access message data', () => {
     const runInCtx = prepareTestWsMessageContext({
       event: 'message',
@@ -69,9 +62,7 @@ describe('ChatController', () => {
 })
 ```
 
-::: warning
-`useWsConnection()` requires a live adapter in the process (see the `beforeAll` above) — without it, the composable throws `[event-ws] No active WooksWs adapter`. Even with the adapter constructed, the test connection is not registered in the adapter's connections map, so `id` and `close()` work but `send()` does not.
-:::
+`useWsConnection()` works on a test context without an adapter; its `send()` and `close()` go to a mock socket and do nothing.
 
 ### Options
 
@@ -93,18 +84,13 @@ interface TTestWsMessageContext {
 Use `prepareTestWsConnectionContext` for connection lifecycle handler logic:
 
 ```ts
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
-  MoostWs,
   prepareTestWsConnectionContext,
   useWsConnection,
 } from '@moostjs/event-ws'
 
 describe('LifecycleController', () => {
-  beforeAll(() => {
-    new MoostWs() // initializes adapter state for useWsConnection()
-  })
-
   it('should access connection info', () => {
     const runInCtx = prepareTestWsConnectionContext({
       id: 'conn-456',
@@ -178,7 +164,7 @@ it('should have access to parent HTTP context', () => {
 
 ## Testing Handler Functions Directly
 
-You can test your handler logic by calling it inside the test context. Keep the logic on adapter-state-free composables (`useWsMessage`, `useRouteParams`) so the test is self-contained:
+You can test your handler logic by calling it inside the test context. Keep the logic on composables that need no adapter (`useWsMessage`, `useWsConnection`, `useRouteParams`) so the test is self-contained:
 
 ```ts
 import { prepareTestWsMessageContext, useWsMessage } from '@moostjs/event-ws'
@@ -205,7 +191,7 @@ it('should handle a chat message', () => {
 ```
 
 ::: warning Adapter-state-dependent composables
-`useWsConnection()`, `useWsRooms()`, and `useWsServer()` read module-level adapter state and throw `[event-ws] No active WooksWs adapter` unless an adapter exists in the process. The only public way to initialize that state is to construct an adapter in test setup (e.g. `new MoostWs()`). Even then, the test connection is not registered with the adapter, so room operations (`join`, `broadcast`, `rooms`) and `useWsConnection().send()` still fail — test room and broadcast logic through a real running server instead.
+`useWsRooms()` and `useWsServer()` read module-level adapter state and throw `[event-ws] No active WooksWs adapter` unless an adapter exists in the process: construct one in test setup (e.g. `new MoostWs()`). The test connection has a mock socket and is not listed in `useWsServer().connections()`, so nothing is delivered — test push, room and broadcast delivery through a real running server instead.
 :::
 
 ## Best Practices

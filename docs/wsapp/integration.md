@@ -26,6 +26,8 @@ await http.listen(3000)
 await app.init()
 ```
 
+Create the `MoostWs` adapter before calling `http.listen()`: the server accepts WebSocket upgrades only when the adapter exists by then.
+
 The `MoostWs` constructor accepts either a `WooksHttp` instance directly or any object with a `getHttpApp()` method (like `MoostHttp`).
 
 ## Upgrade Routes
@@ -149,6 +151,8 @@ export class SecureController {
   }
 }
 ```
+
+The guard refuses by throwing or by replying with an `Error`; either way the socket is closed and the upgrade does not happen.
 
 ## HTTP Context in WS Handlers
 

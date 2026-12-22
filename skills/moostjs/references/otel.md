@@ -39,7 +39,7 @@ Order 1→4 is mandatory (see gotcha 1).
 
 ## Automatic spans & metrics
 
-Every routed event produces a root event span renamed to `{EventType} {route}` once the controller is resolved, with child spans per lifecycle phase: `Interceptors:before` → `Interceptor:{ClassName}` → `Arguments:resolve` → `Handler:{path}` → `Interceptors:after`. Exceptions are recorded with `ERROR` status. Root-span attributes: `moost.controller`, `moost.handler`, `moost.route`, `moost.event_type`, `moost.handler_description`/`_label`/`_id` (from `@Description`/`@Label`/`@Id`), `moost.ignore`; HTTP root spans also get `http.route`.
+Every routed event produces a root event span renamed to `{EventType} {route}` once the controller is resolved, with child spans per lifecycle phase: `Interceptors:before` → `Interceptor:{ClassName}` → `Arguments:resolve` → `Handler:{path}` → `Interceptors:after`. Exceptions, and an `Error` a handler returns, are recorded with `ERROR` status. Root-span attributes: `moost.controller`, `moost.handler`, `moost.route`, `moost.event_type`, `moost.handler_description`/`_label`/`_id` (from `@Description`/`@Label`/`@Id`), `moost.ignore`; HTTP root spans also get `http.route`.
 
 Metrics: one histogram `moost.event.duration` (meter `moost-meter`, unit ms) recorded per completed event with `route`, `moost.event_type`, `moost.is_error` (0/1) attributes.
 
@@ -63,9 +63,8 @@ import { useOtelContext, useSpan, useTrace, useOtelPropagation } from '@moostjs/
 const {
   getSpan,                // root event span | undefined
   getSpanContext,         // { traceId, spanId, traceFlags, traceState } | undefined
-  getPropagationHeaders,  // { traceparent?, tracestate? } — see gotcha 7
+  getPropagationHeaders,  // { traceparent?, tracestate? } W3C header strings — see gotcha 7
   registerSpan,           // set the root span for the current event
-  pushSpan,               // make a span active; previous restored automatically on its end()
   customSpanAttr,         // ('key', value) → stamped on Moost-created spans (gotcha 6)
   customMetricAttr,       // ('key', value) → merged into duration-metric attributes
 } = useOtelContext()
@@ -79,7 +78,7 @@ Advanced: the event-context keys are exported too (`otelSpanKey`, `otelRouteKey`
 
 ## withSpan
 
-Wrap any unit of work (sync or async) in a child span — no event context required:
+Wrap any unit of work (sync or async) in a child span — no event context required. It is the way to make a span active: the previous span is active again after the callback:
 
 ```ts
 import { withSpan } from '@moostjs/otel'
@@ -90,7 +89,7 @@ withSpan({ name: 'x', options: { kind: SpanKind.CLIENT } }, cb,
   (span, err, res) => { span.setAttribute('rows', res?.length ?? 0); span.end() })
 ```
 
-First arg: `TSpanInput` (`{ name, options? }`) or an existing `Span`. Third arg (`TPostSpanProcessFn`) is optional — when provided YOU must call `span.end()`.
+First arg: `TSpanInput` (`{ name, options? }`) or an existing `Span`. Third arg (`TPostSpanProcessFn`) is optional — when provided YOU must call `span.end()`. A callback returning a non-`Promise` thenable (query builder) is run once inside the span; `withSpan` returns a promise of its result.
 
 ## Gotchas
 
@@ -102,7 +101,7 @@ First arg: `TSpanInput` (`{ name, options? }`) or an existing `Span`. Third arg 
 | 4 | `@OtelIgnoreSpan()` only filters with `MoostBatchSpanProcessor`/`MoostSimpleSpanProcessor` — standard OTel processors export ignored spans anyway |
 | 5 | Ignore decorators are additive (controller OR handler) — a decorated controller cannot be overridden per-handler |
 | 6 | `customSpanAttr()` stamps each Moost-created span that ends after the call — call it early; spans created by external instrumentation never receive these attributes |
-| 7 | `getPropagationHeaders()` is not strictly W3C-compliant (`traceFlags` unpadded decimal, `tracestate` is a `TraceState` object that stringifies to `[object Object]`) — use `propagation.inject(context.active(), headers)` from `@opentelemetry/api` for real propagation |
+| 7 | `getPropagationHeaders()` carries the event's ROOT span (`tracestate` omitted when empty, `{}` without a span) — to propagate the active span (inside `withSpan`) use `propagation.inject(context.active(), headers)` from `@opentelemetry/api` |
 | 8 | `WF_STEP` and `__SYSTEM__` (404 fallback) handlers skip only root-span renaming + metric attribution — their lifecycle spans are still emitted unless `@OtelIgnoreSpan()` applies |
 | 9 | `moost.ignore` is `true` or absent — never `false`; filter with `=== true` semantics |
 | 10 | Nested route invocations (`MoostHttp.invoke()`) never rename / re-attribute the caller's root span nor record event metrics; their lifecycle spans nest under it. `registerSpan()` stores on the CURRENT context only (a child event never overwrites its parent's span) |

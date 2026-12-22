@@ -96,7 +96,17 @@ The entry file is a standard Moost app (same as backend mode). The `prefix` opti
 
 Set `prefixFallthrough: true` to let unmatched routes under the prefix fall through to the frontend instead.
 
+A `HEAD` request on the path of a `@Get` route is never answered with a page or a file. It gets Moost's `404`, as without a frontend, with or without `prefix`: register `HEAD` explicitly where you need it.
+
+`prefix` separates API routes from pages, so it does not apply to [WebSocket upgrades](#websockets).
+
 Omitting `prefix` sends every request through Moost first; unmatched routes fall through to the frontend (Vite in dev, static/SSR in prod). Dev and prod route identically either way.
+
+## WebSockets
+
+An app with an [HTTP-integrated WebSocket adapter](/wsapp/integration) (`new MoostWs({ httpApp: http })`) works on the dev server's port and on the generated production server without extra configuration, in both modes: every WebSocket upgrade goes to the app, whatever its path.
+
+In dev, Vite keeps its own HMR socket and the WebSockets of `server.proxy`. A reload of the app closes the open connections, so clients that reconnect reach the new code.
 
 ## SSR Mode
 
@@ -335,7 +345,7 @@ await app.listen()
 - port: the `listen` argument, then the `port` option, then `PORT`, then `3000`
 - host: the `listen` argument, then the `host` option, then `HOST`, then Node's default (all interfaces)
 
-`HOST=127.0.0.1` keeps a built app loopback-only behind a reverse proxy, and it works with the generated server entry too. `await app.listen()` resolves with the bound Node server, which you can `close()` for a graceful shutdown. It rejects on a bind error (`EADDRINUSE`, `EACCES`, unknown host). In dev, Vite's `server.port` / `server.host` apply instead, and a port or host passed to `createSSRServer` / `listen` only logs a warning.
+`HOST=127.0.0.1` keeps a built app loopback-only behind a reverse proxy, and it works with the generated server entry too. `await app.listen()` resolves with the bound Node server, which belongs to the app: `app.dispose()` closes it and lets running requests finish before any dispose hook runs. For a graceful shutdown call [`app.disposeOnSignals()`](/moost/app-dispose#graceful-shutdown) in the Moost entry. It rejects on a bind error (`EADDRINUSE`, `EACCES`, unknown host). In dev, Vite's `server.port` / `server.host` apply instead, and a port or host passed to `createSSRServer` / `listen` only logs a warning.
 
 ::: tip
 `serverEntry` is only used during `vite build`. In dev, the plugin handles SSR/SPA fallback directly. If you need your custom middleware in dev too, run `tsx server.ts` instead of `vite`: in dev, `createSSRServer()` starts Vite from your `vite.config.ts` and runs the `use()` middlewares ahead of Vite's own.
@@ -345,14 +355,15 @@ await app.listen()
 
 Server-side HMR is scoped to the Moost entry graph: any file the server imports (reachable from `entry` — `.ts`, `.json`, anything) reloads the app, with no restart needed. On such an edit the plugin invalidates the changed files, ejects the affected DI instances (cascading to dependants), and re-initializes the app on the next request — the entry is re-imported in place, so editing a controller, data model or provider all behave the same, including in middleware + SSR mode where the dev server keeps owning the port.
 
-Every ejected instance is **disposed** before the entry re-imports: its [`@MoostDispose`](/moost/app-dispose) hooks (or `Symbol.asyncDispose`/`Symbol.dispose`) are awaited, so a singleton that owns a connection, consumer, timer or file handle releases it instead of leaking one copy per reload — the replacement never races the old one. A failing hook is logged as a warning and the reload continues. An instance kept by an `onEject` veto is *not* disposed (it stays live and in use). If a resource still accumulates across reloads, its owner is missing a `@MoostDispose` hook. This holds across repeated reloads (exactly one runtime stays live) and after a boot that failed part-way — the instances that boot left behind are disposed by the next reload.
+Every ejected instance is **disposed** before the entry re-imports: its [`@MoostDispose`](/moost/app-dispose) hooks (or `Symbol.asyncDispose`/`Symbol.dispose`) are awaited, together with the functions the replaced app registered with [`app.addDisposeHook()`](/moost/app-dispose#programmatic-hooks-app-adddisposehook), so a singleton that owns a connection, consumer, timer or file handle releases it instead of leaking one copy per reload — the replacement never races the old one. A failing hook is logged as a warning and the reload continues. An instance kept by an `onEject` veto is *not* disposed (it stays live and in use). If a resource still accumulates across reloads, its owner is missing a dispose hook. This holds across repeated reloads (exactly one runtime stays live) and after a boot that failed part-way — the instances that boot left behind are disposed by the next reload.
 
 ### What a reload rebuilds, and what it keeps
 
-A reload rebuilds three kinds of DI instance, and keeps everything else:
+A reload rebuilds these DI instances, and keeps everything else:
 
 - instances of classes whose module was edited, or imports an edited file;
 - every singleton that takes `Moost` or an adapter (`MoostHttp`, …) as a constructor parameter — the app itself is new on every reload;
+- every singleton with an `@Inject('KEY')` (or `@Inject(Class)`) constructor parameter — the new app brings a new provide registry, so the injected value belonged to the previous boot;
 - every singleton that depends on one of the above, however deep: `Moost → Database → Repository → Worker` rebuilds all four.
 
 Everything rebuilt is disposed first (above). A singleton with none of those dependencies is **kept**: the same instance serves the new app and is not disposed.
@@ -361,6 +372,7 @@ Everything rebuilt is disposed first (above). A singleton with none of those dep
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | A per-boot owner (DB connection, queue consumer, cache) rebuilt on every reload | Give it a `Moost` constructor parameter (`constructor(app: Moost)`) and a `@MoostDispose` hook. Its consumers follow automatically. |
 | A process-lifetime singleton (telemetry, metrics exporter) kept across reloads | Keep `Moost`, adapters and rebuilt classes out of its constructor. If it is a registered controller, its [`@MoostInit`](/moost/app-init) hook runs **again** on the same instance for every new app — make the hook idempotent. |
+| A client made in the entry and provided by key (`setProvideRegistry`), closed when a reload replaces it | Close it in a `@MoostDispose` hook of a class that injects the key, or with `app.addDisposeHook()`. Everything that injects the key is rebuilt with the new client. |
 | A class-level `@Provide` factory to see the new boot      | Nothing — factories run again after every reload, so every instance built for the new app receives the new value (a kept instance keeps what it was injected). Read the current state inside the factory (`() => currentSpace().get(Model)`), don't capture it at decoration time. |
 
 Dependency-based rebuilding reads constructor parameter types from decorator metadata. A parameter whose type is imported with `import type` (or is an interface) is invisible to it, so the consumer is kept even when its dependency is rebuilt — import classes you inject as values.
@@ -395,7 +407,7 @@ If `init()` **rejects** (a bind error, a DI audit error, a throwing `@MoostInit`
 | `format` | `'cjs' \| 'esm'` | `'esm'` | Output module format |
 | `sourcemap` | `boolean` | `true` | Generate source maps |
 | `externals` | `boolean \| object` | `true` | External dependencies config |
-| `onEject` | `function` | — | Veto hook per HMR ejection candidate `(instance, depClass)` — return `false` to keep the instance (it is then not ejected and not [disposed](/moost/app-dispose)) |
+| `onEject` | `function` | — | Veto hook per HMR ejection candidate `(instance, dependency)`; `dependency` is the class of the constructor parameter, or the `@Inject` key (string or symbol) when the parameter is not typed with a class — return `false` to keep the instance (it is then not ejected and not [disposed](/moost/app-dispose)) |
 | `ssrFetch` | `boolean` | `true` | Enable [SSR local fetch](/webapp/fetch) interception |
 | `ssrFetchForwarding` | `boolean` | `true` | Run each SSR render inside an HTTP context seeded from the page request — SSR self-calls inherit the [viewer's identity](/webapp/fetch#ssr-viewer-identity) and their `Set-Cookie` reaches the page response |
 | `middleware` | `boolean` | `false` | Run Moost as Connect middleware |

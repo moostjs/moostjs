@@ -16,18 +16,19 @@ Build an adapter for a new event source (queue, Kafka, MQTT, GraphQL sub, schedu
 - [Utility exports](#utility-exports-from-moost)
 - [Gotchas](#gotchas)
 
-Adapter flow: `app.adapter(a)` registers → during `app.init()` Moost calls `a.bindHandler(opts)` per controller method → `a.onInit(moost)` at the end → adapter starts receiving events → each event runs inside a Wooks event context, calling the function returned by `defineMoostEventHandler()`.
+Adapter flow: `app.adapter(a)` registers → during `app.init()` Moost calls `a.bindHandler(opts)` per controller method → `a.onInit(moost)`, then `a.onReady(moost)` at the end → adapter starts receiving events → each event runs inside a Wooks event context, calling the function returned by `defineMoostEventHandler()`.
 
 ## TMoostAdapter
 
-`import type { TMoostAdapter, TMoostAdapterOptions } from 'moost'`. An adapter implements four members:
+`import type { TMoostAdapter, TMoostAdapterOptions } from 'moost'`. An adapter implements these members:
 
 | Member                  | What you implement                                                                                                                                                                                                                                                                                              |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name` (required)       | identifying label for the adapter (not currently consumed by the runtime — still required by the interface)                                                                                                                                                                                                     |
 | `bindHandler(opts)`     | called once per controller method during `init()` — filter `opts.handlers` by your type and register routes with your engine (may be async)                                                                                                                                                                     |
 | `onInit?(moost)`        | called after ALL controllers are bound and `@MoostInit` + `app.addInitHook` hooks ran — start servers/engines here                                                                                                                                                                                              |
-| `onDispose?(moost)`     | called FIRST by `Moost.dispose()` (before any `@MoostDispose` instance hook), in adapter registration order — stop servers/engines/consumers here. Awaited; a throw is logged + collected, never aborts the shutdown. Make it a no-op when nothing was started. See [core.md](core.md#app-dispose-moostdispose) |
+| `onReady?(moost)`       | called after EVERY adapter's `onInit`, in registration order — for an adapter that handles events inside `init()` itself (the CLI runs its command here), so it can use the others |
+| `onDispose?(moost)`     | called FIRST by `Moost.dispose()` (before any `@MoostDispose` instance hook); all adapters' `onDispose` start in registration order WITHOUT waiting for each other, then all are awaited — stop servers/engines/consumers here. Awaited; a throw is logged + collected, never aborts the shutdown. Make it a no-op when nothing was started. See [core.md](core.md#app-dispose-moostdispose) |
 | `getProvideRegistry?()` | provide-registry entries merged into DI before binding (expose your engine instances)                                                                                                                                                                                                                           |
 
 Optional brand: `static readonly [MOOST_ADAPTER_BRAND] = '<package>/<Class>'` (symbol exported from `moost`) lets `useControllerContext().instantiate(YourAdapter)` return the attached adapter when a subclass of it is attached, or when the caller's class comes from a second copy of your package (warns once). The built-in adapters carry one.
@@ -66,6 +67,7 @@ const fn = defineMoostEventHandler({
   resolveArgs: opts.resolveArgs, // may be undefined for no-arg handlers
   logErrors: false, // true → log handler/arg/interceptor errors AND an error a hook raises in the after/error chain
   manualUnscope: false, // true => scope also waits for the adapter's unscope()
+  throwErrorResponse: true, // a final Error (guard's reply(new Error()), returned error) is thrown, not returned — set it unless your caller treats a returned Error as a failure
   hooks: { init, end }, // see below
   targetPath: '/api/users/:id', // full path for logging/tracing
   controllerPrefix: opts.prefix,
@@ -131,6 +133,7 @@ class MyAdapter implements TMoostAdapter<TMyHandlerMeta> {
         targetPath,
         controllerPrefix: opts.prefix,
         handlerType: h.type,
+        throwErrorResponse: true, // a refused event must not look handled
       })
 
       this.handlers.set(h.eventName, fn)

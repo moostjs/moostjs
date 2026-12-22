@@ -47,6 +47,21 @@ const authGuard = defineBeforeInterceptor((reply) => {
 }, TInterceptorPriority.GUARD)
 ```
 
+`reply(undefined)` in a before hook is not a reply: the chain goes on, the later guards and the handler run. A cache interceptor can therefore call `reply(cache.get(key))` and let a miss fall through. The value may be a promise: it is settled first, `undefined` lets the chain go on, an `Error` or a rejection refuses.
+
+A guard refuses an event by replying with an `Error` or by throwing one, for every event type:
+
+| Event | What the refused client or caller sees |
+|---|---|
+| HTTP route | the error response |
+| `@Upgrade` | the socket is closed without an HTTP response |
+| WebSocket `@Connect` | the connection is closed |
+| WebSocket `@Message` | an error reply (when the message carries an `id`) |
+| Workflow step or flow | `start()` / `resume()` rejects; no further step runs |
+| CLI command | the error is printed, the process exits with code 1 |
+
+The same goes for a handler that returns an `Error`.
+
 ### After interceptor
 
 Runs after the handler succeeds. Receives the response; call `reply(newValue)` to replace it:
@@ -151,7 +166,7 @@ Since hooks run in the reverse of the priority order, an error raised by an afte
   ```
 
 - **An outer `after` envelope also wraps error bodies.** An after hook that wraps responses (`reply({ data: response })`) also wraps the body a `CATCH_ERROR` hook recovered with. Check `original instanceof Error` to skip them.
-- **An Error replied by an error hook stays an error.** After the handler throws, `reply(new HttpError(...))` in an error hook is thrown, as the handler's error was. An HTTP client gets the error response; CLI and workflow adapters receive the thrown error.
+- **An Error replied by an error hook stays an error.** After the handler throws, `reply(new HttpError(...))` in an error hook is thrown, as the handler's error was. An HTTP client gets the error response; the other adapters receive the thrown error.
 - **A hook that throws anything (even a non-Error) switches to error hooks.**
 :::
 
@@ -212,8 +227,10 @@ class ErrorHandler {
 ```
 
 ::: tip Composable counterparts
-Anywhere inside the event scope you can also reach these values without decorators: `useOvertake()` (from `moost`) returns the reply function, `useInterceptResult()` returns the current value of the chain, and `useInterceptOriginal()` the value that entered it (the handler's own result or error).
+You can also reach these values without decorators. `useOvertake()` (from `moost`) returns the reply function in every hook, functional or class-based. In `@After` and `@OnError` methods `useInterceptResult()` returns the current value of the chain, and `useInterceptOriginal()` the value that entered it (the handler's own result or error); functional hooks receive both as arguments.
 :::
+
+A class has at most one method per phase: two `@Before()` methods (own or inherited, under different names) make `init()` throw, and so do two `@After()` or two `@OnError()` methods. Overriding an inherited hook method is fine. A class without any hook method makes `init()` throw too: a subclass of an interceptor or guard keeps the base's hooks only with [`@Inherit()`](/moost/meta/inherit).
 
 ### DI scopes
 

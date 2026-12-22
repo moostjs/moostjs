@@ -98,6 +98,8 @@ join(@Param('room') room: string) { /* ... */ }
 
 The `event` must match exactly. The `path` supports parametric patterns (`:param`) and wildcards (`*`).
 
+Only events registered with `@Message` are reachable. A message such as `{ "event": "GET", "path": "/users" }` does not reach the HTTP route `GET /users`: HTTP, CLI and workflow routes answer with the same `404` as any unknown event.
+
 ## Error Responses
 
 When a handler throws an error, the server replies with an error object (only for RPC messages with an `id`):
@@ -113,6 +115,14 @@ When a handler throws an error, the server replies with an error object (only fo
 ```
 
 For fire-and-forget messages (no `id`), no error is ever sent to the client. Unexpected (non-`WsError`) exceptions are logged server-side, while thrown `WsError` instances are silently discarded — no reply, no log.
+
+## Message Size
+
+An incoming message larger than `maxMessageSize` (bytes, default 1 MB) closes the connection with code `1009`:
+
+```ts
+const ws = new MoostWs({ wooksWs: { maxMessageSize: 256 * 1024 } })
+```
 
 ## Heartbeat
 

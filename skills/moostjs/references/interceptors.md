@@ -49,7 +49,7 @@ What the chain means for common interceptors:
 
 - an OUTER error-only hook (logger/audit) does NOT see an error an inner `CATCH_ERROR` hook recovered with a non-Error reply — its `after` hook gets the recovered body instead → loggers read `original` (`useInterceptOriginal()`) in `after` too (`if (original instanceof Error) …`);
 - an OUTER `after` envelope (`reply({ data: response })`) also wraps error bodies produced by `CATCH_ERROR` → skip when `original instanceof Error`;
-- `reply(new HttpError(...))` from an error hook after a handler THROW is thrown, like the handler's error: HTTP renders the error response, CLI/WF adapters see a throw;
+- `reply(new HttpError(...))` from an error hook after a handler THROW is thrown, like the handler's error: HTTP renders the error response, the other adapters see a throw;
 - a hook throwing a non-Error also switches to error hooks (routing = `raised || value instanceof Error`).
 
 ## @Intercept
@@ -113,7 +113,7 @@ class MyInterceptor {
 - `@Response()` param decorator — injects the chain's current value: the response (in `@After`) or the Error (in `@OnError`), as replaced by earlier hooks. `useInterceptOriginal()` returns the value that entered the chain.
 - `@Interceptor` auto-adds `@Injectable`.
 
-Composable equivalents (what the decorators read): `useOvertake()` returns the reply fn (`TOvertakeFn`); `useInterceptResult()` returns the chain's current value; `useInterceptOriginal()` the value that entered the chain. Their `setOvertake`/`setInterceptResult`/`setInterceptOriginal` counterparts are exported for adapters that drive the interceptor chain manually — application code never calls them.
+Composable equivalents (what the decorators read): `useOvertake()` returns the reply fn (`TOvertakeFn`) in every functional or class hook; in `@After`/`@OnError` methods only, `useInterceptResult()` returns the chain's current value and `useInterceptOriginal()` the value that entered the chain (functional hooks get both as arguments). Their `setOvertake`/`setInterceptResult`/`setInterceptOriginal` counterparts are exported for adapters that drive the interceptor chain manually — application code never calls them.
 
 ## useControllerContext
 
@@ -184,7 +184,9 @@ class RoleGuard {
 ## Gotchas
 
 - `@Interceptor` auto-adds `@Injectable` — don't double-decorate.
-- `reply()` in `before` skips the handler entirely.
+- `reply(value)` in `before` skips the later interceptors and the handler. `reply(undefined)` is NOT a reply: later guards and the handler run (cache miss: `reply(cache.get(key))` is safe). A promised reply is settled before the chain goes on, same rule: resolves to `undefined` = no reply; `Error` / rejection = refused.
+- A guard's `reply(new HttpError(401))` refuses every event kind, like a throw: HTTP renders it; everywhere else the final `Error` is THROWN — `@Upgrade` destroys the socket, `@Connect` closes the connection, `@Message` sends an error reply, a workflow step/flow rejects `start()`/`resume()` and no further step runs. Same for a handler that RETURNS an Error. Over WS only a `WsError` keeps its code and message (an `HttpError` becomes 500 "Internal Error").
+- One method per phase in an `@Interceptor` class: a second `@Before` (or `@After` / `@OnError`), own or inherited under another name, throws at `init()`. Overriding the inherited method is fine. A class with NO hook method also throws at `init()` (typical cause: a guard subclass without `@Inherit()`).
 - `after` receives the current (possibly replaced) response; `onError` receives the current `Error`; both get the original value as 3rd arg.
 - An error thrown in an `after` hook goes to the `error` hooks of the interceptors that run after it (lower priority value), never to ones that already ran — put an after hook that may throw (e.g. one that runs a workflow) at `AFTER_ALL` so `CATCH_ERROR` interceptors see its errors.
 - `after` / `onError` are LIFO — the interceptor whose `before` ran last (highest priority value) runs its `after`/`onError` hook first.

@@ -49,7 +49,8 @@ Two triggers, same hooks:
 - **`Moost.dispose()`** — explicit graceful shutdown (below).
 - **The [`@moostjs/vite`](/webapp/vite#hot-module-replacement) dev server** — when a hot
   reload ejects the instance, its hooks are awaited *before* the entry re-imports, so the
-  replacement never opens a second copy of the same resource. This is the trigger process
+  replacement never opens a second copy of the same resource. The functions the replaced app
+  registered with `app.addDisposeHook()` run in the same pass. This is the trigger process
   signals can never cover: no signal fires on HMR.
 
 The dev-server trigger also covers a **partially failed start**: instances a boot constructed before
@@ -82,6 +83,14 @@ runners).
 
 Adapters stop taking new work first (see the table), then the hooks run, so in-flight
 requests finish against resources that are still open.
+
+An HTTP server lets running requests finish and ends each connection after its response, also those of clients that keep asking. What is still open after `disposeTimeout` milliseconds (default `5000`) is closed, so the dispose hooks always run:
+
+```ts
+new MoostHttp({ disposeTimeout: 3000 })
+```
+
+Keep it below the time your process manager grants before it kills the process (`docker stop`: 10 seconds). A response that never ends by itself, such as an SSE stream, always takes the whole timeout: lower it if that is too long.
 
 ::: tip Why not `process.once` in the entry
 Under the [`@moostjs/vite`](/webapp/vite#hot-module-replacement) dev server the entry re-executes on
@@ -162,7 +171,7 @@ jobs belong in a queue (for example Redis-backed); register its consumer's shutd
 | **When**                | On `Moost.dispose()`, or when the `@moostjs/vite` dev server ejects the instance on hot reload.                                                                                             |
 | **How often**           | At most once per instance, ever — tracked per instance, so a second `dispose()` (or an eject followed by a shutdown) runs nothing. `dispose()` itself is idempotent: later calls return the first call's promise. |
 | **Scope**               | SINGLETON controllers and `@Injectable()` singletons. `@MoostDispose` on a `FOR_EVENT` **controller** throws at bind; on a `FOR_EVENT` **injectable** the hook is never invoked (per-event instances die with their event). |
-| **Ordering**            | Every adapter's `onDispose` first, in registration order; then `dispose()` waits until no `runDetached` run is left (runs started meanwhile included); then instance hooks and `addDisposeHook` functions in ascending `priority` (default `0`, lower first), ties in discovery order (instance hooks first). |
+| **Ordering**            | Every adapter's `onDispose` first: all are started in registration order without waiting for each other, then awaited together, so an HTTP server and the WebSocket adapter on it close in any order. Then `dispose()` waits until no `runDetached` run is left (runs started meanwhile included); then instance hooks and `addDisposeHook` functions in ascending `priority` (default `0`, lower first), ties in discovery order (instance hooks first). |
 | **Arguments**           | **None.** Disposal tears down an existing instance — inject what it needs in the constructor.                                                                                                |
 | **Async**               | Each hook is awaited, sequentially. Ordered teardown (drain the consumer, *then* close the connection it writes to) is expressed with `priority`.                                            |
 | **Errors**              | Best effort: a throwing hook is logged and every remaining hook still runs. `dispose()` then rejects with an `AggregateError` naming each failing `Class.method`; a hot reload only warns and continues. |

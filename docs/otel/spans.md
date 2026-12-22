@@ -130,7 +130,7 @@ When an error occurs at any lifecycle phase:
 
 1. The exception is **recorded** on the active span (`span.recordException(error)`)
 2. The span status is set to `ERROR` with the error message
-3. If the handler returns an `Error` instance (rather than throwing), it is also recorded as an exception
+3. If the handler returns an `Error` instance (rather than throwing), it is recorded as an exception and sets the `ERROR` status too
 
 ## Skipped spans
 

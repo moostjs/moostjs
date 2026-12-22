@@ -104,6 +104,10 @@ if (!result.finished && result.error) {
 
 `result.retry(input)` is an in-process shortcut for the same call — it re-enters through the workflow engine with a fresh event context, so Moost step handlers (DI, `@WorkflowParam`, composables) work as usual. For retries across process boundaries (e.g. after persisting the failed state), serialize `result.state` and call `wf.resume()`.
 
+## Returned Errors
+
+An `Error` returned from a step, or replied by an interceptor, counts as thrown: a regular error rejects `start()` / `resume()`, a `StepRetriableError` pauses the workflow.
+
 ## When to Use Which
 
 | Scenario | Approach |

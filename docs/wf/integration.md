@@ -139,6 +139,20 @@ This works with all interceptor priority levels — guards, error handlers, and 
 Global interceptors registered with Moost also apply to workflow steps. This means your authentication guards, logging interceptors, and error handlers work across HTTP, CLI, and workflow events uniformly.
 :::
 
+A guard refuses a step by throwing or by replying with an `Error`. The step body does not run, `start()` / `resume()` reject with that error, and the flow does not advance:
+
+```ts
+import { defineBeforeInterceptor, TInterceptorPriority } from 'moost'
+
+const approverOnly = defineBeforeInterceptor((reply) => {
+  if (!isApprover()) {
+    reply(new HttpError(403)) // [!code focus]
+  }
+}, TInterceptorPriority.GUARD)
+```
+
+A guard on the `@Workflow` method refuses the run before its first step.
+
 ## Pipes for Validation
 
 Use `@Pipe` to transform or validate data flowing into workflow steps:

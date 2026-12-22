@@ -179,7 +179,7 @@ Function condition (type-safe) or string condition (serializable). String condit
 1. `'step-id'` — run unconditionally (step objects use `id`, NOT `step`)
 2. `{ id, condition?, input? }` — step with optional condition / inline input
 3. `{ steps: [...], condition? }` — nested group; `{ steps: [...], while: cond }` — loop
-4. `{ break: cond }` / `{ continue: cond }` — loop control (only inside `steps`)
+4. `{ break: cond }` / `{ continue: cond }` — loop control (only inside `steps`; in a group nested in the loop body they end only that group)
 
 All conditions accept a `(ctx) => boolean | Promise<boolean>` function or a serializable string.
 
@@ -200,7 +200,7 @@ Opts bag (`TWfRunOptions`): `input?` (step input), `eventContext?` (parent ctx f
 - **paused** (step returned `{ inputRequired }`): `finished: false` + `inputRequired` + `resume(input)` + optional `expires`/`errorList`. No `error`.
 - **failed** (step threw `StepRetriableError`): `finished: false` + `error` + `retry(input?)` + optional `inputRequired`/`expires`/`errorList`. No `resume`.
 
-There is NO `interrupt` or `break` field on any variant. `state` is `{ schemaId, context, indexes, meta? }` — plain JSON, safe to persist; pass it back to `wf.resume()`.
+A resume re-enters exactly the paused step without re-checking its `condition` or the `condition`/`while` around it; do not pause inside one step for the next step's answer. There is NO `interrupt` or `break` field on any variant. `state` is `{ schemaId, context, indexes, meta? }` — plain JSON, safe to persist; pass it back to `wf.resume()`.
 
 ### Pause & resume
 
@@ -228,6 +228,7 @@ const r2 = await wf.resume(savedState, { input: userInput })
 
 - **Regular `Error`** → rejects the promise (no retry, not captured in output).
 - **`StepRetriableError`** → produces `finished: false` + `error` + `retry()`.
+- An `Error` RETURNED by a step, or replied by a guard (`reply(new HttpError(403))`), counts as thrown: the flow never advances past a refused step; on the `@Workflow` method it refuses the run before the first step.
 
 ```ts
 @Step('charge-card')

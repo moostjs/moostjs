@@ -99,8 +99,10 @@ onConnect(@ConnectionId() id: string) {
 In standalone mode there is no HTTP upgrade context, so HTTP composables like `useHeaders()` throw — see [HTTP Context in WebSocket Handlers](./request#http-context-in-websocket-handlers).
 
 ::: warning
-If the `@Connect` handler throws an error or returns a rejected promise, the connection is closed immediately.
+If the `@Connect` handler throws an error or returns a rejected promise, or a guard on it replies with an `Error`, the connection is refused and closed immediately.
 :::
+
+The handler may be async. Messages the client sends before it settles are held and handled in order once the connection is accepted; the messages of a refused connection are discarded. More than 1000 held messages, or more than 1 MB of them (`maxMessageSize` when larger), close the connection with code `1008`.
 
 ::: warning One handler per application
 Only one `@Connect` and one `@Disconnect` handler can be active per application — registering a second one (e.g. in another controller) silently replaces the first. Centralize connection lifecycle logic in a single controller.
@@ -108,7 +110,7 @@ Only one `@Connect` and one `@Disconnect` handler can be active per application 
 
 ## Disconnection Handler
 
-The `@Disconnect` decorator runs when a WebSocket connection closes. Use it for cleanup tasks like removing user state or notifying other clients.
+The `@Disconnect` decorator runs when a WebSocket connection closes. Use it for cleanup tasks like removing user state or notifying other clients. It runs once for each connection `@Connect` accepted, and never for a refused one.
 
 ```ts
 import { Disconnect, ConnectionId } from '@moostjs/event-ws'

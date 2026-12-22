@@ -62,6 +62,8 @@ app.registerControllers(AppController, ChatController)
 await app.init()
 ```
 
+Create `MoostWs` BEFORE `http.listen()`: `listen()` wires WebSocket upgrades only for an adapter that exists by then; later ones are refused.
+
 ## MoostWs / WsApp
 
 ### MoostWs constructor
@@ -87,7 +89,7 @@ Type importable from `@moostjs/event-ws`. Pass via `new MoostWs({ wooksWs: { ...
 | `heartbeatTimeout` | — | declared in the type but a **no-op** in 0.7.x; effective pong deadline = `heartbeatInterval` (closed at next tick) |
 | `messageParser` | `JSON.parse` | `(raw) => WsClientMessage` — custom decode (e.g. MessagePack) |
 | `messageSerializer` | `JSON.stringify` | `(msg) => string \| Buffer` — custom encode for replies/pushes |
-| `maxMessageSize` | 1 MB | oversized inbound messages dropped silently |
+| `maxMessageSize` | 1 MB | largest inbound message in bytes; a larger one closes the connection with code 1009 |
 | `broadcastTransport` | — | cross-instance pub/sub — see [ws-rooms.md](ws-rooms.md) |
 | `wsServerAdapter` | wraps `ws` | factory for a custom WS engine in noServer mode |
 | `logger` | console | `TConsoleBase` |
@@ -112,10 +114,12 @@ Type importable from `@moostjs/event-ws`. Pass via `new MoostWs({ wooksWs: { ...
 | Decorator | Context | Notes |
 |---|---|---|
 | `@Message(event, path?)` | message | routed by `event` + `path` |
-| `@Connect()` | connection | throwing closes the connection |
-| `@Disconnect()` | connection | on close |
+| `@Connect()` | connection | throwing (or a guard replying with an Error) refuses the connection |
+| `@Disconnect()` | connection | runs once for each connection `@Connect` accepted, never for a refused one |
 
 Each `@Message` runs in its own `FOR_EVENT` scope; `@Connect`/`@Disconnect` share the connection's ([di.md#scopes](di.md#scopes)).
+
+Messages that arrive while an async `@Connect` is pending are held and handled in order once the connection is accepted; a refused connection's messages are discarded. A client that sends too many before that (over 1000 messages, or over 1 MB / `maxMessageSize` when larger) is closed with code 1008.
 
 Return values are sent as replies **only if** the client message included a correlation `id`. Fire-and-forget (no `id`) produces no reply.
 
@@ -142,7 +146,7 @@ class UserController {
 
 ## Routing
 
-Two-dimensional: `event` (first arg of `@Message`) + `path`. Both must match. `@Controller(prefix)` prepends; `@ImportController` nests paths.
+Two-dimensional: `event` (first arg of `@Message`) + `path`. Both must match. `@Controller(prefix)` prepends; `@ImportController` nests paths. Only `@Message` events are reachable over WebSocket: a message naming an HTTP, CLI or workflow route (`{ "event": "GET", ... }`) gets the 404 of any unknown event.
 
 ```ts
 @Message('message', 'chat/lobby')     // event=message, path=/chat/lobby
@@ -208,7 +212,7 @@ JSON text frames. Types importable from `@moostjs/event-ws`:
 ```ts
 throw new WsError(403, 'Forbidden')
 ```
-RPC messages get an `error` reply (uncaught non-`WsError` → 500 "Internal Error"; unmatched route → 404). Fire-and-forget: never any reply — thrown `WsError` is silently dropped (non-`WsError` is logged server-side). Throwing in `@Connect` closes the socket: close code 1008 for `WsError(401/403)`, else 1011, message = close reason. Throwing in `@Upgrade` destroys the socket with no HTTP response — code/message stay server-side.
+RPC messages get an `error` reply (uncaught non-`WsError` → 500 "Internal Error"; unmatched route → 404). Fire-and-forget: never any reply — thrown `WsError` is silently dropped (non-`WsError` is logged server-side). Throwing in `@Connect` closes the socket: close code 1008 for `WsError(401/403)`, else 1011, message = close reason. An `Error` returned by the handler or replied by a guard (`reply(new WsError(401))`) counts as thrown, in all of these. Throwing in `@Upgrade` destroys the socket with no HTTP response — code/message stay server-side.
 
 Codes follow HTTP: 400, 401, 403, 404, 409, 429, 500, 503.
 
@@ -263,5 +267,6 @@ client.onOpen(()=>{}); client.onClose(()=>{}); client.onError(()=>{}); client.on
 - `ws` is a peer dep of `@wooksjs/event-ws` — install it.
 - Only ONE `@Connect` and one `@Disconnect` handler per app — a second registration silently replaces the first.
 - Heartbeat runs only in standalone `listen()` mode (default 30s; 0 disables) — no pings in HTTP-integrated mode.
+- Two `@Message` handlers on the same event + path: a first one that throws or is refused by its guard FALLS THROUGH to the next — guard each one.
 - Unmatched messages: fire-and-forget dropped silently (no log); RPC gets a 404 error reply.
 - In HTTP-integrated mode, connection context parent = HTTP context.

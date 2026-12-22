@@ -17,7 +17,6 @@ async getUser(@Param('id') id: string) {
     getSpanContext,         // Get span context (traceId, spanId)
     getPropagationHeaders,  // Get trace-context headers for outgoing requests
     registerSpan,          // Set the root span for the current event
-    pushSpan,              // Make a span the active span (auto-restores on end)
     customSpanAttr,        // Add attribute to Moost-created spans
     customMetricAttr,      // Add attribute to event metrics
   } = useOtelContext()
@@ -84,26 +83,22 @@ Returns trace-context headers (`traceparent`, `tracestate`) for propagating trac
 ```ts
 const { getPropagationHeaders } = useOtelContext()
 
-const headers = getPropagationHeaders()
+const response = await fetch('http://user-service/api/users', {
+  headers: {
+    ...getPropagationHeaders(),
+    'Content-Type': 'application/json',
+  },
+})
 ```
 
-::: warning Not strictly W3C-compliant
-The returned values deviate from the W3C trace-context spec: `traceparent` renders the trace flags as a plain decimal number without zero-padding (e.g. `00-…-1` instead of `00-…-01`), and `tracestate` is the OpenTelemetry `TraceState` object, not a serialized header string — spreading it into request headers produces `[object Object]`. Strict parsers may reject these values. For spec-compliant propagation, use the standard OpenTelemetry API instead:
+Both values are W3C trace-context header strings. `tracestate` is left out when the span has none, and the object is empty when the event has no span. The headers carry the event's root span; to propagate the currently active span (e.g. inside `withSpan()`) or other propagation formats, use the OpenTelemetry API:
 
 ```ts
 import { context, propagation } from '@opentelemetry/api'
 
 const headers: Record<string, string> = {}
 propagation.inject(context.active(), headers)
-
-const response = await fetch('http://user-service/api/users', {
-  headers: {
-    ...headers,
-    'Content-Type': 'application/json',
-  },
-})
 ```
-:::
 
 ## `useTrace()`
 
@@ -145,11 +140,11 @@ const { traceId, spanId, traceFlags, traceState, headers } = useOtelPropagation(
 | `spanId` | `string?` | 16-character hex span ID |
 | `traceFlags` | `number?` | Trace flags (sampled, etc.) |
 | `traceState` | `TraceState?` | Vendor-specific trace state |
-| `headers` | `object` | `{ traceparent?, tracestate? }` — same values and [compliance caveats](#getpropagationheaders) as `getPropagationHeaders()` |
+| `headers` | `object` | `{ traceparent?, tracestate? }` — same as [`getPropagationHeaders()`](#getpropagationheaders) |
 
 ## `withSpan()`
 
-Utility for executing a callback within a span context — the way to wrap a unit of work in a child span. Unlike the `useOtelContext()` composables, this is a standalone function that doesn't require an active event context, and it accepts either a span name (`{ name, options }`) or an existing span.
+Utility for executing a callback within a span context — the way to make a span active: spans created inside the callback become its children, and the previous span is active again afterwards. Unlike the `useOtelContext()` composables, this is a standalone function that doesn't require an active event context, and it accepts either a span name (`{ name, options }`) or an existing span.
 
 ```ts
 import { withSpan } from '@moostjs/otel'
@@ -188,7 +183,9 @@ withSpan(
 | `cb` | `() => T` | Callback to execute (sync or async) |
 | `postProcess?` | `TPostSpanProcessFn` — `(span, error?, result?) => void` | Post-processing callback. **You must call `span.end()`** when using this. |
 
-Without `postProcess`, the span is ended automatically after the callback completes (or the returned promise resolves).
+Without `postProcess`, the span is ended automatically after the callback completes (or the returned promise settles).
+
+When the callback returns a thenable that is not a `Promise`, such as a query builder that runs on `await`, `withSpan` runs it once inside the span and returns a promise of its result.
 
 ## Advanced: context keys
 

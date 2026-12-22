@@ -129,5 +129,7 @@ export class ApiController {
 
 - **Unmatched fire-and-forget messages are dropped silently.** When no handler matches the `event` + `path` pair and the message carries no `id`, there is no log and no reply — a typo in `event` or a missing controller prefix in `path` produces zero feedback.
 - **Unmatched RPC messages get a 404 error reply.** When the message carries a correlation `id`, the server replies with `{ "id": ..., "error": { "code": 404, "message": "Not found" } }`.
+- **Only `@Message` events are reachable.** HTTP, CLI and workflow routes of the same application answer like an unmatched event.
+- **Two handlers on one event and path form a chain.** When the first one throws or its guard refuses, the next one runs and answers: put the guard on each of them, or use one handler.
 - **The `event` field must match the registered event exactly.** There is no wildcard matching on the event dimension — only paths support `:param` and `*` patterns.
 - **Paths are matched against the full prefixed route.** Clients must send the path including the `@Controller` prefix (e.g. `/chat/general`, not `general`).

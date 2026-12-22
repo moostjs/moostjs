@@ -61,7 +61,7 @@ During `init()`:
 3. `adapter.bindHandler(opts)` called per handler.
 4. `@MoostInit` methods run (post-bind, complete overview) — see below.
 5. `app.addInitHook` functions run in the same pass as `@MoostInit` (see below).
-6. `adapter.onInit(moost)` called last.
+6. `adapter.onInit(moost)` called, then `adapter.onReady(moost)` once every adapter's `onInit` is done (the CLI runs its command there).
 
 ## App init (`@MoostInit`)
 
@@ -148,7 +148,7 @@ Graceful shutdown wiring: `app.disposeOnSignals()` — default `['SIGTERM','SIGI
 | 1   | Two triggers, same hooks: `app.dispose()` and a `@moostjs/vite` HMR eject. Process signals NEVER fire on HMR — a resource leaking one handle per dev reload means its owner lacks a `@MoostDispose`.                                  |
 | 2   | At most once per instance, ever (tracked per instance): a second `dispose()`, or an eject followed by a shutdown, runs nothing. `dispose()` returns the first call's promise.                                                         |
 | 3   | SINGLETON controllers AND `@Injectable()` singletons (hooks are discovered from live instances at dispose time, not at bind). On a `FOR_EVENT` **controller** it throws at bind; on a `FOR_EVENT` **injectable** it is never invoked. |
-| 4   | Order: every adapter's `onDispose(moost)` in registration order (stop intake), THEN waits until NO `runDetached` run is left (runs started meanwhile included), THEN instance hooks + `addDisposeHook` fns by ascending `priority`, ties in discovery order (instance hooks first). All awaited, sequentially. |
+| 4   | Order: every adapter's `onDispose(moost)` (stop intake; started in registration order without waiting for each other, awaited together; `MoostHttp` closes connections still open after its `disposeTimeout`, default 5 s, so SSE or busy clients never block the hooks), THEN waits until NO `runDetached` run is left (runs started meanwhile included), THEN instance hooks + `addDisposeHook` fns by ascending `priority`, ties in discovery order (instance hooks first). All awaited, sequentially. |
 | 5   | Hook takes NO arguments (no pipes, no resolvers) — inject what it needs in the constructor.                                                                                                                                           |
 | 6   | Errors are best effort: every remaining hook still runs; `dispose()` then rejects with an `AggregateError` naming each failing `Class.method`; an HMR eject only warns and keeps reloading.                                           |
 | 7   | No `@MoostDispose` method but `[Symbol.asyncDispose]()` (preferred) or `[Symbol.dispose]()` present → that is used as the single priority-0 hook.                                                                                     |

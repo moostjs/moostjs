@@ -113,7 +113,9 @@ Each header entry (exported as `TSwaggerResponseHeader`) supports:
 
 ## Examples
 
-Examples can be attached in several ways. The priority order (highest first):
+An example given to `@SwaggerResponse` documents that response: it is emitted beside the schema, in the response's media type object.
+
+An example of the type itself goes into its component schema. The priority order (highest first):
 
 1. **Inline in `toJsonSchema()` output** — `example` field in the schema itself
 2. **`@SwaggerExample` decorator** — explicit example on the DTO class
@@ -183,6 +185,8 @@ find(@Param('id') id: string): UserDto {
   // 200 response schema inferred from `: UserDto` return type
 }
 ```
+
+An operation with neither documents its default success status without a schema, since OpenAPI requires at least one response.
 
 ::: warning TypeScript limitations
 Return type inference relies on `emitDecoratorMetadata`, which has significant limitations:

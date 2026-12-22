@@ -20,6 +20,8 @@ Four auth transports are supported, each mapping to an OpenAPI security scheme:
 | API key | `{ apiKey: { name, in } }` | `{ type: 'apiKey', name, in }` | `apiKeyAuth` |
 | Cookie | `{ cookie: { name } }` | `{ type: 'apiKey', name, in: 'cookie' }` | `cookieAuth` |
 
+Guards that read **different** credentials of the same kind — two API-key headers, two cookies — get a scheme each: the first keeps the name above, the next ones are numbered (`apiKeyAuth_1`, `cookieAuth_1`, …). For a name you control, define the scheme in the `securitySchemes` option and refer to it with [`@SwaggerSecurity`](#swaggersecurity-schemename-scopes).
+
 ## Example
 
 ```ts
@@ -150,7 +152,7 @@ const swagger = new SwaggerController({
 })
 ```
 
-Manually defined `securitySchemes` are merged with auto-discovered ones. The root `security` array serves as the default for operations that don't specify their own.
+Manually defined `securitySchemes` are merged with auto-discovered ones; a manual `bearerAuth` (or another auto-generated name) for the same credential keeps its own fields, such as `description`. The root `security` array serves as the default for operations that don't specify their own.
 
 ## Multiple auth schemes
 

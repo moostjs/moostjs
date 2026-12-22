@@ -53,6 +53,12 @@ Key output fields when paused:
 - **`state`** — full state needed to resume (schema ID, context, step position)
 - **`resume`** — convenience function to resume immediately
 
+## What a Resume Re-enters
+
+A resume re-enters exactly the paused step. Its own `condition`, and the `condition` or `while` of the groups around it, are not checked again first: a step that turned its own condition off before it paused still receives the answer. Steps after it, and further loop iterations, check theirs as usual.
+
+A step that needs a second answer of another kind (an address first, then the code sent to it) is best split in two steps: the first stores its answer and returns, the second pauses for its own.
+
 ## Resuming with the Convenience Function
 
 The output includes a `resume` function you can call directly:

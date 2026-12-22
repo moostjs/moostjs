@@ -53,12 +53,8 @@ Options (`TTestWsConnectionContext`, importable from `@moostjs/event-ws`):
 | `params` | — | pre-set route params |
 | `parentCtx` | — | parent context (e.g. HTTP upgrade ctx) |
 
-`useWsConnection()` reads module-level adapter state — construct an adapter once in test setup before calling it (gotcha 1):
-
 ```ts
-import { MoostWs, prepareTestWsConnectionContext, useWsConnection } from '@moostjs/event-ws'
-
-beforeAll(() => { new MoostWs() })  // initializes adapter state
+import { prepareTestWsConnectionContext, useWsConnection } from '@moostjs/event-ws'
 
 const run = prepareTestWsConnectionContext({ id: 'conn-1' })
 run(() => {
@@ -131,8 +127,8 @@ run(() => {
 
 | # | Invariant |
 |---|---|
-| 1 | `useWsConnection()`, `useWsRooms()`, `useWsServer()` read module-level adapter state and throw `[event-ws] No active WooksWs adapter` until an adapter exists — construct one in test setup (`new MoostWs()`). `useWsMessage()`, `useRouteParams()`, `currentConnection()` need no adapter. |
-| 2 | Even with an adapter, the test connection is not registered in its connections map: `useWsConnection().id`/`close()` work, but `send()` and all `useWsRooms()` operations fail. Test rooms/broadcast through a real running server. |
+| 1 | `useWsRooms()` and `useWsServer()` read module-level adapter state and throw `[event-ws] No active WooksWs adapter` until an adapter exists — construct one in test setup (`new MoostWs()`). `useWsConnection()`, `useWsMessage()`, `useRouteParams()`, `currentConnection()` need no adapter. |
+| 2 | `useWsConnection().send()` / `close()` go to a mock socket and do nothing; the test connection is not listed in `useWsServer().connections()`. Test delivery (push, rooms, broadcast) through a real running server. |
 | 3 | `prepareTestWsMessageContext` requires `event` + `path` (not optional). |
 | 4 | Mock socket has `readyState = 1` (OPEN), so open-state guards pass. |
 | 5 | Logger is `console`; the helpers don't accept a logger override — wrap with a custom `EventContext` as `parentCtx` if needed. |

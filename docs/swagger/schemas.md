@@ -121,11 +121,11 @@ The generator transforms this into:
 - `#/components/schemas/Dog` — hoisted from `$defs`
 - `#/components/schemas/Cat` — hoisted from `$defs`
 
-Refs are rewritten at any nesting depth **within the root schema tree** — array items, object properties, `oneOf`/`allOf`/`anyOf` branches, `discriminator.mapping` — so `Pet[]` correctly references the same component schemas.
+Refs are rewritten at any nesting depth — array items, object properties, `oneOf`/`allOf`/`anyOf` branches, `discriminator.mapping` — so `Pet[]` correctly references the same component schemas.
 
-::: warning Sibling refs inside hoisted defs
-Refs are not rewritten *inside* a hoisted definition: if `Dog` itself contained `$ref: '#/$defs/Cat'`, that ref would remain as a dangling `#/$defs/Cat` in the hoisted `Dog` component. Keep cross-references in the root schema tree, or pre-resolve them in your `toJsonSchema()` output.
-:::
+Refs inside a hoisted definition (to a sibling definition, or to itself) are rewritten too.
+
+Equal definitions from different types share one component. When two types carry **different** definitions under one name — an `Address` with a street and an `Address` with an IP — each gets its own component (`Address`, `Address_1`), and the refs of each type point at its own.
 
 ## Auto-generated examples
 

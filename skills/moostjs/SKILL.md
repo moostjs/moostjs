@@ -73,7 +73,7 @@ Other entry points:
 
 - CLI: `new CliApp().controllers(AppController).useHelp({ name: 'my-cli' }).start()` — sugar over Moost + MoostCli ([event-cli.md](references/event-cli.md))
 - Standalone WS: `await new WsApp().controllers(ChatController).start(3000)` ([event-ws.md](references/event-ws.md))
-- Multi-adapter sharing one HTTP server: capture the adapter first — `const http = app.adapter(new MoostHttp())`, then `http.listen(3000)` and `app.adapter(new MoostWs({ httpApp: http.getHttpApp() }))` ([event-ws.md](references/event-ws.md))
+- Multi-adapter sharing one HTTP server: capture the adapter first — `const http = app.adapter(new MoostHttp())`, then `app.adapter(new MoostWs({ httpApp: http.getHttpApp() }))` and only then `http.listen(3000)` (a WS adapter created after `listen()` gets no upgrades) ([event-ws.md](references/event-ws.md))
 - A `Moost` subclass is itself a controller — decorate its methods directly ([core.md](references/core.md#patterns))
 
 ## Cross-cutting facts

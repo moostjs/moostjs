@@ -8,7 +8,7 @@ Parameters are detected from standard Moost decorators:
 
 | Decorator | OpenAPI `in` | Notes |
 |-----------|-------------|-------|
-| `@Param('name')` | `path` | `required: true` unless `@Optional()` is applied, type from metadata |
+| `@Param('name')` | `path` | always `required: true`, type from metadata |
 | `@Query('name')` | `query` | `required: true` unless `@Optional()` is applied, type from metadata |
 
 ```ts
@@ -44,7 +44,7 @@ findPost(
 ) { /* both required path params */ }
 ```
 
-Applying `@Optional()` to a `@Param()` argument emits `required: false` — avoid this for path parameters, since OpenAPI requires them to be `required: true`.
+`@Optional()` on a `@Param()` argument does not change this: OpenAPI requires path parameters to be `required: true`.
 
 ## Query parameters
 

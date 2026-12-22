@@ -90,6 +90,25 @@ onConnect(@ConnectionId() id: string) {
 }
 ```
 
+### In Interceptors
+
+A guard can reply with the error instead of throwing it, with the same result in every handler type:
+
+```ts
+import { defineBeforeInterceptor, WsError } from '@moostjs/event-ws'
+import { TInterceptorPriority } from 'moost'
+
+const wsAuthGuard = defineBeforeInterceptor((reply) => {
+  if (!isAuthenticated()) {
+    reply(new WsError(401, 'Unauthorized')) // [!code focus]
+  }
+}, TInterceptorPriority.GUARD)
+```
+
+On `@Message` the client gets the error reply, on `@Connect` the connection is closed, on `@Upgrade` the socket is destroyed. A handler that returns an `Error` fails the same way.
+
+Only a `WsError` keeps its code and message over WebSocket. A guard shared with HTTP routes that uses `HttpError` refuses too, but the client sees `500 "Internal Error"` on a message and close code `1011` on connect.
+
 ## Error Codes
 
 You can use any numeric code. Common conventions:
