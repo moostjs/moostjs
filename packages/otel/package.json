@@ -1,6 +1,6 @@
 {
   "name": "@moostjs/otel",
-  "version": "0.7.24",
+  "version": "0.7.25",
   "description": "@moostjs/otel",
   "keywords": [
     "composables",
