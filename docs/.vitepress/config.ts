@@ -14,6 +14,15 @@ const ogUrl = 'https://moost.org'
 // const commitRef = process.env.COMMIT_REF?.slice(0, 8) || 'dev'
 
 export default defineConfig({
+    cleanUrls: true,
+    sitemap: { hostname: 'https://moost.org' },
+    // One address per page for search engines: the same as in the sitemap.
+    transformHead: ({ pageData }) => {
+        if (pageData.isNotFound) return []
+        const path = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
+        return [['link', { rel: 'canonical', href: `https://moost.org/${path}` }]]
+    },
+
     lang: 'en-US',
     title: ' ',
     description: 'TypeScript framework with NestJS-style controllers, DI, pipes, and interceptors, without module ceremony.',

@@ -1,8 +1,8 @@
 ---
 layout: home
 
-title: Moost
-titleTemplate: Home | :title
+title: 'Moost: TypeScript framework for HTTP, WebSocket, CLI and workflows'
+titleTemplate: false
 hero2:
   name: Moost
   text: A TypeScript framework for HTTP, WebSocket, CLI, and workflows.
