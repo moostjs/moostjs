@@ -1,3 +1,20 @@
+## [0.7.25](https://github.com/moostjs/moostjs/compare/v0.7.24...v0.7.25) (2026-12-22)
+
+
+### Bug Fixes
+
+* **create-moost:** .gitignore, WebSocket outside the dev server, static files stay in their folder ([2b37ba1](https://github.com/moostjs/moostjs/commit/2b37ba1d1acd15d2ba7e5481aeec3819c7a02921))
+* **event-cli:** the command runs once every adapter is ready ([538dcef](https://github.com/moostjs/moostjs/commit/538dcefdcaecbf0ea4c115eef033bc90e611661c))
+* **event-http:** dispose ends busy and endless connections within disposeTimeout ([052e575](https://github.com/moostjs/moostjs/commit/052e575051499d3730400dc9bc127e3324cdb806))
+* **event-wf:** Error replies refuse a step or flow, errors are logged with debug ([46704a2](https://github.com/moostjs/moostjs/commit/46704a27d69494c92ffc20dfdec02c7ae18b6592))
+* **event-ws:** a refused connect or message is refused, not answered as success ([4f2f324](https://github.com/moostjs/moostjs/commit/4f2f3245dd377bd2533777cb6c8753c49af8b6e8))
+* **moost:** an empty or pending guard reply never skips later guards, Error replies refuse, dispose runs adapters together ([3db7bc2](https://github.com/moostjs/moostjs/commit/3db7bc2d0c2e45134e466d7dd9f012cc747b57c7))
+* **otel:** valid propagation headers, lazy thenables run once inside the span, no pushSpan ([3aae922](https://github.com/moostjs/moostjs/commit/3aae922bd4b5a1150377446c6f31b1e3dc04d6f0))
+* **swagger:** valid 3.0 documents, component names, @All, YAML quoting ([80f046e](https://github.com/moostjs/moostjs/commit/80f046eb950a26efc75b55fa3a844de18a8ac423))
+* **vite:** HEAD and error answers, reload cleanup of injected keys, dev and production shutdown ([3c8bd85](https://github.com/moostjs/moostjs/commit/3c8bd85e157761dca3b7e34dca41cb255c44410d))
+
+
+
 ## [0.7.24](https://github.com/moostjs/moostjs/compare/v0.7.23...v0.7.24) (2026-12-14)
 
 
