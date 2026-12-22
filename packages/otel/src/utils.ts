@@ -1,5 +1,6 @@
 import type { Span, SpanOptions } from '@opentelemetry/api'
 import { context, SpanStatusCode, trace } from '@opentelemetry/api'
+import { isThenable } from 'moost'
 
 /** Callback invoked after span execution for enrichment. When provided, you must call `span.end()` yourself. */
 export type TPostSpanProcessFn<T> = (
@@ -17,6 +18,7 @@ export interface TSpanInput {
 /**
  * Starts or continues a span, executes the callback within the span's context,
  * and handles span completion and error recording. Supports both synchronous and asynchronous callbacks.
+ * A thenable that is not a `Promise` (a query builder) is run once, inside the span, and returned as a promise.
  * An optional post-processing callback can be used to enrich the span before it ends.
  *
  * @template T
@@ -61,8 +63,11 @@ export function withSpan<T>(
       finalizeSpan(error as Error, undefined as Awaited<T>)
       throw error
     }
-    if (result instanceof Promise) {
-      result
+    if (isThenable(result)) {
+      // Settle a lazy thenable (a query builder runs on `then`) once: the caller gets that promise
+      const promise: Promise<unknown> = result instanceof Promise ? result : Promise.resolve(result)
+      result = promise as T
+      promise
         .then((r) => {
           finalizeSpan(undefined, r as Awaited<T>)
           return r as Awaited<T>

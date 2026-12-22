@@ -103,8 +103,8 @@ describe('SpanInjector — HTTP events', () => {
     })
     bare = createServer(cb)
     await Promise.all([
-      new Promise<void>((resolve) => instrumented.listen(0, resolve)),
-      new Promise<void>((resolve) => bare.listen(0, resolve)),
+      new Promise<void>((resolve) => instrumented.listen(0, '127.0.0.1', resolve)),
+      new Promise<void>((resolve) => bare.listen(0, '127.0.0.1', resolve)),
     ])
     instrumentedBase = `http://127.0.0.1:${(instrumented.address() as { port: number }).port}`
     bareBase = `http://127.0.0.1:${(bare.address() as { port: number }).port}`

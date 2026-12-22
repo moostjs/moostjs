@@ -1,5 +1,5 @@
-import type { Span, TimeInput } from '@opentelemetry/api'
-import { context, trace } from '@opentelemetry/api'
+import type { Span } from '@opentelemetry/api'
+import { trace } from '@opentelemetry/api'
 import type { EventContext } from '@wooksjs/event-core'
 import { current, globalKey } from 'moost'
 
@@ -13,8 +13,6 @@ export const otelStartTimeKey = globalKey<number | undefined>('otel.startTime')
 export const customSpanAttrsKey = globalKey<Record<string, string | number>>('customSpanAttrs')
 /** Event context key storing custom metric attributes set via `useOtelContext().customMetricAttr()`. */
 export const customMetricAttrsKey = globalKey<Record<string, string | number>>('customMetricAttrs')
-
-const spanStack = [] as Span[]
 
 /**
  * Provides OpenTelemetry tracing utilities scoped to the current event.
@@ -48,37 +46,14 @@ export function useOtelContext(ctx?: EventContext) {
   const getPropagationHeaders = () => {
     const c = getSpanContext()
     if (c) {
+      const flags = c.traceFlags.toString(16).padStart(2, '0')
+      const tracestate = c.traceState?.serialize()
       return {
-        traceparent: `00-${c.traceId}-${c.spanId}-${c.traceFlags}`,
-        tracestate: c.traceState,
+        traceparent: `00-${c.traceId}-${c.spanId}-${flags}`,
+        ...(tracestate && { tracestate }),
       }
     }
     return {}
-  }
-
-  const pushSpan = (span: Span) => {
-    const activeSpan = trace.getActiveSpan()
-    if (activeSpan) {
-      const origEnd = activeSpan.end
-      Object.assign(activeSpan, {
-        end: (t?: TimeInput) => {
-          popSpan()
-          const i = spanStack.indexOf(activeSpan)
-          if (i >= 0) {
-            spanStack.splice(i, 1)
-          }
-          origEnd.apply(span, [t])
-        },
-      })
-      spanStack.push(activeSpan)
-    }
-    trace.setSpan(context.active(), span)
-  }
-  const popSpan = () => {
-    const span = spanStack.pop()
-    if (span) {
-      trace.setSpan(context.active(), span)
-    }
   }
 
   return {
@@ -88,7 +63,6 @@ export function useOtelContext(ctx?: EventContext) {
     getPropagationHeaders,
     // the span belongs to this event — never overwrite a parent event's span
     registerSpan: (span: Span) => _ctx.setOwn(otelSpanKey, span),
-    pushSpan,
     customSpanAttr,
     customMetricAttr,
   }

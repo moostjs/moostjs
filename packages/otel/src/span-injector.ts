@@ -1,5 +1,5 @@
 import type { Span } from '@opentelemetry/api'
-import { context, SpanKind, trace } from '@opentelemetry/api'
+import { context, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api'
 import type { RPCMetadata } from '@opentelemetry/core'
 import { getRPCMetadata, RPCType } from '@opentelemetry/core'
 import type { IncomingMessage, ServerResponse } from 'http'
@@ -317,6 +317,7 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
     return withSpan(span, cb, (_span, exception, result) => {
       if (result instanceof Error) {
         _span.recordException(result)
+        _span.setStatus({ code: SpanStatusCode.ERROR, message: result.message || 'Unknown Error' })
       }
       if (opts.withMetrics) {
         const chm = this.getControllerHandlerMeta()

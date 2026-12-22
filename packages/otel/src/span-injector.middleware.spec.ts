@@ -182,7 +182,7 @@ const bases: Record<'express' | 'expressApi' | 'connect' | 'bare', string> = {
 async function listen(listener: (req: TReq, res: ServerResponse) => void) {
   const server = createServer(listener)
   servers.push(server)
-  await new Promise<void>((resolve) => server.listen(0, resolve))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   return `http://127.0.0.1:${(server.address() as { port: number }).port}`
 }
 
