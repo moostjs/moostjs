@@ -42,9 +42,9 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@prostojs/infact": "^0.6.1",
-    "@prostojs/logger": "^0.4.3",
-    "@prostojs/mate": "^0.5.1",
+    "@prostojs/infact": "^0.6.2",
+    "@prostojs/logger": "^0.4.4",
+    "@prostojs/mate": "^0.5.2",
     "@wooksjs/event-core": "catalog:",
     "hookable": "^5.5.3",
     "wooks": "catalog:"

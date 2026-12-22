@@ -50,7 +50,7 @@
     "vitest": "4.1.12"
   },
   "peerDependencies": {
-    "@prostojs/infact": "^0.6.1",
+    "@prostojs/infact": "^0.6.2",
     "@wooksjs/event-core": "catalog:",
     "moost": "workspace:^"
   }
