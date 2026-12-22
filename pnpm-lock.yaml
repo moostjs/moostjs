@@ -1473,8 +1473,8 @@ packages:
   '@prostojs/tree@0.3.0':
     resolution: {integrity: sha512-9Ki9sg7UJvAy3IRXZuTBoVaepiYD+Ok3ucozNiMVWyjKmXjkgmqYUZGzDYAjTygS0s6Ze19X9ECM/0uQVfvHsw==}
 
-  '@prostojs/wf@0.3.5':
-    resolution: {integrity: sha512-jLsRrcPGx1oGpU5rdA2sJowCG89YeBf9zeG8cCsTFnaLqAja3do5TX1u9K++kt5FJr4zgZozj0qvzKVLRzWW4Q==}
+  '@prostojs/wf@0.3.6':
+    resolution: {integrity: sha512-ZiGDPQIehfOJfmRBi7FSNe9i1f4Quk357qxO9sL8Eqr0mcppXXvbtpTZUCvbE0AKca+ZQLtMpNGelhIaASG/kw==}
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     resolution: {integrity: sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==}
@@ -3872,7 +3872,7 @@ snapshots:
 
   '@prostojs/tree@0.3.0': {}
 
-  '@prostojs/wf@0.3.5':
+  '@prostojs/wf@0.3.6':
     dependencies:
       '@prostojs/ftring': 0.0.4
 
@@ -4387,7 +4387,7 @@ snapshots:
     dependencies:
       '@prostojs/logger': 0.4.4
       '@prostojs/router': 0.3.8
-      '@prostojs/wf': 0.3.5
+      '@prostojs/wf': 0.3.6
       '@wooksjs/event-core': 0.8.15
       wooks: 0.8.15
     optionalDependencies:

@@ -364,6 +364,7 @@ interface TSubWorkflowSchemaObj<T> {
   steps: TWorkflowSchema<T>
   condition?: string | ((ctx: T) => boolean | Promise<boolean>)
   while?: string | ((ctx: T) => boolean | Promise<boolean>)
+  maxRounds?: number // rounds of `while` without a pause before the run fails; default 10,000
 }
 
 type TWorkflowControl<T> =

@@ -178,7 +178,7 @@ Function condition (type-safe) or string condition (serializable). String condit
 
 1. `'step-id'` — run unconditionally (step objects use `id`, NOT `step`)
 2. `{ id, condition?, input? }` — step with optional condition / inline input
-3. `{ steps: [...], condition? }` — nested group; `{ steps: [...], while: cond }` — loop
+3. `{ steps: [...], condition? }` — nested group; `{ steps: [...], while: cond, maxRounds? }` — loop; more than `maxRounds` (default 10,000) rounds without a pause throw, so an endless loop fails instead of hanging the process
 4. `{ break: cond }` / `{ continue: cond }` — loop control (only inside `steps`; in a group nested in the loop body they end only that group)
 
 All conditions accept a `(ctx) => boolean | Promise<boolean>` function or a serializable string.

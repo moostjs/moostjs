@@ -72,6 +72,8 @@ Use `while` with a nested `steps` array to repeat a group of steps until the con
 
 The `while` condition (function or string) is checked before each iteration. When it returns `false`, execution moves past the loop. An iteration that paused is finished on resume without checking it again.
 
+A loop may run 10,000 rounds without pausing; one more fails the run, so a loop that never ends cannot hang the server. Set `maxRounds` next to `while` to change the limit. A resume counts from zero.
+
 ## Break and Continue
 
 Inside a loop's `steps` array, you can use `break` and `continue` for flow control:
@@ -214,5 +216,6 @@ A schema is an array of items. Each item can be:
 | `{ steps: [...] }` | Nested group of steps |
 | `{ steps: [...], condition: fn \| string }` | Conditional group |
 | `{ steps: [...], while: fn \| string }` | Loop until condition is false |
+| `{ steps: [...], while, maxRounds: n }` | The same with its own limit of rounds without a pause (default 10,000) |
 | `{ break: fn \| string }` | End the enclosing `steps` list (its loop, in a loop body) if condition passes |
 | `{ continue: fn \| string }` | Skip the rest of the enclosing `steps` list if condition passes; a loop goes on with its next iteration |
