@@ -257,11 +257,11 @@ describe('findSplitPackages traversal limit', () => {
       const dep = i === DEPTH - 1 ? '@wooksjs/event-http' : `chain-${i + 1}`
       pkg(join(nm, `chain-${i}`), `chain-${i}`, { dependencies: { [dep]: '*' } })
     }
-  })
+  }, 60_000)
 
   afterAll(() => {
     rmSync(root, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   it('stops walking after MAX_VISITED packages', () => {
     const found = findSplitPackages({
