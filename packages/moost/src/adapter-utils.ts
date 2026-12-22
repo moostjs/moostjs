@@ -34,6 +34,12 @@ export interface TMoostEventHandlerOptions<T> {
   resolveArgs?: () => Promise<unknown[]> | unknown[]
   logErrors?: boolean
   manualUnscope?: boolean
+  /**
+   * Throw a final response that is an `Error` (a guard's `reply(new HttpError(401))`, a returned
+   * error) instead of returning it. Set it when the caller takes any returned value for success:
+   * without it a refused event passes.
+   */
+  throwErrorResponse?: boolean
   hooks?: {
     init?: (opts: TMoostEventHandlerHookOptions<T>) => unknown
     end?: (opts: TMoostEventHandlerHookOptions<T>) => unknown
@@ -120,12 +126,18 @@ function holdEventScope(scope: TEventScope, adapterHolds: boolean) {
  */
 const RAISED = Symbol('moost.raised')
 
+/** What the lifecycle hands to its caller: the response, or RAISED when it must be thrown. */
+function outcome(response: unknown, raised: boolean, throwErrorResponse: boolean | undefined) {
+  return raised || (throwErrorResponse && response instanceof Error) ? RAISED : response
+}
+
 /**
  * Creates the complete event handler lifecycle processor used by adapters.
  * Handles scope registration, controller resolution, interceptors, argument resolution,
  * handler invocation, and cleanup — optimised for sync-first execution.
  */
 export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>) {
+  const { throwErrorResponse } = options
   const manualUnscope = !!options.manualUnscope
   // Pre-compute strings used in ci.with() to avoid per-request template literal creation
   const handlerSpanName = `Handler:${options.targetPath}` as 'Handler'
@@ -366,10 +378,12 @@ export function defineMoostEventHandler<T>(options: TMoostEventHandlerOptions<T>
       if (options.hooks?.end) {
         const endResult = options.hooks.end(getHookOptions())
         if (isThenable(endResult)) {
-          return (endResult as PromiseLike<unknown>).then(() => (raise ? RAISED : response))
+          return (endResult as PromiseLike<unknown>).then(() =>
+            outcome(response, raise, throwErrorResponse),
+          )
         }
       }
-      return raise ? RAISED : response
+      return outcome(response, raise, throwErrorResponse)
     }
   }
 }

@@ -407,9 +407,12 @@ export class Moost extends Hookable {
     }
     await this.runInitHooks()
     for (const a of this.adapters) {
-      await (a.onInit && a.onInit(this))
+      await a.onInit?.(this)
     }
-    // Flagged only after the adapters' onInit loop: registry updates made by
+    for (const a of this.adapters) {
+      await a.onReady?.(this)
+    }
+    // Flagged only after the adapters' loops: registry updates made by
     // init() itself (top of this method) or by adapters during boot are part
     // of the normal init flow and must not trigger the late-registration
     // warning below (setProvideRegistry/setReplaceRegistry).
@@ -603,8 +606,8 @@ export class Moost extends Hookable {
    * boot. A class with no decorated hook but an `[Symbol.asyncDispose]()` /
    * `[Symbol.dispose]()` method is disposed through that.
    *
-   * Order: every adapter's `onDispose` in registration order (stop taking new
-   * work first), then it waits until no {@link runDetached} run is left (runs
+   * Order: every adapter's `onDispose` (stop taking new work first), started in
+   * registration order and awaited together, then it waits until no {@link runDetached} run is left (runs
    * started meanwhile included, so overlapping timer runs keep it waiting), then
    * instance hooks and {@link addDisposeHook} functions by ascending `priority`.
    * Everything is awaited, failures never stop the run — once all hooks have
@@ -657,17 +660,22 @@ export class Moost extends Hookable {
     return registerDisposeOnSignals(this, signals)
   }
 
-  /** Adapters' `onDispose` in registration order; errors are collected, not fatal. */
+  /**
+   * Starts every adapter's `onDispose` in registration order, then awaits them all: one adapter
+   * may only finish once another has started. Errors are collected, not fatal.
+   */
   protected async disposeAdapters(): Promise<TDisposeError[]> {
     const errors: TDisposeError[] = []
-    for (const a of this.adapters) {
-      try {
-        await a.onDispose?.(this)
-      } catch (error) {
-        errors.push({ instance: a, method: 'onDispose', error })
-        this.logger.warn(`[moost] adapter "${a.name}" onDispose failed: ${errorMessage(error)}`)
-      }
-    }
+    await Promise.all(
+      this.adapters.map(async (a) => {
+        try {
+          await a.onDispose?.(this)
+        } catch (error) {
+          errors.push({ instance: a, method: 'onDispose', error })
+          this.logger.warn(`[moost] adapter "${a.name}" onDispose failed: ${errorMessage(error)}`)
+        }
+      }),
+    )
     return errors
   }
 
@@ -1125,9 +1133,17 @@ export interface TMoostAdapter<H> {
   ) => void | Promise<void>
   onInit?: (moost: Moost) => void | Promise<void>
   /**
+   * Called by {@link Moost.init} once **every** adapter's `onInit` is done, in registration
+   * order. Start handling events here when that happens inside `init()` (the CLI runs its
+   * command): the other adapters are ready whatever the registration order.
+   */
+  onReady?: (moost: Moost) => void | Promise<void>
+  /**
    * Called by {@link Moost.dispose} **before** any `@MoostDispose` instance
-   * hook, in adapter registration order: stop taking new work here (close the
-   * server, stop the consumer/engine). Awaited; a throwing `onDispose` is
+   * hook: stop taking new work here (close the server, stop the consumer/engine).
+   * Every adapter's `onDispose` starts in registration order without waiting for
+   * the previous one (an HTTP server closes only once the WebSocket adapter closed
+   * its sockets), then all are awaited; a throwing `onDispose` is
    * logged and collected, never aborts the rest of the shutdown.
    */
   onDispose?: (moost: Moost) => void | Promise<void>

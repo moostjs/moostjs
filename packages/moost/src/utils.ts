@@ -2,7 +2,7 @@ import { current, getContextInjector } from '@wooksjs/event-core'
 
 import { getInstanceOwnMethods } from './binding/utils'
 import type { TAny, TClassConstructor, TObject } from './common-types'
-import { setInterceptOriginal, setInterceptResult, setOvertake } from './composables'
+import { setInterceptOriginal, setInterceptResult } from './composables'
 import type { TInterceptorDef, TInterceptorDefFactory } from './decorators'
 import { InterceptorHandler } from './interceptor-handler'
 import type { TInterceptorEntry } from './interceptor-handler'
@@ -26,6 +26,8 @@ interface TInterceptorMethods {
 
 type TArgsResolver = () => unknown[] | Promise<unknown[]>
 
+const HOOK_DECORATORS = { before: '@Before()', after: '@After()', error: '@OnError()' }
+
 function findInterceptorMethods(handler: TClassConstructor): TInterceptorMethods {
   const fakeInstance = Object.create(handler.prototype) as TObject
   const methods = getInstanceOwnMethods(fakeInstance)
@@ -34,8 +36,20 @@ function findInterceptorMethods(handler: TClassConstructor): TInterceptorMethods
     const methodMeta = mate.read(fakeInstance, method as string)
     const hook = methodMeta?.interceptorHook
     if (hook === 'before' || hook === 'after' || hook === 'error') {
+      const other = result[hook]
+      if (other !== undefined) {
+        const names = [other, method as string].toSorted().join('() and ')
+        throw new Error(
+          `Interceptor "${handler.name}" has more than one ${HOOK_DECORATORS[hook]} method: ${names}(). Only one runs: merge them into one method, or split the class.`,
+        )
+      }
       result[hook] = method as string
     }
+  }
+  if (!result.before && !result.after && !result.error) {
+    throw new Error(
+      `Interceptor "${handler.name}" has no @Before(), @After() or @OnError() method, so it would do nothing. A subclass needs @Inherit() to keep the hooks of its base class.`,
+    )
   }
   return result
 }
@@ -107,22 +121,14 @@ function createClassInterceptorFactory(opts: {
     if (opts.methods.before) {
       const methodName = opts.methods.before
       const resolveArgs = opts.resolvers[methodName]
-      if (resolveArgs) {
-        def.before = (reply) => {
-          setOvertake(reply)
-          return callWithArgs(instance, methodName, resolveArgs)
-        }
-      } else {
-        def.before = () => (instance[methodName as keyof TObject] as TAny)()
-      }
+      def.before = () => callMethod(instance, methodName, resolveArgs)
     }
 
     if (opts.methods.after) {
       const methodName = opts.methods.after
       const resolveArgs = opts.resolvers[methodName]
-      def.after = (response, reply, original) => {
+      def.after = (response, _reply, original) => {
         const ctx = current()
-        setOvertake(reply, ctx)
         setInterceptResult(response, ctx)
         setInterceptOriginal(original, ctx)
         return callMethod(instance, methodName, resolveArgs)
@@ -132,9 +138,8 @@ function createClassInterceptorFactory(opts: {
     if (opts.methods.error) {
       const methodName = opts.methods.error
       const resolveArgs = opts.resolvers[methodName]
-      def.error = (error, reply, original) => {
+      def.error = (error, _reply, original) => {
         const ctx = current()
-        setOvertake(reply, ctx)
         setInterceptResult(error, ctx)
         setInterceptOriginal(original, ctx)
         return callMethod(instance, methodName, resolveArgs)
@@ -198,7 +203,7 @@ export function getIterceptorHandlerFactory(
     const interceptorMeta = mate.read(handler)
     if (!interceptorMeta?.interceptor) {
       throw new Error(
-        `Invalid interceptor "${name}": must be TInterceptorDef or @Interceptor class`,
+        `Invalid interceptor "${name}": must be TInterceptorDef or @Interceptor class (a subclass of one needs @Inherit())`,
       )
     }
 

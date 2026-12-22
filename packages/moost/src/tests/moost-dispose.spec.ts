@@ -221,6 +221,51 @@ describe('@MoostDispose', () => {
     expect(log).toEqual(['adapter-first', 'adapter-second', 'hook'])
   })
 
+  it('starts every adapter onDispose in registration order, then awaits them all', async () => {
+    const log: string[] = []
+    const released = Promise.withResolvers<undefined>()
+
+    @Controller('adAll')
+    class AdAll {
+      @MoostDispose()
+      close() {
+        log.push('hook')
+      }
+    }
+
+    // like an HTTP server with open WebSockets: done only once the next adapter let go
+    const waiting: TMoostAdapter<unknown> = {
+      name: 'waiting',
+      bindHandler() {},
+      async onDispose() {
+        log.push('waiting started')
+        await released.promise
+        log.push('waiting done')
+        throw new Error('waiting failed')
+      },
+    }
+    const failing: TMoostAdapter<unknown> = {
+      name: 'failing',
+      bindHandler() {},
+      onDispose() {
+        log.push('failing started')
+        released.resolve(undefined)
+        throw new Error('failing failed')
+      },
+    }
+
+    const app = new Moost()
+    app.adapter(waiting)
+    app.adapter(failing)
+    app.registerControllers(AdAll)
+    await app.init()
+    const caught = (await app.dispose().catch((error: unknown) => error)) as AggregateError
+
+    expect(log).toEqual(['waiting started', 'failing started', 'waiting done', 'hook'])
+    expect(caught.message).toContain('onDispose (failing failed)')
+    expect(caught.message).toContain('onDispose (waiting failed)')
+  })
+
   it('rejects with an AggregateError naming the failing hook, after running the rest', async () => {
     const log: string[] = []
 

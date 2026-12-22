@@ -13,9 +13,12 @@ const overtakeKey = globalKey<TOvertakeFn>('interceptor.overtake')
 const interceptResultKey = globalKey<unknown>('interceptor.result')
 const interceptOriginalKey = globalKey<unknown>('interceptor.original')
 
-/** Stores the overtake (reply) function in the current event context. */
+/**
+ * Stores the overtake (reply) function in the current event context. Set on the context itself,
+ * like the other two setters: a child event never replaces what its parent's hooks read.
+ */
 export function setOvertake(fn: TOvertakeFn, ctx?: EventContext) {
-  ;(ctx || current()).set(overtakeKey, fn)
+  ;(ctx || current()).setOwn(overtakeKey, fn)
 }
 
 /** Retrieves the overtake (reply) function from the current event context. */
@@ -25,7 +28,7 @@ export function useOvertake(ctx?: EventContext): TOvertakeFn {
 
 /** Stores the interceptor result value in the current event context. */
 export function setInterceptResult(value: unknown, ctx?: EventContext) {
-  ;(ctx || current()).set(interceptResultKey, value)
+  ;(ctx || current()).setOwn(interceptResultKey, value)
 }
 
 /**
@@ -39,7 +42,7 @@ export function useInterceptResult<T = unknown>(ctx?: EventContext): T {
 
 /** Stores the value that entered the after/error chain in the current event context. */
 export function setInterceptOriginal(value: unknown, ctx?: EventContext) {
-  ;(ctx || current()).set(interceptOriginalKey, value)
+  ;(ctx || current()).setOwn(interceptOriginalKey, value)
 }
 
 /**

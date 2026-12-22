@@ -1,5 +1,6 @@
-import { getContextInjector } from '@wooksjs/event-core'
+import { getContextInjector, tryGetCurrent } from '@wooksjs/event-core'
 
+import { setOvertake } from './composables/interceptor.composable'
 import type { TInterceptorAfterFn, TInterceptorDef, TInterceptorErrorFn } from './decorators'
 import type { TInterceptorDefFactory } from './decorators/interceptor.decorator'
 import { isThenable } from './shared-utils'
@@ -44,7 +45,11 @@ export class InterceptorHandler {
    */
   declare public raised: boolean
 
-  declare public responseOverwritten: boolean
+  /** What was replied before a promised reply: stands if that settles to `undefined`. */
+  declare protected repliedBefore?: unknown
+
+  /** The after/error chain is running: from here on a reply replaces the value, `undefined` included. */
+  declare protected settling: boolean
 
   declare protected _boundReplyFn?: (reply: unknown) => void
 
@@ -55,18 +60,36 @@ export class InterceptorHandler {
     this.hooks = undefined
     this.response = undefined
     this.raised = false
-    this.responseOverwritten = false
+    this.repliedBefore = undefined
+    this.settling = false
     this._boundReplyFn = undefined
   }
 
   protected getReplyFn() {
     return (this._boundReplyFn ??= (reply: unknown) => {
+      // Before the handler `undefined` is no reply (a cache miss): the later guards must still run
+      if (!this.settling) {
+        if (reply === undefined) {
+          return
+        }
+        if (isThenable(reply)) {
+          this.repliedBefore = this.response
+        }
+      }
       this.response = reply
-      this.responseOverwritten = true
       if (!(reply instanceof Error)) {
         this.raised = false // a non-Error reply recovers the chain
       }
     })
+  }
+
+  /** Settles a promised reply of a before hook: `undefined` is no reply, a rejection is thrown. */
+  private async settleReply() {
+    while (isThenable(this.response)) {
+      const reply = await this.response
+      this.response = reply === undefined ? this.repliedBefore : reply
+      this.repliedBefore = undefined
+    }
   }
 
   get count() {
@@ -91,9 +114,14 @@ export class InterceptorHandler {
       ;(this.hooks ??= []).push({ spanName: entry.spanName, after: def.after, error: def.error })
     }
     if (def.before) {
+      const reply = this.getReplyFn()
+      const ctx = tryGetCurrent()
+      if (ctx) {
+        setOvertake(reply, ctx)
+      }
       const result = ci
-        ? ci.with(entry.spanName, BEFORE_STAGE, () => def.before?.(this.getReplyFn()))
-        : def.before(this.getReplyFn())
+        ? ci.with(entry.spanName, BEFORE_STAGE, () => def.before?.(reply))
+        : def.before(reply)
       if (isThenable(result)) {
         return result
       }
@@ -119,8 +147,8 @@ export class InterceptorHandler {
         if (pending) {
           return this._beforeAsyncPending(ci, pending, i)
         }
-        if (this.responseOverwritten) {
-          return this.response
+        if (this.response !== undefined) {
+          return this.replied(ci, i)
         }
       } else {
         // Static TInterceptorDef: register hooks directly
@@ -128,11 +156,18 @@ export class InterceptorHandler {
         if (pending) {
           return this._beforeAsyncPending(ci, pending, i)
         }
-        if (this.responseOverwritten) {
-          return this.response
+        if (this.response !== undefined) {
+          return this.replied(ci, i)
         }
       }
     }
+  }
+
+  /** A sync before hook replied: its answer, or the rest of the chain once a promise settled. */
+  private replied(ci: ReturnType<typeof getContextInjector<string>>, index: number) {
+    return isThenable(this.response)
+      ? this._beforeAsyncPending(ci, this.settleReply(), index)
+      : this.response
   }
 
   private async _beforeAsyncFactory(
@@ -146,7 +181,10 @@ export class InterceptorHandler {
     if (pending) {
       await pending
     }
-    if (this.responseOverwritten) {
+    if (isThenable(this.response)) {
+      await this.settleReply()
+    }
+    if (this.response !== undefined) {
       return this.response
     }
     return this._beforeFrom(ci, startIndex + 1)
@@ -158,7 +196,10 @@ export class InterceptorHandler {
     startIndex: number,
   ) {
     await pending
-    if (this.responseOverwritten) {
+    if (isThenable(this.response)) {
+      await this.settleReply()
+    }
+    if (this.response !== undefined) {
       return this.response
     }
     return this._beforeFrom(ci, startIndex + 1)
@@ -180,7 +221,10 @@ export class InterceptorHandler {
       if (pending) {
         await pending
       }
-      if (this.responseOverwritten) {
+      if (isThenable(this.response)) {
+        await this.settleReply()
+      }
+      if (this.response !== undefined) {
         return this.response
       }
     }
@@ -197,6 +241,7 @@ export class InterceptorHandler {
    * returned; read {@link raised} afterwards for the final value's state.
    */
   fireAfter(response: unknown, raised = false): unknown {
+    this.settling = true
     this.response = response
     this.raised = raised
     const hooks = this.hooks
@@ -230,13 +275,18 @@ export class InterceptorHandler {
     if (!fn) {
       return undefined
     }
+    const reply = this.getReplyFn()
+    const ctx = tryGetCurrent()
+    if (ctx) {
+      setOvertake(reply, ctx)
+    }
     let result: unknown
     try {
       result = ci
         ? ci.with(hook.spanName, isError ? ON_ERROR_STAGE : AFTER_STAGE, () =>
-            fn(value as Error & unknown, this.getReplyFn(), original),
+            fn(value as Error & unknown, reply, original),
           )
-        : fn(value as Error & unknown, this.getReplyFn(), original)
+        : fn(value as Error & unknown, reply, original)
     } catch (error) {
       this.raise(error)
       return undefined

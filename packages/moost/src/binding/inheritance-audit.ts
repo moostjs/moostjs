@@ -148,7 +148,8 @@ function routeDropMessage(
     `[moost] ${name} does not bind the route handler(s) ${routes} of its ancestor(s) ` +
     `and has no @Inherit() — parent routes are not inherited without it. Add @Inherit() ` +
     `or re-declare the routes; to drop them on purpose, mark the class @Inherit(false) ` +
-    `(or an overriding method, for one route).`
+    `(or an overriding method, for one route). If it does have @Inherit(), check that ` +
+    `tsconfig.json sets experimentalDecorators and emitDecoratorMetadata.`
   )
 }
 
