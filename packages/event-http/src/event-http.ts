@@ -82,6 +82,20 @@ function negotiateTranslatorLocale(): string | undefined {
   return locales.length > 1 ? useAcceptLanguage().negotiate(locales, locales[0]) : locales[0]
 }
 
+/** Options of the HTTP app {@link MoostHttp} creates. */
+export interface TMoostHttpOptions extends TWooksHttpOptions {
+  /**
+   * How long (ms) `app.dispose()` waits for running requests before it closes their
+   * connections, so the dispose hooks always run. A response that never ends by itself (an SSE
+   * stream) takes this long. Default: `5000`.
+   */
+  disposeTimeout?: number
+}
+
+const DEFAULT_DISPOSE_TIMEOUT = 5000
+/** How often a server being disposed drops the connections that became idle (ms). */
+const IDLE_CHECK_INTERVAL = 25
+
 /** Options for {@link MoostHttp.invoke}. */
 export interface TMoostHttpInvokeOptions {
   /**
@@ -139,6 +153,8 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
 
   protected httpApp: WooksHttp
 
+  private readonly disposeTimeout: number
+
   /** No `WooksHttp` was passed in: the one created routes through the global Wooks. */
   private readonly createdApp: boolean
 
@@ -150,7 +166,7 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
    *   while no translator is registered. Your `transformErrorBody` runs even if the translation
    *   throws (it then gets the untranslated body; logged once).
    */
-  constructor(httpApp?: WooksHttp | TWooksHttpOptions) {
+  constructor(httpApp?: WooksHttp | TMoostHttpOptions) {
     WooksHttpResponse.registerFramework({
       image: 'https://moost.org/moost-full-logo.svg',
       link: 'https://moost.org/',
@@ -158,9 +174,11 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
       version: __VERSION__,
     })
     this.createdApp = !(httpApp instanceof WooksHttp)
+    this.disposeTimeout = DEFAULT_DISPOSE_TIMEOUT
     if (httpApp && httpApp instanceof WooksHttp) {
       this.httpApp = httpApp
     } else {
+      this.disposeTimeout = httpApp?.disposeTimeout ?? DEFAULT_DISPOSE_TIMEOUT
       const transform = httpApp?.transformErrorBody
       let failureLogged = false
       this.httpApp = createHttpApp({
@@ -384,8 +402,10 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
 
   /**
    * Called by `Moost.dispose()` before any `@MoostDispose` hook runs: stops the
-   * HTTP server this adapter started through {@link MoostHttp.listen}, so
-   * shutdown drains in-flight requests before singletons release what they own.
+   * HTTP server this adapter started through {@link MoostHttp.listen} (or was given with
+   * `getHttpApp().attachServer()`), so shutdown drains in-flight requests before singletons
+   * release what they own. Each connection ends after the response it is waiting for; whatever
+   * is still open after `disposeTimeout` is closed.
    *
    * A no-op when no server is listening — the adapter was used as a middleware
    * (`getServerCb()`), `listen()` was never called (or failed), or the server is
@@ -393,10 +413,31 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
    * never-settling (no server) and Node's `ERR_SERVER_NOT_RUNNING` (closed).
    */
   async onDispose() {
-    if (!this.httpApp.getServer()?.listening) {
+    const server = this.httpApp.getServer()
+    if (!server?.listening) {
       return
     }
-    await this.httpApp.close()
+    const closed = this.httpApp.close()
+    // A closed server still serves its keep-alive connections: a busy client would never let go
+    server.prependListener('request', (_req: IncomingMessage, res: ServerResponse) => {
+      res.setHeader('Connection', 'close')
+    })
+    const idleCheck = setInterval(() => server.closeIdleConnections(), IDLE_CHECK_INTERVAL)
+    idleCheck.unref()
+    let timeout: NodeJS.Timeout | undefined
+    const timedOut = new Promise<void>((resolve) => {
+      timeout = setTimeout(() => {
+        server.closeAllConnections()
+        resolve()
+      }, this.disposeTimeout)
+      timeout.unref()
+    })
+    try {
+      await Promise.race([closed, timedOut])
+    } finally {
+      clearInterval(idleCheck)
+      clearTimeout(timeout)
+    }
   }
 
   getProvideRegistry() {
@@ -438,6 +479,8 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
         // also held until the RESPONSE is done — sent or aborted (the request's own
         // 'end'/'close' fire as soon as its body is consumed).
         manualUnscope: !isUpgrade,
+        // nothing answers an upgrade with an Error value: thrown, it closes the socket
+        throwErrorResponse: isUpgrade,
         hooks: isUpgrade ? undefined : holdScopeUntilResponseCloses,
         targetPath,
         controllerPrefix: opts.prefix,

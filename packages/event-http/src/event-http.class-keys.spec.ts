@@ -77,7 +77,7 @@ describe('DI keys by class identity on a real server', () => {
     // up to 0.6.40 the replacement also hit AppLogger (same key): startup failed
     // resolving the FOR_EVENT RequestUser outside of any event scope
     await app.init()
-    await http.listen(0)
+    await http.listen(0, '127.0.0.1')
     const address = http.getHttpApp().getServer()!.address() as { port: number }
 
     const get = async () => {

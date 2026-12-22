@@ -197,7 +197,7 @@ describe('MoostHttp.invoke / withControllerContext on a real server', () => {
     app.adapter(http)
     app.registerControllers(SourceController, ViewController)
     await app.init()
-    await http.listen(0)
+    await http.listen(0, '127.0.0.1')
     const { port } = http.getHttpApp().getServer()!.address() as { port: number }
     base = `http://127.0.0.1:${port}`
     before = scopes().size

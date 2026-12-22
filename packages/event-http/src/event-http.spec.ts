@@ -12,7 +12,7 @@ describe('MoostHttp.onDispose', () => {
 
   it('closes a server started with listen(0)', async () => {
     const http = new MoostHttp()
-    await http.listen(0)
+    await http.listen(0, '127.0.0.1')
 
     expect(http.getHttpApp().getServer()?.listening).toBe(true)
 
@@ -23,7 +23,7 @@ describe('MoostHttp.onDispose', () => {
 
   it('is safe to call twice (already closed server)', async () => {
     const http = new MoostHttp()
-    await http.listen(0)
+    await http.listen(0, '127.0.0.1')
     await http.onDispose()
 
     await expect(http.onDispose()).resolves.toBeUndefined()

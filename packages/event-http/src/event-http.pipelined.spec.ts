@@ -79,7 +79,7 @@ describe('MoostHttp event DI scope of pipelined HTTP/1.1 requests', () => {
     app.adapter(http)
     app.registerControllers(PipelinedController)
     await app.init()
-    await http.listen(0)
+    await http.listen(0, '127.0.0.1')
     const address = http.getHttpApp().getServer()?.address()
     port = typeof address === 'object' && address ? address.port : 0
     before = scopes().size

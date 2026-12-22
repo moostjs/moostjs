@@ -142,7 +142,7 @@ async function startApp(opts?: TWooksHttpOptions) {
   app.adapter(http)
   app.registerControllers(PlainController, OffController, OptsController)
   await app.init()
-  await http.listen(0)
+  await http.listen(0, '127.0.0.1')
   const { port } = http.getHttpApp().getServer()!.address() as { port: number }
   return { http, base: `http://127.0.0.1:${port}` }
 }

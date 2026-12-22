@@ -26,7 +26,7 @@ describe('prerenderJson (re-exported from @wooksjs/event-http)', () => {
     app.adapter(http)
     app.registerControllers(MetaController)
     await app.init()
-    await http.listen(0)
+    await http.listen(0, '127.0.0.1')
     const { port } = http.getHttpApp().getServer()!.address() as { port: number }
     base = `http://127.0.0.1:${port}`
   })
