@@ -59,7 +59,7 @@ describe('MoostWs event DI scopes on a real server', () => {
     app.adapter(new MoostWs({ httpApp: http }))
     app.registerControllers(WsScopeController)
     await app.init()
-    await http.listen(0)
+    await http.listen(0, '127.0.0.1')
     const { port } = http.getHttpApp().getServer()!.address() as { port: number }
     const before = scopes().size
 

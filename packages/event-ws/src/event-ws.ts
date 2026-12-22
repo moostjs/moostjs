@@ -1,7 +1,7 @@
 import { createProvideRegistry } from '@prostojs/infact'
 import type { TWooksWsOptions } from '@wooksjs/event-ws'
 import { createWsApp, WooksWs } from '@wooksjs/event-ws'
-import type { Moost, TConsoleBase, TMoostAdapter, TMoostAdapterOptions } from 'moost'
+import type { Moost, TConsoleBase, TMoostAdapter, TMoostAdapterOptions, TMoostHandler } from 'moost'
 import { claimWooks, defineMoostEventHandler, MOOST_ADAPTER_BRAND } from 'moost'
 
 /** Handler metadata for routed WebSocket message events. */
@@ -157,9 +157,9 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
       if (handler.type === 'WS_MESSAGE') {
         this.bindMessageHandler(opts, handler as TWsMessageHandlerMeta & { type: string })
       } else if (handler.type === 'WS_CONNECT') {
-        this.bindConnectHandler(opts)
+        this.bindConnectHandler(opts, handler)
       } else if (handler.type === 'WS_DISCONNECT') {
-        this.bindDisconnectHandler(opts)
+        this.bindDisconnectHandler(opts, handler)
       }
     }
   }
@@ -187,6 +187,7 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
       targetPath,
       controllerPrefix: opts.prefix,
       handlerType: handler.type,
+      throwErrorResponse: true,
     })
 
     this.wsApp.onMessage(event, targetPath, fn)
@@ -195,7 +196,10 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
     opts.register(handler, targetPath, [])
   }
 
-  protected bindConnectHandler<T extends object>(opts: TMoostAdapterOptions<TWsHandlerMeta, T>) {
+  protected bindConnectHandler<T extends object>(
+    opts: TMoostAdapterOptions<TWsHandlerMeta, T>,
+    handler: TMoostHandler<TWsHandlerMeta>,
+  ) {
     const fn = defineMoostEventHandler({
       loggerTitle: LOGGER_TITLE,
       getIterceptorHandler: opts.getIterceptorHandler,
@@ -204,15 +208,19 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
       resolveArgs: opts.resolveArgs,
       targetPath: '__ws_connect__',
       handlerType: 'WS_CONNECT',
+      throwErrorResponse: true,
     })
 
     this.wsApp.onConnect(fn)
 
     opts.logHandler(`${__DYE_CYAN__}(ws:connect)`)
-    opts.register({ type: 'WS_CONNECT' }, '__ws_connect__', [])
+    opts.register(handler, '__ws_connect__', [])
   }
 
-  protected bindDisconnectHandler<T extends object>(opts: TMoostAdapterOptions<TWsHandlerMeta, T>) {
+  protected bindDisconnectHandler<T extends object>(
+    opts: TMoostAdapterOptions<TWsHandlerMeta, T>,
+    handler: TMoostHandler<TWsHandlerMeta>,
+  ) {
     const fn = defineMoostEventHandler({
       loggerTitle: LOGGER_TITLE,
       getIterceptorHandler: opts.getIterceptorHandler,
@@ -221,11 +229,12 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
       resolveArgs: opts.resolveArgs,
       targetPath: '__ws_disconnect__',
       handlerType: 'WS_DISCONNECT',
+      throwErrorResponse: true,
     })
 
     this.wsApp.onDisconnect(fn)
 
     opts.logHandler(`${__DYE_CYAN__}(ws:disconnect)`)
-    opts.register({ type: 'WS_DISCONNECT' }, '__ws_disconnect__', [])
+    opts.register(handler, '__ws_disconnect__', [])
   }
 }
