@@ -147,7 +147,9 @@ import { Inherit, Injectable } from 'moost'
 export class JwtGuard extends AuthGuard<{ bearer: { format: 'JWT' } }> {
     static transports = { bearer: { format: 'JWT' } } as const
 
-    constructor(private userService: UserService) {}
+    constructor(private userService: UserService) {
+        super()
+    }
 
     handle(transports: { bearer: string }) {
         const user = this.userService.verifyToken(transports.bearer)
