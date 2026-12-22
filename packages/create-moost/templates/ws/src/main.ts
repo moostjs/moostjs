@@ -15,7 +15,7 @@ class ChatController {
     console.log(`Client connected: ${id}`)
   }
 
-  @Message('message')
+  @Message('message', 'echo')
   onMessage(@MessageData() data: unknown) {
     return { echo: data }
   }

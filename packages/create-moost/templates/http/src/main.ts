@@ -17,11 +17,8 @@ import { WfController } from "./workflow/wf.controller";
 
 const app = new Moost();
 
-// Configure the HTTP adapter and start listening on port 3000
-const http = new MoostHttp();
-app.adapter(http).listen(3000, () => {
-  app.getLogger("[{{ projectName }}]").info("Server started on port 3000");
-});
+// Configure the HTTP adapter
+const http = app.adapter(new MoostHttp());
 
 //=IF (ws)
 // Configure the WebSocket adapter integrated with the HTTP server
@@ -46,6 +43,11 @@ app.registerControllers(AppController, WsController).init();
 //=IF (!wf && !ws)
 app.registerControllers(AppController).init();
 //=END IF
+
+// Start listening on port 3000 (after the adapters above: a WebSocket adapter shares this server)
+http.listen(3000, () => {
+  app.getLogger("[{{ projectName }}]").info("Server started on port 3000");
+});
 
 // Dispose the app on SIGTERM/SIGINT (one listener per process, safe under the dev server)
 app.disposeOnSignals();

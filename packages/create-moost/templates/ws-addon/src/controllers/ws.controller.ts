@@ -31,7 +31,7 @@ export class WsController {
     console.log(`WS client connected: ${id}`);
   }
 
-  @Message("message")
+  @Message("message", "echo")
   onMessage(@MessageData() data: unknown) {
     return { echo: data };
   }

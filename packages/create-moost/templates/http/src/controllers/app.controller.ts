@@ -95,7 +95,8 @@ export class AppController {
    */
   @Get("static/*")
   async serveStaticFile(@Param("*") filePath: string) {
-    return serveFile(`./src/static/${filePath}`, {
+    return serveFile(filePath, {
+      baseDir: './src/static',
       cacheControl: { maxAge: '1d' },
     });
   }

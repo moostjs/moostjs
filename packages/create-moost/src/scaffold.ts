@@ -17,7 +17,6 @@ const rw = new ProstoRewrite({
     '*.{js,jsx,ts,tsx,txt,json,jsonc,yml,yaml,md,ini,css,html}',
     'Dockerfile',
     '*config',
-    '.gitignore',
     '.oxlintrc.json',
     '.oxfmtrc.json',
   ],
@@ -57,6 +56,10 @@ export async function scaffold(data: TPrompts) {
   }
 
   const renameFile = (filename: string) => {
+    // npm strips a file named `.gitignore` from the published package
+    if (filename === '_gitignore') {
+      return '.gitignore'
+    }
     if (filename.endsWith('.jsonc')) {
       return filename.replace(/c$/, '')
     }
@@ -65,7 +68,8 @@ export async function scaffold(data: TPrompts) {
 
   const excludeTemplate: string[] = []
   if (data.type === 'ssr' && !data.ssr) {
-    excludeTemplate.push('src/entry-server.ts')
+    // matched by file name: a pattern with a folder would have to match the whole path
+    excludeTemplate.push('entry-server.ts')
   }
 
   await rw.rewriteDir(

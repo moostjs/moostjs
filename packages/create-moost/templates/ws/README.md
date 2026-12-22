@@ -43,23 +43,27 @@ node ./dist/main.js
 
 ## WebSocket Protocol
 
-The server uses a JSON-based message protocol. Send messages in this format:
+The server uses a JSON-based message protocol. `event` and `path` select the `@Message(event, path)` handler:
 
 ```json
 {
   "event": "message",
-  "data": { "text": "Hello!" }
+  "path": "/echo",
+  "data": { "text": "Hello!" },
+  "id": 1
 }
 ```
 
-The server will reply with:
+The server replies with what the handler returns, under the same `id`:
 
 ```json
 {
-  "event": "message",
+  "id": 1,
   "data": { "echo": { "text": "Hello!" } }
 }
 ```
+
+A message without an `id` is handled too, but gets no reply.
 
 ## Files Overview
 
