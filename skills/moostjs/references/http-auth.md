@@ -44,7 +44,9 @@ Use when DI is needed.
 @Injectable()
 class JwtGuard extends AuthGuard<{ bearer: { format: 'JWT' } }> {
   static transports = { bearer: { format: 'JWT' } } as const
-  constructor(private userService: UserService) {}
+  constructor(private userService: UserService) {
+    super()
+  }
   handle(t: { bearer: string }) {
     const user = this.userService.verifyToken(t.bearer)
     if (!user) throw new HttpError(401, 'Invalid token')
@@ -128,7 +130,9 @@ class AdminController {}
 @Injectable()
 class SessionGuard extends AuthGuard<{ cookie: { name: 'session' } }> {
   static transports = { cookie: { name: 'session' } } as const
-  constructor(private sessions: SessionService) {}
+  constructor(private sessions: SessionService) {
+    super()
+  }
   handle(t: { cookie: string }) {
     if (!this.sessions.validate(t.cookie)) throw new HttpError(401, 'Invalid session')
   }
