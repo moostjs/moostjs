@@ -98,9 +98,11 @@ export function SwaggerRequestBody(opt: TSwaggerResponseOpts) {
       typeof (opt as { contentType: string }).contentType === 'string'
         ? (opt as { contentType: string }).contentType
         : 'application/json'
+    const { response: nested } = opt as { response?: unknown }
     const response = (
-      typeof (opt as { contentType: string }).contentType === 'string'
-        ? (opt as { response: string }).response
+      typeof (opt as { contentType: string }).contentType === 'string' ||
+      ['object', 'function'].includes(typeof nested)
+        ? nested
         : opt
     ) as TSwaggerConfigType
     meta.swaggerRequestBody[contentType] = response

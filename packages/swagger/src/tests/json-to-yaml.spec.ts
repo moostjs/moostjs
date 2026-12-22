@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { createMarkdownRenderer } from 'vitepress'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { jsonToYaml } from '../json-to-yaml'
 
@@ -17,7 +18,7 @@ describe('jsonToYaml', () => {
     expect(jsonToYaml('true')).toBe('"true"\n')
     expect(jsonToYaml('false')).toBe('"false"\n')
     expect(jsonToYaml('null')).toBe('"null"\n')
-    expect(jsonToYaml('')).toBe("''\n")
+    expect(jsonToYaml('')).toBe('""\n')
     expect(jsonToYaml('123')).toBe('"123"\n')
     expect(jsonToYaml('# comment')).toBe('"# comment"\n')
     expect(jsonToYaml('key: value')).toBe('"key: value"\n')
@@ -45,7 +46,7 @@ describe('jsonToYaml', () => {
         version: '1.0.0',
       },
     }
-    expect(jsonToYaml(input)).toBe('info:\n  title: My API\n  version: 1.0.0\n')
+    expect(jsonToYaml(input)).toBe('info:\n  title: My API\n  version: "1.0.0"\n')
   })
 
   it('should handle arrays of objects', () => {
@@ -137,7 +138,7 @@ describe('jsonToYaml', () => {
       },
     }
     const yaml = jsonToYaml(spec)
-    expect(yaml).toContain('openapi: 3.0.3')
+    expect(yaml).toContain('openapi: "3.0.3"')
     expect(yaml).toContain('  title: Moost API')
     expect(yaml).toContain('  /pets:')
     expect(yaml).toContain('$ref: "#/components/schemas/Pet"')
@@ -162,5 +163,68 @@ describe('jsonToYaml', () => {
     expect(jsonToYaml('!important')).toBe('"!important"\n')
     expect(jsonToYaml('&anchor')).toBe('"&anchor"\n')
     expect(jsonToYaml('*alias')).toBe('"*alias"\n')
+  })
+})
+
+describe('jsonToYaml, read back by a YAML parser', () => {
+  /** js-yaml, through the frontmatter support of VitePress (already a dev dependency). */
+  let parse: (yaml: string) => Promise<unknown>
+  beforeAll(async () => {
+    const md = await createMarkdownRenderer('.')
+    parse = async (yaml) => {
+      const env: { frontmatter?: Record<string, unknown> } = {}
+      await md.renderAsync(`---\n${yaml}---\n`, env)
+      return env.frontmatter
+    }
+  })
+
+  it.each([
+    '1.0',
+    '1e3',
+    '0x1F',
+    '1_000',
+    '012',
+    '.5',
+    '2024-01-01',
+    '12:30:45',
+    'True',
+    'NULL',
+    '~',
+    '.inf',
+    '<<',
+    '=',
+    'See issue #123 for details',
+    '"Orders" API',
+    "it's",
+    'Example:',
+    'a: b',
+    '- item',
+    '---',
+    '%x',
+    '@at',
+    '`code`',
+    '[a, b]',
+    '{a}',
+    ' padded ',
+    'tab\tand\nnewline',
+    'C:\\dir',
+    'next\u0085line\u2028sep\u007F',
+    'Grüße, 日本 🎉',
+    '/users/{id}',
+    'List users, paged (max. 100)',
+  ])('keeps the string %j as a value, a key and a list item', async (str) => {
+    const value = { value: str, [str]: [str, [str]] }
+    expect(await parse(jsonToYaml(value))).toEqual(value)
+  })
+
+  it('quotes the words YAML 1.1 parsers read as booleans', () => {
+    for (const word of ['yes', 'No', 'ON', 'off', 'y', 'N']) {
+      expect(jsonToYaml(word)).toBe(`${JSON.stringify(word)}\n`)
+    }
+  })
+
+  it('keeps empty collections inside lists, and drops undefined like JSON', async () => {
+    const value = { security: [{ bearerAuth: [] }, {}], nested: [[], [[]], [{}]], none: undefined }
+    expect(await parse(jsonToYaml(value))).toStrictEqual(JSON.parse(JSON.stringify(value)))
   })
 })

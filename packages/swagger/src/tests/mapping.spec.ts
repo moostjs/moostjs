@@ -172,11 +172,11 @@ describe('mapping', () => {
           '*/*': {
             schema: {
               $ref: '#/components/schemas/SwaggerTypeTest',
-              example: {
-                name: 'Rick',
-                age: 32,
-                array: ['-'],
-              },
+            },
+            example: {
+              name: 'Rick',
+              age: 32,
+              array: ['-'],
             },
           },
         },
@@ -198,8 +198,8 @@ describe('mapping', () => {
           '*/*': {
             schema: {
               type: 'string',
-              example: 'not found',
             },
+            example: 'not found',
           },
         },
       },
@@ -479,9 +479,9 @@ describe('primitive constructor types', () => {
     expect(schema).toEqual({ type: 'string', format: 'date-time' })
   })
 
-  it('must map Array to {type: "array"}', () => {
+  it('must map Array to {type: "array"} of anything', () => {
     const schema = spec.paths['/primitives/array'].get.responses!['200'].content['*/*'].schema
-    expect(schema).toEqual({ type: 'array' })
+    expect(schema).toEqual({ type: 'array', items: {} })
   })
 
   it('must map Object to {type: "object"}', () => {

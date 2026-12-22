@@ -36,7 +36,7 @@ interface TEndpointSpec {
         string,
         { description?: string; required?: boolean; schema: TSwaggerSchema; example?: unknown }
       >
-      content: Record<string, { schema: TSwaggerSchema }>
+      content: Record<string, { schema: TSwaggerSchema; example?: unknown }>
       links?: Record<string, TOpenApiLink>
     }
   >
@@ -79,7 +79,7 @@ export interface TSwaggerSchema {
   description?: string
   format?: string
   default?: unknown
-  enum?: string[]
+  enum?: (string | null)[]
   nullable?: boolean
   readOnly?: boolean
   writeOnly?: boolean
@@ -130,6 +130,52 @@ type SchemaResolution =
 const globalSchemas: Record<string, TSwaggerSchema> = {}
 let schemaRefs = new WeakMap<object, string>()
 const nameToType = new Map<string, object>()
+/** Component name → {@link schemaIdentity} of the schema it was given to. */
+const nameToIdentity = new Map<string, string>()
+
+type THandlerOverview = TControllerOverview['handlers'][number]
+
+/**
+ * The operations an `@All()` route is documented as where no route takes that one method: a path
+ * item has no key for "any method".
+ */
+const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+
+/**
+ * Each controller's HTTP operations. A WebSocket upgrade is not one OpenAPI can describe. An
+ * `@All()` route never stands for a method that has a route of its own (documented or not).
+ */
+function httpOperations(
+  metadata: TControllerOverview[],
+): Map<TControllerOverview, THandlerOverview[]> {
+  const methodOf = (handler: THandlerOverview) =>
+    (handler.handler as THandlerOverview['handler'] & { method?: string }).method
+  const operation = (method: string | undefined, handler: THandlerOverview) =>
+    `${method || 'GET'} ${handler.registeredAs[0].path}`
+  const routes = metadata.map((controller) =>
+    controller.handlers.filter(
+      (h) => h.handler.type === 'HTTP' && methodOf(h) !== 'UPGRADE' && h.registeredAs.length > 0,
+    ),
+  )
+  const taken = new Set(
+    routes.flat().flatMap((h) => (methodOf(h) === '*' ? [] : [operation(methodOf(h), h)])),
+  )
+  return new Map(
+    metadata.map((controller, i) => [
+      controller,
+      routes[i].flatMap((handler) =>
+        methodOf(handler) === '*'
+          ? ALL_METHODS.filter((method) => !taken.has(operation(method, handler))).map(
+              (method) => ({
+                ...handler,
+                handler: { ...handler.handler, method },
+              }),
+            )
+          : [handler],
+      ),
+    ]),
+  )
+}
 
 export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwaggerOptions) {
   resetSchemaRegistry()
@@ -163,11 +209,24 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
     },
   }
 
+  const operationIds = new Set<string>()
+  /** An id is unique in a document: a repeated `id` gives way to the generated one. */
+  const uniqueOperationId = (id: string | undefined, generated: string) => {
+    let unique = id && !operationIds.has(id) ? id : generated
+    for (let i = 1; operationIds.has(unique); i++) {
+      unique = `${generated}_${i}`
+    }
+    operationIds.add(unique)
+    return unique
+  }
+
   const deferredLinks: {
     endpointSpec: TEndpointSpec
     httpMethod: string
     config: TSwaggerLinkConfig
   }[] = []
+
+  const operations = httpOperations(metadata)
 
   for (const controller of metadata) {
     const cmeta = controller.meta as (TControllerOverview['meta'] & TSwaggerMate) | undefined
@@ -177,10 +236,10 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
 
     const controllerTags = cmeta?.swaggerTags || []
 
-    for (const handler of controller.handlers) {
+    for (const handler of operations.get(controller)!) {
       const hmeta = handler.meta as (TControllerOverview['meta'] & TSwaggerMate) | undefined
       const hh = handler.handler as typeof handler.handler & { method?: string }
-      if (hh.type !== 'HTTP' || hmeta?.swaggerExclude || handler.registeredAs.length === 0) {
+      if (hmeta?.swaggerExclude) {
         continue
       }
 
@@ -215,7 +274,6 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
           for (const { contentType, example, schema } of contents) {
             if (schema) {
               responses = responses || {}
-              const schemaWithExample = example !== undefined ? { ...schema, example } : schema
               if (!responses[newCode]) {
                 responses[newCode] = {
                   description:
@@ -223,7 +281,9 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
                   content: {},
                 }
               }
-              responses[newCode].content[contentType] = { schema: schemaWithExample }
+              // beside the schema: nothing may stand next to its `$ref`
+              responses[newCode].content[contentType] =
+                example === undefined ? { schema } : { schema, example }
             }
           }
           if (responseEntry.headers) {
@@ -260,6 +320,11 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
         }
       }
 
+      // An operation must have a response
+      responses ??= {
+        [defaultCode]: { description: defaultStatusDescription(Number(defaultCode)), content: {} },
+      }
+
       let reqBodyRequired = true
       const bodyContent: Record<string, { schema: TSwaggerSchema }> = {}
 
@@ -272,16 +337,18 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
         }
       }
 
+      // A route registered again replaces the operation, and frees its id
+      operationIds.delete(swaggerSpec.paths[handlerPath][handlerMethod]?.operationId ?? '')
       swaggerSpec.paths[handlerPath][handlerMethod] = {
         summary: handlerSummary,
         description: handlerDescription,
-        operationId:
-          hmeta?.swaggerOperationId ||
-          (hmeta as { id?: string } | undefined)?.id ||
+        operationId: uniqueOperationId(
+          hmeta?.swaggerOperationId || (hmeta as { id?: string } | undefined)?.id,
           `${handlerMethod.toUpperCase()}_${handlerPath
             .replaceAll(/\//g, '_')
             .replaceAll(/[{}]/g, '__')
             .replaceAll(/[^\dA-Za-z]/g, '_')}`,
+        ),
         tags: handlerTags,
         parameters: [],
         responses,
@@ -346,6 +413,9 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
       }
 
       function addParam(param: TEndpointSpec['parameters'][number]) {
+        if (param.in === 'path') {
+          param.required = true // OpenAPI allows nothing else
+        }
         const key = `${param.in}//${param.name}`
         if (uniqueParams[key]) {
           uniqueParams[key]!.description = param.description ?? uniqueParams[key]!.description
@@ -389,7 +459,7 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
           name: paramName,
           in: 'path',
           description: paramMeta ? paramMeta.description : undefined,
-          required: !paramMeta?.optional,
+          required: true,
           schema,
         })
       }
@@ -469,12 +539,9 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
   // Resolve deferred links: build operationId lookup then attach links to response entries
   if (deferredLinks.length > 0) {
     const handlerOpIds = new Map<TFunction, Map<string, string>>()
-    for (const controller of metadata) {
-      for (const handler of controller.handlers) {
+    for (const [controller, handlers] of operations) {
+      for (const handler of handlers) {
         const hh = handler.handler as typeof handler.handler & { method?: string }
-        if (hh.type !== 'HTTP' || handler.registeredAs.length === 0) {
-          continue
-        }
         const path = handler.registeredAs[0].path
         const method = hh.method?.toLowerCase() || 'get'
         const opId = swaggerSpec.paths[path]?.[method]?.operationId
@@ -570,9 +637,7 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
     swaggerSpec.components.securitySchemes = collectedSecuritySchemes
   }
 
-  if (is31) {
-    transformSpecTo31(swaggerSpec)
-  }
+  convertSpecSchemas(swaggerSpec, is31 ? convertSchemaTo31 : convertSchemaTo30)
 
   return swaggerSpec
 }
@@ -699,6 +764,7 @@ function isSimpleSchema(schema: TSwaggerSchema | undefined, seen = new Set<TSwag
 function resetSchemaRegistry() {
   schemaRefs = new WeakMap<object, string>()
   nameToType.clear()
+  nameToIdentity.clear()
   for (const key of Object.keys(globalSchemas)) {
     delete globalSchemas[key]
   }
@@ -908,13 +974,12 @@ function ensureComponentName(typeRef: object, schema: TSwaggerSchema, suggestedN
   const baseName = sanitizeComponentName(
     suggestedName || schema.title || getTypeName(typeRef) || 'Schema',
   )
-  let candidate = baseName || 'Schema'
-  let counter = 1
-  while (nameToType.has(candidate)) {
-    candidate = `${baseName}_${counter++}`
-  }
+  const { $defs, ...body } = schema
+  const identity = schemaIdentity(body, $defs)
+  const candidate = freeComponentName(baseName, identity, (name) => nameToType.has(name))
 
   nameToType.set(candidate, typeRef)
+  nameToIdentity.set(candidate, identity)
   schemaRefs.set(typeRef, candidate)
   applySwaggerMetadata(typeRef, schema)
   globalSchemas[candidate] = cloneSchema(schema)
@@ -923,59 +988,89 @@ function ensureComponentName(typeRef: object, schema: TSwaggerSchema, suggestedN
   return candidate
 }
 
+/** `baseName`, suffixed until it is unused — or used for a schema of the same `identity`. */
+function freeComponentName(
+  baseName: string,
+  identity: string,
+  isTaken: (name: string) => boolean = () => false,
+): string {
+  let name = baseName
+  for (let i = 1; isTaken(name) || (nameToIdentity.get(name) ?? identity) !== identity; i++) {
+    name = `${baseName}_${i}`
+  }
+  return name
+}
+
+const DEFS_REF = '#/$defs/'
+const COMPONENTS_REF = '#/components/schemas/'
+
+/**
+ * What `schema` describes, as a string: its content plus that of every `$defs` entry it reaches,
+ * so two same-looking schemas whose `#/$defs/X` differ are told apart.
+ */
+function schemaIdentity(schema: TSwaggerSchema, defs: Record<string, TSwaggerSchema> = {}) {
+  const reached = new Set<string>()
+  const canonical = (node: unknown) =>
+    JSON.stringify(node, (_key, value: unknown) => {
+      if (typeof value === 'string' && value.startsWith(DEFS_REF)) {
+        reached.add(value.slice(DEFS_REF.length))
+      }
+      return value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+        : value
+    })
+  let identity = canonical(schema)
+  // the set grows while it is walked
+  for (const name of reached) {
+    identity += `\n${name}: ${canonical(defs[name])}`
+  }
+  return identity
+}
+
+/** The `$defs` in scope of a schema, and the component each of their refs is rewritten to. */
+interface TDefsScope {
+  defs: Record<string, TSwaggerSchema>
+  refs: Record<string, string>
+}
+
 /**
  * When a schema has `$defs`, hoist each definition into `globalSchemas`
  * (i.e. `#/components/schemas/`) and rewrite all `#/$defs/X` references
- * throughout the schema tree to `#/components/schemas/X`.
- * Removes the `$defs` property from the schema after hoisting.
+ * throughout the schema tree to the component that holds it: `X`, or `X_1`, …
+ * when another schema has that name. Removes the `$defs` property from the
+ * schema after hoisting.
  */
-function hoistDefs(schema: TSwaggerSchema) {
-  if (schema.$defs) {
-    for (const [name, def] of Object.entries(schema.$defs)) {
-      if (!globalSchemas[name]) {
-        globalSchemas[name] = cloneSchema(def)
-        // Recurse: the hoisted def may itself contain $defs.
-        // This also rewrites '#/$defs/X' refs to sibling defs inside the hoisted def.
-        hoistDefs(globalSchemas[name])
-      }
+function hoistDefs(schema: TSwaggerSchema, outer?: TDefsScope) {
+  const own = schema.$defs ?? {}
+  delete schema.$defs
+  const scope: TDefsScope = { defs: { ...outer?.defs, ...own }, refs: { ...outer?.refs } }
+  const added: string[] = []
+  for (const [name, def] of Object.entries(own)) {
+    const identity = schemaIdentity(def, scope.defs)
+    const componentName = freeComponentName(name, identity)
+    scope.refs[DEFS_REF + name] = COMPONENTS_REF + componentName
+    if (!globalSchemas[componentName]) {
+      nameToIdentity.set(componentName, identity)
+      globalSchemas[componentName] = cloneSchema(def)
+      added.push(componentName)
     }
-    delete schema.$defs
   }
-  rewriteDefsRefs(schema)
+  // Only now every name is known: definitions may refer to each other, and hold `$defs` too
+  for (const componentName of added) {
+    hoistDefs(globalSchemas[componentName], scope)
+  }
+  rewriteDefsRefs(schema, scope.refs)
 }
 
-/** Recursively rewrite `$ref: '#/$defs/X'` → `$ref: '#/components/schemas/X'` */
-function rewriteDefsRefs(schema: TSwaggerSchema) {
-  if (schema.$ref?.startsWith('#/$defs/')) {
-    schema.$ref = schema.$ref.replace('#/$defs/', '#/components/schemas/')
-  }
-  if (schema.discriminator?.mapping) {
-    for (const [key, value] of Object.entries(schema.discriminator.mapping)) {
-      if (value.startsWith('#/$defs/')) {
-        schema.discriminator.mapping[key] = value.replace('#/$defs/', '#/components/schemas/')
-      }
+/** Recursively rewrite `#/$defs/X` (`$ref` and discriminator mapping) → its component ref. */
+function rewriteDefsRefs(node: object, refs: Record<string, string>) {
+  for (const [key, value] of Object.entries(node)) {
+    if (typeof value === 'string' && value.startsWith(DEFS_REF)) {
+      ;(node as Record<string, string>)[key] =
+        refs[value] ?? value.replace(DEFS_REF, COMPONENTS_REF)
+    } else if (value && typeof value === 'object') {
+      rewriteDefsRefs(value as object, refs)
     }
-  }
-  if (schema.items && !Array.isArray(schema.items)) {
-    rewriteDefsRefs(schema.items)
-  }
-  if (schema.properties) {
-    for (const prop of Object.values(schema.properties)) {
-      rewriteDefsRefs(prop)
-    }
-  }
-  for (const list of [schema.allOf, schema.anyOf, schema.oneOf]) {
-    if (list) {
-      for (const item of list) {
-        rewriteDefsRefs(item)
-      }
-    }
-  }
-  if (typeof schema.additionalProperties === 'object' && schema.additionalProperties) {
-    rewriteDefsRefs(schema.additionalProperties)
-  }
-  if (schema.not) {
-    rewriteDefsRefs(schema.not)
   }
 }
 
@@ -1172,89 +1267,127 @@ function defaultStatusDescription(code: number): string {
   return STATUS_DESCRIPTIONS[code] || 'Response'
 }
 
-// --- OpenAPI 3.1 transform ---
+// --- OpenAPI version of the schemas ---
 
-function transformSpecTo31(spec: {
-  paths: Record<string, Record<string, TEndpointSpec>>
-  components: { schemas: Record<string, TSwaggerSchema> }
-}) {
-  for (const schema of Object.values(spec.components.schemas)) {
-    convertSchemaTo31(schema)
+type TSchemaContent = Record<string, { schema: TSwaggerSchema }>
+
+/** Runs `convert` on every schema of the document, nested ones included (parents first). */
+function convertSpecSchemas(
+  spec: {
+    paths: Record<string, Record<string, TEndpointSpec>>
+    components: { schemas: Record<string, TSwaggerSchema> }
+  },
+  convert: (schema: TSwaggerSchema) => void,
+) {
+  const visit = (schema: TSwaggerSchema) => {
+    convert(schema)
+    const { items, not, additionalProperties } = schema
+    const nested = [
+      ...Object.values(schema.properties ?? {}),
+      ...(Array.isArray(items) ? items : [items]),
+      ...(schema.allOf ?? []),
+      ...(schema.anyOf ?? []),
+      ...(schema.oneOf ?? []),
+      not,
+      additionalProperties,
+    ]
+    for (const sub of nested) {
+      if (sub && typeof sub === 'object') {
+        visit(sub)
+      }
+    }
   }
-  for (const methods of Object.values(spec.paths)) {
-    for (const endpoint of Object.values(methods)) {
-      for (const param of endpoint.parameters) {
-        convertSchemaTo31(param.schema)
-      }
-      if (endpoint.responses) {
-        for (const response of Object.values(endpoint.responses)) {
-          for (const media of Object.values(response.content)) {
-            convertSchemaTo31(media.schema)
-          }
-          if (response.headers) {
-            for (const header of Object.values(response.headers)) {
-              convertSchemaTo31(header.schema)
-            }
-          }
-        }
-      }
-      if (endpoint.requestBody) {
-        for (const media of Object.values(endpoint.requestBody.content)) {
-          convertSchemaTo31(media.schema)
-        }
+  const visitContent = (content: TSchemaContent = {}) => {
+    for (const { schema } of Object.values(content)) {
+      visit(schema)
+    }
+  }
+
+  for (const schema of Object.values(spec.components.schemas)) {
+    visit(schema)
+  }
+  for (const endpoint of Object.values(spec.paths).flatMap((methods) => Object.values(methods))) {
+    for (const { schema } of endpoint.parameters) {
+      visit(schema)
+    }
+    for (const { content, headers } of Object.values(endpoint.responses ?? {})) {
+      visitContent(content)
+      visitContent(headers)
+    }
+    visitContent(endpoint.requestBody?.content)
+    for (const callback of Object.values(endpoint.callbacks ?? {})) {
+      for (const operation of Object.values(callback).flatMap((item) => Object.values(item))) {
+        visitContent(
+          (operation as { requestBody?: { content: TSchemaContent } }).requestBody?.content,
+        )
       }
     }
   }
 }
 
-function convertSchemaTo31(schema: TSwaggerSchema) {
-  if (schema.nullable) {
-    delete schema.nullable
-    if (typeof schema.type === 'string') {
-      schema.type = [schema.type, 'null']
-    } else if (Array.isArray(schema.type)) {
-      if (!schema.type.includes('null')) {
-        schema.type.push('null')
-      }
+/** 3.0 has no `null` type and no list of types, and an array must say what its items are. */
+function convertSchemaTo30(schema: TSwaggerSchema) {
+  for (const union of ['anyOf', 'oneOf'] as const) {
+    const members = schema[union]
+    const rest = members?.filter((member) => member.type !== 'null')
+    if (!rest || rest.length === members!.length) {
+      continue
+    }
+    schema.nullable = true
+    if (rest.length !== 1) {
+      schema[union] = rest
+      continue
+    }
+    delete schema[union]
+    const [only] = rest
+    if (only.$ref || Object.keys(only).some((key) => key !== 'nullable' && key in schema)) {
+      schema.allOf = [...(schema.allOf ?? []), only] // nothing may stand beside a `$ref`
     } else {
-      schema.type = 'null'
+      Object.assign(schema, only, { nullable: true })
     }
   }
 
-  if (schema.properties) {
-    for (const prop of Object.values(schema.properties)) {
-      convertSchemaTo31(prop)
+  if (schema.type === 'null' || Array.isArray(schema.type)) {
+    const listed = [schema.type].flat()
+    const types = listed.filter((type) => type !== 'null')
+    delete schema.type
+    if (types.length < listed.length) {
+      schema.nullable = true
     }
-  }
-  if (schema.items) {
-    if (Array.isArray(schema.items)) {
-      for (const item of schema.items) {
-        convertSchemaTo31(item)
-      }
+    if (types.length === 0) {
+      schema.enum = [null]
+    } else if (types.length === 1) {
+      schema.type = types[0]
     } else {
-      convertSchemaTo31(schema.items)
+      const anyType: TSwaggerSchema = { anyOf: types.map((type) => ({ type })) }
+      Object.assign(schema, schema.anyOf ? { allOf: [...(schema.allOf ?? []), anyType] } : anyType)
     }
   }
-  if (schema.allOf) {
-    for (const sub of schema.allOf) {
-      convertSchemaTo31(sub)
+
+  if (schema.type === 'array' && !schema.items) {
+    schema.items = {}
+  }
+}
+
+/** 3.1 has no `nullable`: `null` is a type. */
+function convertSchemaTo31(schema: TSwaggerSchema) {
+  if (!schema.nullable) {
+    return
+  }
+  delete schema.nullable
+  if (typeof schema.type === 'string') {
+    schema.type = [schema.type, 'null']
+  } else if (Array.isArray(schema.type)) {
+    if (!schema.type.includes('null')) {
+      schema.type.push('null')
     }
-  }
-  if (schema.anyOf) {
-    for (const sub of schema.anyOf) {
-      convertSchemaTo31(sub)
+  } else if (Object.keys(schema).length > 0) {
+    // `$ref`, `anyOf`, …: a `type` beside them would narrow them to `null`
+    const inner = { ...schema }
+    for (const key of Object.keys(schema)) {
+      delete schema[key as keyof TSwaggerSchema]
     }
-  }
-  if (schema.oneOf) {
-    for (const sub of schema.oneOf) {
-      convertSchemaTo31(sub)
-    }
-  }
-  if (schema.not) {
-    convertSchemaTo31(schema.not)
-  }
-  if (typeof schema.additionalProperties === 'object' && schema.additionalProperties) {
-    convertSchemaTo31(schema.additionalProperties)
+    schema.anyOf = [inner, { type: 'null' }]
   }
 }
 
@@ -1267,58 +1400,53 @@ interface TAuthTransportDeclaration {
   cookie?: { name: string; description?: string }
 }
 
-function collectSchemesFromTransports(
-  transports: TAuthTransportDeclaration,
+/**
+ * Names the scheme in `schemes`: `baseName`, suffixed when it already stands for another
+ * credential (e.g. a different header). For the same credential the existing definition wins —
+ * a manual one from the options may say more.
+ */
+function registerScheme(
+  baseName: string,
+  scheme: TSwaggerSecurityScheme,
   schemes: Record<string, TSwaggerSecurityScheme>,
-) {
-  if (transports.bearer) {
-    schemes.bearerAuth = {
-      type: 'http',
-      scheme: 'bearer',
-      ...(transports.bearer.format ? { bearerFormat: transports.bearer.format } : {}),
-      ...(transports.bearer.description ? { description: transports.bearer.description } : {}),
-    }
+): string {
+  const credential = (s: TSwaggerSecurityScheme) =>
+    s.type === 'http'
+      ? `http ${s.scheme.toLowerCase()}`
+      : s.type === 'apiKey'
+        ? `${s.in} ${s.in === 'header' ? s.name.toLowerCase() : s.name}`
+        : s.type
+  let name = baseName
+  for (let i = 1; schemes[name] && credential(schemes[name]) !== credential(scheme); i++) {
+    name = `${baseName}_${i}`
   }
-  if (transports.basic) {
-    schemes.basicAuth = {
-      type: 'http',
-      scheme: 'basic',
-      ...(transports.basic.description ? { description: transports.basic.description } : {}),
-    }
-  }
-  if (transports.apiKey) {
-    schemes.apiKeyAuth = {
-      type: 'apiKey',
-      name: transports.apiKey.name,
-      in: transports.apiKey.in,
-      ...(transports.apiKey.description ? { description: transports.apiKey.description } : {}),
-    }
-  }
-  if (transports.cookie) {
-    schemes.cookieAuth = {
-      type: 'apiKey',
-      name: transports.cookie.name,
-      in: 'cookie',
-      ...(transports.cookie.description ? { description: transports.cookie.description } : {}),
-    }
-  }
+  schemes[name] = { ...scheme, ...schemes[name] }
+  return name
 }
 
+/** Registers the schemes of one guard's transports; returns the requirements they stand for (OR). */
 function transportsToSecurityRequirement(
   transports: TAuthTransportDeclaration,
+  schemes: Record<string, TSwaggerSecurityScheme>,
 ): TSwaggerSecurityRequirement[] {
+  const { bearer, basic, apiKey, cookie } = transports
   const requirements: TSwaggerSecurityRequirement[] = []
-  if (transports.bearer) {
-    requirements.push({ bearerAuth: [] })
+  const add = (baseName: string, scheme: TSwaggerSecurityScheme, description?: string) => {
+    const described = description ? { ...scheme, description } : scheme
+    requirements.push({ [registerScheme(baseName, described, schemes)]: [] })
   }
-  if (transports.basic) {
-    requirements.push({ basicAuth: [] })
+  if (bearer) {
+    const format = bearer.format ? { bearerFormat: bearer.format } : {}
+    add('bearerAuth', { type: 'http', scheme: 'bearer', ...format }, bearer.description)
   }
-  if (transports.apiKey) {
-    requirements.push({ apiKeyAuth: [] })
+  if (basic) {
+    add('basicAuth', { type: 'http', scheme: 'basic' }, basic.description)
   }
-  if (transports.cookie) {
-    requirements.push({ cookieAuth: [] })
+  if (apiKey) {
+    add('apiKeyAuth', { type: 'apiKey', name: apiKey.name, in: apiKey.in }, apiKey.description)
+  }
+  if (cookie) {
+    add('cookieAuth', { type: 'apiKey', name: cookie.name, in: 'cookie' }, cookie.description)
   }
   return requirements
 }
@@ -1340,8 +1468,7 @@ function applyAuthTransports(
   const list = Array.isArray(transports) ? transports : [transports]
   let combined: TSwaggerSecurityRequirement[] = [{}]
   for (const entry of list) {
-    collectSchemesFromTransports(entry, schemes)
-    const requirements = transportsToSecurityRequirement(entry)
+    const requirements = transportsToSecurityRequirement(entry, schemes)
     if (requirements.length === 0) {
       continue
     }
