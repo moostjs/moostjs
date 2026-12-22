@@ -130,6 +130,10 @@ export class MoostCli implements TMoostAdapter<TCliHandlerMeta> {
     this.moost = moost
     // warns when another app already routes through the same (by default the global) Wooks
     claimWooks(moost, this.cliApp.getWooks(), this.name, { created: this.createdApp })
+  }
+
+  /** Runs the command: after every adapter's `onInit`, so a command can use any of them. */
+  onReady() {
     const boolean = Object.entries(this.optionTypes)
       .filter(([_key, val]) => val.length === 1 && val[0] === Boolean)
       .map(([key, _val]) => key)
@@ -208,8 +212,8 @@ export class MoostCli implements TMoostAdapter<TCliHandlerMeta> {
           if (!this.optionTypes[key]) {
             this.optionTypes[key] = []
           }
-          if (!this.optionTypes[key].includes(o.type!)) {
-            this.optionTypes[key].push(o.type!)
+          if (o.type && !this.optionTypes[key].includes(o.type)) {
+            this.optionTypes[key].push(o.type)
           }
         }
       })
