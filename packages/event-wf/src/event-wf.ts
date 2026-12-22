@@ -81,18 +81,6 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
     this.wfApp.attachCleanup(releaseRunScope)
   }
 
-  async onNotFound() {
-    return defineMoostEventHandler({
-      loggerTitle: LOGGER_TITLE,
-      getIterceptorHandler: () => this.moost?.getGlobalInterceptorHandler(),
-      getControllerInstance: () => this.moost,
-      callControllerMethod: () => new Error('WF Handler not found'),
-      logErrors: this.debug,
-      targetPath: '',
-      handlerType: '__SYSTEM__',
-    })()
-  }
-
   protected moost?: Moost
 
   protected toInit: (() => void)[] = []
@@ -235,10 +223,12 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
         controllerMethod: opts.method,
         controllerName: opts.controllerName,
         resolveArgs: opts.resolveArgs,
+        logErrors: this.debug,
         manualUnscope: true,
         targetPath,
         controllerPrefix: opts.prefix,
         handlerType: handler.type,
+        throwErrorResponse: true,
       })
 
       if (handler.type === 'WF_STEP') {
