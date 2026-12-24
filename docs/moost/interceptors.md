@@ -86,7 +86,7 @@ Throw an error, or call `reply()` with an `Error`. Both refuse the event, whatev
 | Event | What the caller sees |
 |---|---|
 | HTTP request | the error answer |
-| HTTP `@Upgrade` (start of a WebSocket) | the connection is closed without an answer |
+| HTTP `@Upgrade` (start of a WebSocket) | the HTTP status of your error; a web page only sees that the connection failed |
 | WebSocket `@Connect` | the connection is closed |
 | WebSocket `@Message` | an error reply, if the message has an `id` |
 | Workflow step or flow | `start()` or `resume()` rejects, no further step runs |
