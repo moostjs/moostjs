@@ -2,7 +2,7 @@ import { createProvideRegistry } from '@prostojs/infact'
 import type { TWooksWsOptions } from '@wooksjs/event-ws'
 import { createWsApp, WooksWs } from '@wooksjs/event-ws'
 import type { Moost, TConsoleBase, TMoostAdapter, TMoostAdapterOptions, TMoostHandler } from 'moost'
-import { claimWooks, defineMoostEventHandler, MOOST_ADAPTER_BRAND } from 'moost'
+import { answeredPath, claimWooks, defineMoostEventHandler, MOOST_ADAPTER_BRAND } from 'moost'
 
 /** Handler metadata for routed WebSocket message events. */
 export interface TWsMessageHandlerMeta {
@@ -176,6 +176,7 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
           ? opts.method
           : ''
     const targetPath = `${`${opts.prefix || ''}/${path}`.replaceAll(/\/\/+/g, '/')}`
+    const route = answeredPath(targetPath)
 
     const fn = defineMoostEventHandler({
       loggerTitle: LOGGER_TITLE,
@@ -184,7 +185,7 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
       controllerMethod: opts.method,
       controllerName: opts.controllerName,
       resolveArgs: opts.resolveArgs,
-      targetPath,
+      targetPath: route,
       controllerPrefix: opts.prefix,
       handlerType: handler.type,
       throwErrorResponse: true,
@@ -192,8 +193,8 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
 
     this.wsApp.onMessage(event, targetPath, fn)
 
-    opts.logHandler(`${__DYE_CYAN__}(ws:${event})${__DYE_GREEN__}${targetPath}`)
-    opts.register(handler, targetPath, [])
+    opts.logHandler(`${__DYE_CYAN__}(ws:${event})${__DYE_GREEN__}${route}`)
+    opts.register(handler, route, [])
   }
 
   protected bindConnectHandler<T extends object>(

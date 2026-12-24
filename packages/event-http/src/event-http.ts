@@ -24,6 +24,7 @@ import type {
   TMoostMetadata,
 } from 'moost'
 import {
+  answeredPath,
   claimWooks,
   current,
   defineMoostEventHandler,
@@ -466,6 +467,8 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
         path.endsWith('//') ? '/' : ''
       }` // explicit double slash "//" -> force url to end with slash
 
+      const route = answeredPath(targetPath)
+
       const isUpgrade = handler.method === 'UPGRADE'
       fn = defineMoostEventHandler({
         loggerTitle: LOGGER_TITLE,
@@ -482,7 +485,7 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
         // nothing answers an upgrade with an Error value: thrown, it closes the socket
         throwErrorResponse: isUpgrade,
         hooks: isUpgrade ? undefined : holdScopeUntilResponseCloses,
-        targetPath,
+        targetPath: route,
         controllerPrefix: opts.prefix,
         handlerType: handler.type,
       })
@@ -507,7 +510,7 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
         }
       }
 
-      opts.logHandler(`${__DYE_CYAN__}(${handler.method})${__DYE_GREEN__}${targetPath}`)
+      opts.logHandler(`${__DYE_CYAN__}(${handler.method})${__DYE_GREEN__}${route}`)
       const args = routerBinding.getArgs()
       const params: Record<string, string> = {}
       args.forEach((a) => (params[a] = `{${a}}`))

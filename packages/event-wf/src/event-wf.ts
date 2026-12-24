@@ -12,6 +12,7 @@ import type {
 import { createWfApp, handleWfOutletRequest, mintWfToken, WooksWf } from '@wooksjs/event-wf'
 import type { EventContext, Moost, TMoostAdapter, TMoostAdapterOptions } from 'moost'
 import {
+  answeredPath,
   claimWooks,
   defineMoostEventHandler,
   getMoostInfact,
@@ -215,6 +216,7 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
       const targetPath = `${`${opts.prefix || ''}/${path}`.replaceAll(/\/\/+/g, '/')}${
         path.endsWith('//') ? '/' : ''
       }` // explicit double slash "//" -> force url to end with slash
+      const route = answeredPath(targetPath)
 
       fn = defineMoostEventHandler({
         loggerTitle: LOGGER_TITLE,
@@ -225,7 +227,7 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
         resolveArgs: opts.resolveArgs,
         logErrors: this.debug,
         manualUnscope: true,
-        targetPath,
+        targetPath: route,
         controllerPrefix: opts.prefix,
         handlerType: handler.type,
         throwErrorResponse: true,
@@ -264,7 +266,7 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
           }
         }
         this.wfApp.step(targetPath, { handler: stepHandler as TStepHandler<any, any, any> })
-        opts.logHandler(`${__DYE_CYAN__}(${handler.type})${__DYE_GREEN__}${targetPath}`)
+        opts.logHandler(`${__DYE_CYAN__}(${handler.type})${__DYE_GREEN__}${route}`)
       } else {
         const mate = getWfMate()
         let wfSchema = mate.read(opts.fakeInstance, opts.method as string)?.wfSchema
@@ -277,14 +279,14 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
           // so we have to provide Moost as controller for now
           // so we can use controller context and instantiate moost-level singletones
           // even before real controller is instantiated
-          setControllerContext(this.moost!, 'bindHandler' as keyof typeof this.moost, targetPath, {
+          setControllerContext(this.moost!, 'bindHandler' as keyof typeof this.moost, route, {
             prefix: opts.prefix,
           })
           return fn()
         }) as () => void
         this.toInit.push(() => {
           this.wfApp.flow(targetPath, wfSchema || [], opts.prefix === '/' ? '' : opts.prefix, _fn)
-          opts.logHandler(`${__DYE_CYAN__}(${handler.type})${__DYE_GREEN__}${targetPath}`)
+          opts.logHandler(`${__DYE_CYAN__}(${handler.type})${__DYE_GREEN__}${route}`)
         })
       }
     }

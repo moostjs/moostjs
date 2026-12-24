@@ -44,12 +44,21 @@ export interface TMoostEventHandlerOptions<T> {
     init?: (opts: TMoostEventHandlerHookOptions<T>) => unknown
     end?: (opts: TMoostEventHandlerHookOptions<T>) => unknown
   }
+  /** The route shown in logs, spans and by `useControllerContext().getRoute()` */
   targetPath: string
   controllerPrefix?: string
   handlerType: string
 }
 
 const noop = () => {}
+
+/**
+ * The path the router answers for a handler registered at `path`: it drops one slash at the end,
+ * so `/todos/` answers `/todos`, and `/todos//` answers `/todos/`.
+ */
+export function answeredPath(path: string): string {
+  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path
+}
 
 /**
  * The hook options of one event. `logger` is a prototype getter: the topic logger is only
