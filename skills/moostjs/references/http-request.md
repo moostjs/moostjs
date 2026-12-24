@@ -23,6 +23,7 @@ Resolver decorators for incoming HTTP requests. Usable as **parameter** or **pro
 | `@Header(name)` | header (name must be lowercase) | `@moostjs/event-http` |
 | `@Cookie(name)` | cookie value | `@moostjs/event-http` |
 | `@Body()` | parsed body (JSON/form/text) | `@moostjs/event-http` |
+| `@UploadedFile()` / `@FormParts()` / `@BodyStream()` | streamed upload, see [below](#file-uploads-streamed-never-whole-in-memory) | `@moostjs/event-http` |
 | `@RawBody()` | raw `Buffer` | `@moostjs/event-http` |
 | `@Authorization(field)` | `'username'`/`'password'`/`'bearer'`/`'raw'`/`'type'` | `@moostjs/event-http` |
 | `@Url()` | URL string | `@moostjs/event-http` |
@@ -65,6 +66,31 @@ upload(@RawBody() raw: Buffer) {}
 ```
 
 `@Body()` uses `@wooksjs/http-body`, auto-detects JSON / form-encoded / text.
+
+### File uploads (streamed, never whole in memory)
+
+`@Body()`/`@RawBody()` buffer; for files use:
+
+| Parameter decorator | Value | Errors |
+| --- | --- | --- |
+| `@UploadedFile(field \| { field?, maxSize?, readTimeoutMs? })` | `BodyPart`: the first file (or `field`'s) of a form, or the raw body itself | 400 none, 413 size, 408 stalled client |
+| `@FormParts({ maxSize?, maxPartSize?, maxParts?, readTimeoutMs? })` | `AsyncIterable<BodyPart>`: fields + files in the client's order | + 415 not `multipart/form-data` |
+| `@BodyStream({ maxSize?, readTimeoutMs? })` | Node `Readable` | 413, 408 |
+
+```ts
+@Post('documents')
+async upload(@UploadedFile({ maxSize: 50 * 1024 * 1024 }) file: BodyPart) {
+  const id = randomUUID()
+  return { id, bytes: await file.saveTo(join(UPLOADS, id)), name: file.filename }
+}
+```
+
+- `BodyPart` (class, `@moostjs/event-http`): `name`, `filename?`, `contentType`, `stream`, `text(maxSize = 1 MB)`, `saveTo(path)` → bytes (temp file + rename: no partial file). `filename` is `undefined` for a text field, `''` for an empty file input: test `if (part.filename)`.
+- `maxSize` default = the body limit (`maxInflated`, 10 MB, `@BodySizeLimit`); set it for real uploads.
+- `filename`/`contentType` are client input: never a path, never proof of type.
+- Node's `server.requestTimeout` (300 s) ends longer uploads: `http.getHttpApp().getServer()!.requestTimeout = 0`.
+- Guards and interceptors' `before` run before a byte is read. Parameters only (not controller properties).
+- `@FormParts()`: consume a part before asking for the next; unread parts are skipped. The body can be streamed once.
 
 ## @Authorization
 

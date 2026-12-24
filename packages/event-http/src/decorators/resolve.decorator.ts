@@ -1,4 +1,7 @@
-import type { TCookieAttributes as TCookieAttributesRequired } from '@wooksjs/event-http'
+import type {
+  TBodyStreamOptions,
+  TCookieAttributes as TCookieAttributesRequired,
+} from '@wooksjs/event-http'
 import {
   useAuthorization,
   useCookies,
@@ -7,6 +10,7 @@ import {
   useResponse,
   useUrlParams,
 } from '@wooksjs/event-http'
+import type { TFileOptions, TPartsOptions } from '@wooksjs/http-body'
 import { useBody } from '@wooksjs/http-body'
 import type { TObject } from 'moost'
 import { getMoostMate, Resolve } from 'moost'
@@ -309,6 +313,64 @@ export function Body() {
  */
 export function RawBody() {
   return Resolve(() => useBody().rawBody(), 'body')
+}
+
+/**
+ * The one uploaded file, read from the client as you consume it: the first file of a form (or that
+ * of `field`), or the whole body when the client sent the file itself. A form without it is a 400.
+ *
+ * Larger than `maxSize` is a 413 (default: the body size limit, see `@BodySizeLimit`). Guards run
+ * before anything is read.
+ *
+ * @decorator
+ * @param opts - Name of the form field, or options (`field`, `maxSize`, `readTimeoutMs`)
+ * @paramType BodyPart
+ *
+ * @example
+ * ```ts
+ * @Post('documents')
+ * async upload(@UploadedFile({ maxSize: 50_000_000 }) file: BodyPart) {
+ *   const id = randomUUID()
+ *   return { id, bytes: await file.saveTo(join(UPLOADS, id)), name: file.filename }
+ * }
+ * ```
+ */
+export function UploadedFile(opts?: string | TFileOptions): ParameterDecorator {
+  const options = typeof opts === 'string' ? { field: opts } : opts
+  return getMoostMate().apply(
+    getMoostMate().decorate('paramSource', 'FILE'),
+    getMoostMate().decorate('paramName', options?.field ?? 'file'),
+    Resolve(() => useBody().file(options), 'file'),
+  )
+}
+
+/**
+ * The fields and files of a `multipart/form-data` body, one after the other, as they arrive.
+ * Any other content type is a 415.
+ *
+ * @decorator
+ * @param opts - Limits (`maxSize`, `maxPartSize`, `maxParts`, `readTimeoutMs`)
+ * @paramType AsyncIterable<BodyPart>
+ */
+export function FormParts(opts?: TPartsOptions): ParameterDecorator {
+  return getMoostMate().apply(
+    getMoostMate().decorate('paramSource', 'FORM_PARTS'),
+    Resolve(() => useBody().parts(opts), 'parts'),
+  )
+}
+
+/**
+ * The request body as a stream, for bodies too large to keep in memory.
+ *
+ * @decorator
+ * @param opts - `maxSize` (default: the body size limit) and `readTimeoutMs`
+ * @paramType Readable
+ */
+export function BodyStream(opts?: TBodyStreamOptions): ParameterDecorator {
+  return getMoostMate().apply(
+    getMoostMate().decorate('paramSource', 'BODY_STREAM'),
+    Resolve(() => useRequest().bodyStream(opts), 'body'),
+  )
 }
 
 /** Reactive ref for reading/writing the response status code. */

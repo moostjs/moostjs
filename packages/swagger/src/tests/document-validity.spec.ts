@@ -2,12 +2,15 @@
 import {
   All,
   Authenticate,
+  BodyStream,
   defineAuthGuard,
+  FormParts,
   Get,
   MoostHttp,
   Post,
   Query,
   Upgrade,
+  UploadedFile,
 } from '@moostjs/event-http'
 import { clearGlobalWooks, Controller, Id, Moost, Optional, Param } from 'moost'
 import { describe, expect, it } from 'vitest'
@@ -153,6 +156,53 @@ describe('bodies and examples', () => {
     expect(paths['/users/example'].get.responses?.[200].content['*/*']).toEqual({
       schema: { $ref: '#/components/schemas/User' },
       example: { name: 'Alice' },
+    })
+  })
+})
+
+describe('uploads', () => {
+  const FILE = { type: 'string', format: 'binary' }
+
+  @Controller('uploads')
+  class UploadsController {
+    @Post('one')
+    one(@UploadedFile() _file: unknown) {}
+
+    @Post('named')
+    named(@UploadedFile({ field: 'document' }) _file: unknown) {}
+
+    @Post('parts')
+    parts(@FormParts() _parts: unknown) {}
+
+    @Post('stream')
+    stream(@BodyStream() _body: unknown) {}
+
+    @Post('described')
+    @SwaggerRequestBody({ contentType: 'multipart/form-data', response: obj({ title: STRING }) })
+    described(@FormParts() _parts: unknown) {}
+  }
+
+  it('documents the body of @UploadedFile, @FormParts and @BodyStream', async () => {
+    const { paths } = await specOf([UploadsController])
+    const body = (path: string) => paths[`/uploads/${path}`].post.requestBody
+    const fileOf = (field: string) => ({
+      'multipart/form-data': {
+        schema: { type: 'object', properties: { [field]: FILE }, required: [field] },
+      },
+      'application/octet-stream': { schema: FILE },
+    })
+    expect(body('one')).toEqual({ required: true, content: fileOf('file') })
+    expect(body('named')).toEqual({ required: true, content: fileOf('document') })
+    expect(body('parts')?.content).toEqual({
+      'multipart/form-data': { schema: { type: 'object' } },
+    })
+    expect(body('stream')?.content).toEqual({ 'application/octet-stream': { schema: FILE } })
+  })
+
+  it('keeps the schema of @SwaggerRequestBody', async () => {
+    const { paths } = await specOf([UploadsController])
+    expect(paths['/uploads/described'].post.requestBody?.content).toEqual({
+      'multipart/form-data': { schema: { type: 'object', properties: { title: STRING } } },
     })
   })
 })

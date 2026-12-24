@@ -507,6 +507,13 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
             }
           }
         }
+        const upload = uploadContent(paramMeta.paramSource, paramMeta.paramName)
+        if (upload) {
+          for (const [contentType, schema] of Object.entries(upload)) {
+            bodyContent[contentType] ??= { schema }
+          }
+          reqBodyRequired = true
+        }
         if (paramMeta.paramSource === 'BODY') {
           const ensured = ensureSchema(paramMeta.type)
           const schema = toSchemaOrRef(ensured)
@@ -694,6 +701,32 @@ function toSchemaOrRef(result?: SchemaEnsureResult): TSwaggerSchema | undefined 
     return { $ref: result.ref }
   }
   return cloneSchema(result.schema)
+}
+
+/** The request body of a parameter that reads an upload; a content type set by decorator wins. */
+function uploadContent(
+  source: string | undefined,
+  name: string | undefined,
+): Record<string, TSwaggerSchema> | undefined {
+  const file = (): TSwaggerSchema => ({ type: 'string', format: 'binary' })
+  if (source === 'BODY_STREAM') {
+    return { 'application/octet-stream': file() }
+  }
+  if (source === 'FORM_PARTS') {
+    return { 'multipart/form-data': { type: 'object' } }
+  }
+  if (source === 'FILE') {
+    const field = name || 'file'
+    return {
+      'multipart/form-data': {
+        type: 'object',
+        properties: { [field]: file() },
+        required: [field],
+      },
+      'application/octet-stream': file(),
+    }
+  }
+  return undefined
 }
 
 function inferBodyContentType(schema: TSwaggerSchema, resolved?: TSwaggerSchema) {

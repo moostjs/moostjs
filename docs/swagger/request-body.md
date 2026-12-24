@@ -116,9 +116,18 @@ export type Pet = Dog | Cat
 
 This works at any nesting depth — array items, object properties, etc. — so `Pet[]` correctly references the same `Dog` and `Cat` component schemas. See [Schemas & Types](/swagger/schemas#defs-hoisting) for more details.
 
-## Form data
+## File uploads
 
-For `multipart/form-data` uploads, use `@SwaggerRequestBody` with the appropriate content type:
+The [upload decorators](/webapp/request#file-uploads) describe their body themselves:
+
+| Parameter | Documented as |
+|---|---|
+| `@UploadedFile()` | `multipart/form-data` with a binary field `file`, or `application/octet-stream` |
+| `@UploadedFile('document')` | The same, with the field `document` |
+| `@BodyStream()` | `application/octet-stream` |
+| `@FormParts()` | `multipart/form-data`, an object without named fields |
+
+The fields of `@FormParts()` are not known to the generator. Name them with `@SwaggerRequestBody`:
 
 ```ts
 @SwaggerRequestBody({
@@ -132,5 +141,5 @@ For `multipart/form-data` uploads, use `@SwaggerRequestBody` with the appropriat
   },
 })
 @Post('upload')
-upload(@Body() body: unknown) { /* ... */ }
+upload(@FormParts() parts: AsyncIterable<BodyPart>) { /* ... */ }
 ```

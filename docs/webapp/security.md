@@ -59,6 +59,8 @@ export class UploadController {
 
 These decorators work on both handlers and controllers. When applied to a controller, all handlers inherit the limits. They act on HTTP events only — CLI, workflow and WebSocket events of the same controller are skipped (so are the global helpers below).
 
+For file uploads, set `maxSize` on the [upload decorator](./request#file-uploads) itself: the file is then never held in memory.
+
 ## Global interceptors
 
 For organization-wide policies applied through code (e.g., from a shared library), use the global interceptor helpers:

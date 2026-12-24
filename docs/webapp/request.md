@@ -99,6 +99,115 @@ upload(@RawBody() raw: Buffer) {
 }
 ```
 
+## File uploads
+
+`@Body()` and `@RawBody()` hold the whole body in memory. For files, use `@UploadedFile()`: the file is read as you save it, only as fast as you write it.
+
+```ts
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { BodyPart, Post, UploadedFile } from '@moostjs/event-http'
+import { Controller } from 'moost'
+
+const UPLOADS = '/var/data/uploads'
+
+@Controller('documents')
+export class DocumentController {
+    @Post('')
+    async upload(@UploadedFile({ maxSize: 50 * 1024 * 1024 }) file: BodyPart) {
+        const id = randomUUID()
+        const bytes = await file.saveTo(join(UPLOADS, id))
+        return { id, bytes, name: file.filename, type: file.contentType }
+    }
+}
+```
+
+The endpoint takes both ways a client sends a file:
+
+```ts
+await fetch('/documents', { method: 'POST', body: file }) // the file is the body
+
+const form = new FormData() // or an HTML form with enctype="multipart/form-data"
+form.append('document', file)
+await fetch('/documents', { method: 'POST', body: form })
+```
+
+Of a form, you get the first file, or that of a field you name: `@UploadedFile('document')`. A form without it is a `400`; other fields are not read.
+
+Guards run first: a request they refuse is answered before its file is read.
+
+### A `BodyPart`
+
+| Member | |
+|---|---|
+| `saveTo(path)` | Writes a file, resolves to its size in bytes. A refused or broken upload leaves no file behind |
+| `text(maxSize?)` | The content as a string; more than `maxSize` bytes (1 000 000) is a `413` |
+| `stream` | The content as a Node `Readable`, for example to send it on to object storage |
+| `filename` | The name the client sent; `undefined` for a text field or when the file is the body, `''` for a file input left empty |
+| `contentType` | The type the client declared |
+| `name` | The form field (`''` when the file is the body) |
+
+::: warning
+`filename` and `contentType` are whatever the client sent. Do not use `filename` as a path, and check the content if its type matters.
+:::
+
+### Fields and several files
+
+`@FormParts()` gives the fields and files of a form one after the other, in the order the client sent them. Read a part before you go on to the next one; a part you do not read is skipped.
+
+```ts
+@Post('album')
+async album(@FormParts({ maxSize: 200 * 1024 * 1024 }) parts: AsyncIterable<BodyPart>) {
+    const saved: string[] = []
+    let title = ''
+    for await (const part of parts) {
+        if (part.filename) {
+            const id = randomUUID()
+            await part.saveTo(join(UPLOADS, id))
+            saved.push(id)
+        } else if (part.name === 'title') {
+            title = await part.text()
+        }
+    }
+    return { title, saved }
+}
+```
+
+Any other content type than `multipart/form-data` is a `415`.
+
+### The raw stream
+
+`@BodyStream()` gives the body as a Node `Readable`:
+
+```ts
+import type { Readable } from 'node:stream'
+
+@Put('backups/:id')
+async backup(@Param('id') id: string, @BodyStream({ maxSize: 5e9 }) body: Readable) {
+    await storage.put(id, body)
+}
+```
+
+### Limits
+
+| Option | Default | |
+|---|---|---|
+| `maxSize` | `maxInflated` (10 MB) | The whole body, `413` |
+| `maxPartSize` | none | One part (`@FormParts()` only), `413` |
+| `maxParts` | 255 | Number of parts (`@FormParts()` only), `413` |
+| `readTimeoutMs` | `readTimeoutMs` (10 s) | No bytes from the client for this long, `408` |
+
+The defaults are the [body limits](./security) of the app, the controller and the handler. A slow disk or storage does not count towards `readTimeoutMs`.
+
+::: tip Uploads longer than five minutes
+Node itself ends a request that takes longer than `server.requestTimeout`, 300 seconds by default, however steadily it arrives. Raise it (or turn it off with `0`) if clients upload very large files or have slow connections:
+
+```ts
+await http.listen(3000)
+http.getHttpApp().getServer()!.requestTimeout = 0
+```
+:::
+
 ## Authorization header
 
 The `@Authorization` decorator extracts specific parts of the `Authorization` header:
@@ -231,6 +340,9 @@ raw(@Req() request: IncomingMessage) {
 | `@Cookie(name)` | Cookie value | `@moostjs/event-http` |
 | `@Body()` | Parsed request body | `@moostjs/event-http` |
 | `@RawBody()` | Raw body as `Buffer` | `@moostjs/event-http` |
+| `@UploadedFile(field?)` | One uploaded file (`BodyPart`) | `@moostjs/event-http` |
+| `@FormParts(opts?)` | Fields and files of a form (`AsyncIterable<BodyPart>`) | `@moostjs/event-http` |
+| `@BodyStream(opts?)` | The body as a `Readable` | `@moostjs/event-http` |
 | `@Authorization(field)` | Auth header field | `@moostjs/event-http` |
 | `@Url()` | Requested URL | `@moostjs/event-http` |
 | `@Method()` | HTTP method string | `@moostjs/event-http` |
@@ -240,4 +352,4 @@ raw(@Req() request: IncomingMessage) {
 | `@IpList()` | `{ remoteIp, forwarded }` IP object | `@moostjs/event-http` |
 | `@Req()` | Raw `IncomingMessage` | `@moostjs/event-http` |
 
-All resolver decorators can also be used as **property decorators** on `FOR_EVENT`-scoped controllers. See [Dependency Injection](./di) for details.
+Resolver decorators, except the three for [uploads](#file-uploads), can also be used as **property decorators** on `FOR_EVENT`-scoped controllers. See [Dependency Injection](./di) for details.

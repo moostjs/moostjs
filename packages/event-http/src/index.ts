@@ -4,6 +4,7 @@ export * from './event-http'
 export { enableLocalFetch } from './local-fetch'
 export type {
   SecurityHeadersOptions,
+  TBodyStreamOptions,
   TCacheControl,
   TCookieAttributesInput,
   TFetchPeer,
@@ -31,3 +32,5 @@ export {
   useAcceptLanguage,
   useHttpContext,
 } from '@wooksjs/event-http'
+export type { TFileOptions, TPartsLimits, TPartsOptions } from '@wooksjs/http-body'
+export { BodyPart } from '@wooksjs/http-body'

@@ -80,6 +80,7 @@ Moost core decorators feed the spec too: `@Label` → `summary`/schema `title`, 
 
 - Path params from route pattern + `@Param('name')`; query params from `@Query('name')`; whole-`@Query()` object schemas expand each simple property into its own query param.
 - Request body from `@Body()` param type — objects/arrays → `application/json`, primitives → `text/plain`.
+- `@UploadedFile()` → `multipart/form-data` with a binary field (its `field`, else `file`) + `application/octet-stream`; `@BodyStream()` → `application/octet-stream`; `@FormParts()` → `multipart/form-data` object, describe its fields with `@SwaggerRequestBody`.
 - Response schema falls back to the TS return type when no `@SwaggerResponse` covers the success code; with no response at all, the default success status is documented without a schema.
 - `@All()` → `get`/`post`/`put`/`patch`/`delete` operations, minus the methods that have their own route on that path (declaration order irrelevant); `@Upgrade()` routes are left out.
 - Schema resolution: class/instance with `toJsonSchema()` (Atscript DTOs) → named `#/components/schemas/` ref; `[Type]` → array; `String`/`Number`/`Boolean`/`Date` → primitive schemas; plain object → inline schema; zero-arg function → lazy resolution (circular imports); `$defs` hoisted into components, refs rewritten everywhere (also inside hoisted defs). Same name + different definition → `Address`, `Address_1`, …; equal definitions share one component.
