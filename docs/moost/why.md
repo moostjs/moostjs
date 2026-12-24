@@ -36,6 +36,19 @@ The cookies are parsed when you ask for them, not before. The same goes for the 
 
 You write a type once in an [Atscript](https://atscript.dev) file. The same type checks the request, and [Swagger](/swagger/) reads its schema. See [Validation](/validation/).
 
+### The rest of the backend
+
+The packages below come from the same people as Moost, and are made to work with it:
+
+| You need | Package |
+|---|---|
+| Sign-in, sessions, second factor, sign-in with other providers, invites, roles and permissions down to the column | [Aooth](https://aooth.moost.org) |
+| Tables on SQLite, PostgreSQL, MySQL or MongoDB, with schema sync and REST endpoints | [Atscript DB](https://db.atscript.dev) |
+| Forms and tables for Vue and React, from the same types | [Atscript UI](https://ui.atscript.dev) |
+| Background jobs on Redis, with retries, delays and limits | [`@prostojs/redisjm`](https://github.com/prostojs/redisjm) |
+| Processes that wait for people, for hours or days | [Workflows](/wf/) |
+| OpenAPI documents, tracing | [Swagger](/swagger/), [OpenTelemetry](/otel/) |
+
 ### Speed
 
 In our [benchmark](/webapp/benchmarks), Moost serves more requests per second than NestJS on Fastify. Much of this lead comes from requests with a large body and a wrong login: Moost refuses them without reading the body. In the test where each handler also calls Redis, NestJS is slightly ahead if you leave those requests out. So do not choose either of them for speed alone.
@@ -49,7 +62,7 @@ In our [benchmark](/webapp/benchmarks), Moost serves more requests per second th
 
 ## When not to
 
-- **You need many ready-made integrations.** NestJS has [first-party packages](https://docs.nestjs.com/faq/batteries-included) for GraphQL, queues, message brokers, mail and much more. With Moost you connect such libraries yourself.
+- **You need GraphQL or a message broker.** Moost has no adapter for GraphQL, Kafka or RabbitMQ, and no package for email templates or file storage. You connect such libraries yourself, or [write an adapter](/moost/custom-adapters). NestJS has [first-party packages](https://docs.nestjs.com/faq/batteries-included) for them.
 - **You want a big community.** Moost is a small project. You will find few answers, courses or colleagues who know it already.
 - **You cannot turn on the older decorators.** Moost needs the TypeScript options `experimentalDecorators` and `emitDecoratorMetadata`. It does not work with the standard JavaScript decorators.
 - **You deploy to a runtime without Node's modules.** Moost uses `node:async_hooks`, `node:http` and others. It needs Node.js, or a runtime that has these modules too.

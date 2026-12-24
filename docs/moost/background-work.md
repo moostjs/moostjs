@@ -42,7 +42,7 @@ The request is not available inside: `useRequest()` and `useHeaders()` fail. Rea
 The option `logger` sets another [logger](/moost/logging) for this run. The default is `app.getLogger(name)`.
 
 ::: warning This is not a job queue
-Nothing is saved or tried again. If the process crashes, the work is lost. For jobs that must not get lost, use a real queue and stop its consumer in a [`@MoostDispose()`](/moost/app-dispose) method.
+Nothing is saved or tried again. If the process crashes, the work is lost. For jobs that must not get lost, use a real queue, such as [`@prostojs/redisjm`](https://github.com/prostojs/redisjm) on Redis, and stop its consumer in a [`@MoostDispose()`](/moost/app-dispose) method.
 :::
 
 ## Repeat something
