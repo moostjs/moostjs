@@ -21,7 +21,7 @@ Good morning, Robin`
         <div class="inner split">
             <SectionHead
                 title="Save. It is live."
-                line="A new app runs on Vite, and picks up each change without a restart."
+                line="A new HTTP app runs on Vite, and picks up each change without a restart."
                 more="/webapp/vite"
                 about="the Vite plugin"
             />

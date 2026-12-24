@@ -51,7 +51,7 @@ const GROUPS: Array<[title: string, all: string, links: Link[]]> = [
             ['Dependency injection', '/moost/di/'],
             ['Pipes', '/moost/pipes/'],
             ['Your own decorators', '/moost/meta/custom'],
-            ['Errors in every language', '/moost/i18n'],
+            ['Errors in the user’s language', '/moost/i18n'],
             ['Graceful shutdown', '/moost/app-dispose#graceful-shutdown'],
         ],
     ],

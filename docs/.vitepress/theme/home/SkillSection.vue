@@ -28,7 +28,7 @@ async function copy(): Promise<void> {
         <div id="for-llms" class="inner split">
             <SectionHead
                 title="Your AI already speaks it."
-                line="One command teaches it the framework and every adapter."
+                line="One command adds the skill for the framework and every adapter."
             >
                 <a href="https://skills.sh">Agent skills</a>
                 <a href="/llms.txt" target="_self">llms.txt</a>

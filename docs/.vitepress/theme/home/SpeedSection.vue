@@ -18,7 +18,7 @@ const format = (value: number) => value.toLocaleString('en-US')
         <div class="inner split">
             <SectionHead
                 title="Structure that stays light."
-                line="Requests per second, in a mix of 22 routes of a SaaS API."
+                line="Requests per second, for a weighted mix of 20 request kinds on a SaaS API."
                 more="/webapp/benchmarks"
                 about="the benchmark, and where NestJS is faster"
             />
