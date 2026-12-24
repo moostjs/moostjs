@@ -1,160 +1,66 @@
-# Automatic Spans
+# Spans
 
-When `enableOtelForMoost()` is active, every event produces a tree of spans that mirrors Moost's [event lifecycle](/moost/event-lifecycle). No decorators or manual instrumentation are needed — spans are created automatically by the `SpanInjector` context injector.
+Reference of the spans that Moost makes, their names and attributes. The phases are those of the [event lifecycle](/moost/event-lifecycle).
 
-## Span tree
+## The span of the event
 
-Here is the full span hierarchy for a typical HTTP request with one interceptor:
+It covers the whole event. All other spans are below it.
 
-```
-Event:start                                    ← root event span
-  ├─ Interceptors:before                       ← before phase wrapper
-  │    └─ Interceptor:AuthGuard                ← per-interceptor span
-  │         └─ Arguments:resolve               ← interceptor param resolution
-  ├─ Arguments:resolve                         ← handler param resolution
-  ├─ Handler:/users/:id                        ← handler execution
-  └─ Interceptors:after                        ← after phase wrapper
-       └─ Interceptor:AuthGuard                ← per-interceptor span
-            └─ Arguments:resolve               ← interceptor param resolution
-```
+| Event | Name | Example |
+|---|---|---|
+| HTTP request | method and route | `GET /orders/:id` |
+| HTTP request without a matching route | only the method, never the address | `GET` |
+| other events | kind and route | `CLI /orders/show/:id`, `WF /orders/process` |
 
-Each span corresponds to a phase in the [event lifecycle](/moost/event-lifecycle). The root `Event:start` span wraps the entire lifecycle and closes only after all inner phases complete.
+The kind of the span is `SERVER` for HTTP requests and `INTERNAL` for everything else. A request that your code makes inside the process, with [`http.request()`](/webapp/fetch), is `INTERNAL` too, and belongs to the span that is active at that moment. With the [HTTP instrumentation](/otel/http), Moost uses the span of the instrumentation instead of making one.
 
-## Span reference
+| Attribute | Value |
+|---|---|
+| `moost.controller` | name of the class |
+| `moost.handler` | name of the method |
+| `moost.route` | the route, such as `/orders/:id` |
+| `moost.event_type` | `http` (in lower case), `CLI`, `WF` and so on |
+| `moost.handler_label`, `moost.handler_description`, `moost.handler_id` | from `@Label()`, `@Description()` and `@Id()`, if the method has them |
+| `http.route` | only for HTTP: the route, with the path of a [host app](/otel/http#inside-another-server) before it if that is known |
+| `moost.ignore` | `true` if the span is to be [left out](/otel/ignore); otherwise missing |
 
-### Event:start
+A request without a matching route has none of these.
 
-The root span that wraps the entire event lifecycle. Created when an event enters the system.
+## The spans below
 
-| Property | Value |
-|----------|-------|
-| **Name** | Updated to `{EventType} {route}` after the controller is resolved (see [span naming](#span-naming)) |
-| **Kind** | `INTERNAL` |
-| **Attributes** | See [controller attributes](#controller-attributes) below |
-| **Metrics** | Event duration histogram is recorded when this span ends |
+| Name | Covers | Attributes |
+|---|---|---|
+| `Interceptors:before` | all before hooks | |
+| `Interceptors:after` | all after and error hooks | |
+| `Interceptor:KeyGuard` | one hook of one interceptor | `moost.interceptor.stage`: `before`, `after` or `onError` |
+| `Arguments:resolve` | reading the arguments of a handler, or of a hook that has arguments ([pipes](/moost/pipes/)) | |
+| `Handler:/orders/:id` | the handler itself | `moost.controller`, `moost.handler` |
 
-For HTTP events, the root span comes from the OpenTelemetry HTTP instrumentation (`@opentelemetry/instrumentation-http`): the `SpanInjector` attaches to its server span rather than creating a duplicate. Without one it creates its own — a `SERVER` root span without HTTP instrumentation, an `INTERNAL` child for an in-process request — see [HTTP instrumentation](/otel/setup#http-instrumentation). When Moost runs as a middleware of a host app, see [Middleware mode](/otel/setup#middleware-mode).
+A span that has nothing to do is missing: without interceptors there is no `Interceptors:before`, and without arguments no `Arguments:resolve`.
 
-For non-HTTP events (CLI, Workflow), the `SpanInjector` creates a span named `"{EventType} Event"` (e.g. `CLI Event`, `WF Event`).
+An interceptor that is a function has the name of its hook, otherwise it is shown as `Interceptor:<anonymous>`. So give the function a name:
 
-::: info
-The `moost.event_type` attribute value for HTTP events is the lowercase `http`.
-:::
+```ts
+import { defineBeforeInterceptor } from 'moost'
 
-### Interceptors:before
-
-Wraps the entire "before" phase of all interceptors.
-
-| Property | Value |
-|----------|-------|
-| **Name** | `Interceptors:before` |
-| **Kind** | `INTERNAL` |
-| **Contains** | One `Interceptor:{Name}` child span per interceptor |
-
-### Interceptor:{Name}
-
-Created for each individual interceptor's execution. `{Name}` is the interceptor class name (e.g. `Interceptor:AuthGuard`, `Interceptor:LoggingInterceptor`).
-
-| Property | Value |
-|----------|-------|
-| **Name** | `Interceptor:{ClassName}` |
-| **Kind** | `INTERNAL` |
-| **Attribute** | `moost.interceptor.stage` — `'before'`, `'after'`, or `'onError'` |
-| **Contains** | `Arguments:resolve` child span if the interceptor method has parameters |
-
-The same interceptor may appear in both `Interceptors:before` and `Interceptors:after`, distinguished by the `moost.interceptor.stage` attribute.
-
-### Arguments:resolve
-
-Created when handler or interceptor parameters are resolved through the [pipes pipeline](/moost/pipes/).
-
-| Property | Value |
-|----------|-------|
-| **Name** | `Arguments:resolve` |
-| **Kind** | `INTERNAL` |
-
-This span appears:
-- Inside an `Interceptor:{Name}` span when the interceptor's `@Before()`, `@After()`, or `@OnError()` method has decorator-injected parameters (e.g. `@Param()`, `@Body()`, custom resolvers)
-- As a direct child of `Event:start` for the handler method's parameter resolution
-
-### Handler:{path}
-
-Wraps the actual handler method execution.
-
-| Property | Value |
-|----------|-------|
-| **Name** | `Handler:{targetPath}` (e.g. `Handler:/users/:id`) |
-| **Kind** | `INTERNAL` |
-| **Attributes** | `moost.handler` — method name, `moost.controller` — controller class name |
-
-### Interceptors:after
-
-Wraps the "after" phase (or "onError" phase if the handler threw).
-
-| Property | Value |
-|----------|-------|
-| **Name** | `Interceptors:after` |
-| **Kind** | `INTERNAL` |
-| **Contains** | One `Interceptor:{Name}` child span per interceptor with after/error hooks |
-
-## Controller attributes
-
-When a controller and handler are resolved, the `SpanInjector` sets these attributes on the root event span:
-
-| Attribute | Description | Example |
-|-----------|-------------|---------|
-| `moost.controller` | Controller class name | `UsersController` |
-| `moost.handler` | Handler method name | `getUser` |
-| `moost.handler_description` | From `@Description()` decorator | `'Fetch user by ID'` |
-| `moost.handler_label` | From `@Label()` decorator | `'Get User'` |
-| `moost.handler_id` | From `@Id()` decorator | `'users.get'` |
-| `moost.route` | Resolved route path | `/users/:id` |
-| `http.route` | HTTP only: the route, including the mount path of a host app in [middleware mode](/otel/setup#middleware-mode) | `/users/:id` |
-| `moost.event_type` | Event type | `http`, `CLI`, `WF` |
-| `moost.ignore` | Set by `@OtelIgnoreSpan()` | `true` (absent when not ignored) |
-
-## Span naming
-
-The root span is renamed after the controller is resolved to include meaningful route information:
-
-- **HTTP events:** `{HTTP_METHOD} {route}` (e.g. `GET /users/:id`; prefixed with the host's mount path in [middleware mode](/otel/setup#middleware-mode))
-- **Other events:** `{EventType} {route}` (e.g. `CLI users list`, `WF process-order`)
-- **Unmatched HTTP requests (404):** the bare method (e.g. `GET`) — never the raw URL, which would make span names unbounded
-- **Unresolved routes (other events):** `{EventType} <unresolved>`
-
-Routes run inside a running event (`MoostHttp.invoke()`) never rename or re-attribute the calling event's root span and record no event metrics of their own; their lifecycle spans (`Interceptors:before`, `Handler:{path}`, …) appear as children of the caller's span.
-
-## Error handling
-
-When an error occurs at any lifecycle phase:
-
-1. The exception is **recorded** on the active span (`span.recordException(error)`)
-2. The span status is set to `ERROR` with the error message
-3. If the handler returns an `Error` instance (rather than throwing), it is recorded as an exception and sets the `ERROR` status too
-
-## Skipped spans
-
-Span creation is skipped in these cases:
-
-- **`init` events** — Application initialization does not get a root event span
-- **Handlers with `@OtelIgnoreSpan()`** — The lifecycle phase spans (`Interceptors:before`, `Handler:...`, etc.) are skipped entirely; the callback runs without wrapping. The root event span is still created, tagged `moost.ignore: true`, and dropped by the [Moost span processors](/otel/setup#span-processors) before export
-
-For **`WF_STEP`** (workflow steps) and **`__SYSTEM__`** (internal handlers, e.g. the 404 fallback controller), the `SpanInjector` skips only the controller-registration processing — root span renaming and metric attribution — to prevent interference with the parent `WF_FLOW` span. Lifecycle spans are still emitted for them unless `@OtelIgnoreSpan()` applies.
-
-## Example trace
-
-Here is what a trace looks like in Jaeger for a `GET /hello/world` request with a `LoggingInterceptor`:
-
-```
-GET /hello/world                              12.5ms
-├─ Interceptors:before                         0.8ms
-│    └─ Interceptor:LoggingInterceptor         0.3ms  stage=before
-│         └─ Arguments:resolve                 0.1ms
-├─ Arguments:resolve                           0.1ms
-├─ Handler:/hello/:name                        0.2ms  handler=hello controller=App
-└─ Interceptors:after                          0.4ms
-     └─ Interceptor:LoggingInterceptor         0.2ms  stage=after
-          └─ Arguments:resolve                 0.1ms
+export const audit = defineBeforeInterceptor(function audit() {
+  // appears as Interceptor:audit
+})
 ```
 
-Custom span attributes added via `customSpanAttr()` are applied to the Moost-created spans that end after the attribute is set — see [Composables](/otel/composables#customspanattrname-value) for details.
+## Errors
+
+- If something throws, its span gets the status `ERROR`, and the error is recorded with it as an event named `exception`. The same happens if a handler returns an `Error`.
+- The span of the event is marked too, also for an answer such as 404 or 409, unless an interceptor has solved the error.
+- A 404 for an unknown address counts as an error: the span `GET` has the status `ERROR` and the text `Resource Not Found`. Keep that in mind for alarms.
+
+## Special cases
+
+- **Workflows.** The steps of a workflow have no span of the event of their own. Their spans are below the one of the workflow.
+- **`http.invoke()`.** A route that is called [inside a running request](/webapp/fetch) keeps the span of that request. Its `Handler:` span is below the calling handler.
+- **Start of the app.** It makes no span.
+
+## Next steps
+
+- [Your own spans and attributes](/otel/composables)
+- [Metrics](/otel/metrics)

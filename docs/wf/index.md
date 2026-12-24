@@ -1,150 +1,85 @@
-# Getting Started
+# Workflows
 
-This guide walks you through creating your first Moost workflow — a simple order processing pipeline with three linear steps.
+A workflow is a process made of small steps. It can stop in the middle, wait for a person or another system, and go on later: a checkout, a sign-up, an approval, a password recovery.
 
-## Installation
+You write each step as a method and list the steps in the order they run. Moost runs them, skips or repeats steps by the conditions you give, and hands you the state of a run that waits.
 
-Add the workflow adapter to your Moost project:
+```ts
+import { Controller } from 'moost'
+import { Step, Workflow, WorkflowParam, WorkflowSchema } from '@moostjs/event-wf'
 
-::: code-group
-```bash [npm]
-npm install @moostjs/event-wf
+interface OrderContext {
+  total: number
+  approved?: boolean
+}
+
+@Controller('orders')
+export class OrderFlow {
+  @Workflow('checkout')
+  @WorkflowSchema<OrderContext>([
+    { id: 'approve', condition: (order) => order.total > 1000 },
+    { break: (order) => order.approved === false }, // refused: end here
+    'charge',
+  ])
+  checkout() {}
+
+  @Step('approve')
+  approve(
+    @WorkflowParam('context') order: OrderContext,
+    @WorkflowParam('input') input?: { approved: boolean },
+  ) {
+    if (!input) return { inputRequired: 'Is this order approved?' } // wait for an answer
+    order.approved = input.approved
+  }
+
+  @Step('charge')
+  charge(@WorkflowParam('context') order: OrderContext) {
+    console.log(`Charging ${order.total}`)
+  }
+}
 ```
-```bash [pnpm]
-pnpm add @moostjs/event-wf
-```
-:::
 
-### AI Agent Skill (Optional)
+A small order is charged at once. A large one waits in `approve` until somebody answers, which may be a week later. If the answer is no, the run ends and nothing is charged.
 
-Install the unified Moost AI skill for context-aware assistance in AI coding agents (Claude Code, Cursor, etc.):
+## The words
+
+| Word | Meaning |
+|---|---|
+| **Step** | One piece of work: a method with `@Step`. |
+| **Schema** | The list of steps with their conditions and loops. |
+| **Context** | One object with the data of a run. Every step can read and change it. |
+| **Input** | The answer a waiting step gets when the run goes on. |
+| **State** | What you store while a run waits: the context and the place in the schema. |
+
+## When to use one
+
+Use a workflow when a process waits for answers, when its order depends on data, or when several processes share the same steps.
+
+Do not use one for work that runs from start to end in one go: an ordinary function is simpler. A workflow is also not a job queue:
+
+- Nothing continues a waiting run by itself. Your code, or a request, resumes it.
+- The state is handed out only when a run waits. If the process stops while steps are running, that run is lost.
+
+## Install
 
 ```bash
-npx skills add moostjs/moostjs
+npm install @moostjs/event-wf
 ```
 
-## Define a Workflow Controller
+Or start with a project that has it: `npm create moost@latest shop -- --http --wf`.
 
-Create a controller with a workflow entry point and its steps:
+## Pages
 
-```ts
-// src/order.controller.ts
-import { Controller, Injectable } from 'moost'
-import {
-  Step,
-  Workflow,
-  WorkflowParam,
-  WorkflowSchema,
-} from '@moostjs/event-wf'
-
-interface TOrderContext {
-  orderId: string
-  validated: boolean
-  charged: boolean
-  shipped: boolean
-}
-
-@Injectable('FOR_EVENT')
-@Controller()
-export class OrderController {
-  @WorkflowParam('context')
-  ctx!: TOrderContext
-
-  @Workflow('process-order') // [!code focus]
-  @WorkflowSchema<TOrderContext>([ // [!code focus]
-    'validate', // [!code focus]
-    'charge', // [!code focus]
-    'ship', // [!code focus]
-  ]) // [!code focus]
-  processOrder() {}
-
-  @Step('validate') // [!code focus]
-  validate() {
-    console.log(`Validating order ${this.ctx.orderId}`)
-    this.ctx.validated = true
-  }
-
-  @Step('charge') // [!code focus]
-  charge() {
-    console.log(`Charging for order ${this.ctx.orderId}`)
-    this.ctx.charged = true
-  }
-
-  @Step('ship') // [!code focus]
-  ship() {
-    console.log(`Shipping order ${this.ctx.orderId}`)
-    this.ctx.shipped = true
-  }
-}
-```
-
-A few things to notice:
-
-- `@Workflow('process-order')` marks the method as a workflow entry point with the ID `process-order`
-- `@WorkflowSchema` defines the step execution order — here it's a simple linear sequence
-- `@Step('validate')` registers a method as a workflow step that can be referenced in schemas
-- `@WorkflowParam('context')` injects the shared workflow context into a class property
-- The entry point method body is empty — all logic lives in the steps
-
-## Register the Adapter
-
-Wire up the workflow adapter in your application entry point:
-
-```ts
-// src/main.ts
-import { Moost } from 'moost'
-import { MoostWf } from '@moostjs/event-wf'
-import { OrderController } from './order.controller'
-
-const app = new Moost()
-
-const wf = new MoostWf() // [!code focus]
-app.adapter(wf) // [!code focus]
-
-app.registerControllers(OrderController)
-
-await app.init()
-
-// Start the workflow // [!code focus]
-const result = await wf.start('process-order', { // [!code focus]
-  orderId: 'ORD-001', // [!code focus]
-  validated: false, // [!code focus]
-  charged: false, // [!code focus]
-  shipped: false, // [!code focus]
-}) // [!code focus]
-
-console.log(result.finished) // true
-console.log(result.state.context)
-// { orderId: 'ORD-001', validated: true, charged: true, shipped: true }
-```
-
-`wf.start()` takes a schema ID and an initial context object. It returns a `TFlowOutput` with the final state.
-
-## Understanding the Output
-
-Every `start()` or `resume()` call returns a `TFlowOutput` object:
-
-```ts
-{
-  finished: true,        // workflow completed all steps
-  state: {
-    schemaId: '/process-order', // flows register under the controller prefix + path
-    context: { orderId: 'ORD-001', validated: true, charged: true, shipped: true },
-    indexes: [],         // [] on completion; mid-schema position when paused
-  },
-  stepId: 'ship',        // last executed step
-}
-```
-
-Key fields:
-- **`finished`** — `true` if the workflow ran to completion
-- **`state`** — serializable snapshot (schema ID, context, step position)
-- **`inputRequired`** — present when the workflow paused because a step needs input (`finished` is `false` and a `resume` function is attached) — see [Pause & Resume](/wf/pause-resume)
-
-## What's Next?
-
-You've built a linear workflow. From here, explore:
-
-- [**Steps**](/wf/steps) — accessing context, input, and parametric paths
-- [**Schemas & Flow Control**](/wf/schemas) — conditions, loops, and branching
-- [**Pause & Resume**](/wf/pause-resume) — pausing for user input and resuming later
+- [Quick Start](./quick-start): an order that waits for an address, from an empty folder.
+- [Steps](./steps): read the context and the input, share steps, what a step may return.
+- [Schemas](./schemas): conditions, loops, groups, an early end.
+- [Pause and resume](./pause-resume): wait for an answer, store the state, go on.
+- [Errors and retries](./errors): fail a run, or let a failed step run again.
+- [Start from HTTP or the CLI](./http): call a workflow from a route or a command.
+- [Forms over HTTP](./forms): a process of several forms on one route.
+- [Email links](./email-links): password recovery, invitations, approvals, codes.
+- [Store paused state](./state): Redis or a database, expiry, revoking a link.
+- [Restrict a trigger](./access): which workflows a route may start or resume.
+- [Watch runs](./spies): log and time each step.
+- [Testing](./testing): test a workflow with and without HTTP.
+- [API](./api) and [Outlets API](./outlets-api): every export.

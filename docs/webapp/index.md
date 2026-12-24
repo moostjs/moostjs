@@ -1,96 +1,104 @@
-# Getting Started
+# HTTP
 
-Build an HTTP server with Moost in under a minute.
+`@moostjs/event-http` turns the methods of your controllers into HTTP routes. You describe a route with decorators, take what you need from the request as method parameters, and return the answer.
 
-## Prerequisites
+New to Moost? The [Quick Start](/moost/quick-start) takes you from an empty folder to a running server in five minutes.
 
-- Node.js 20.19+ (or 22.12+) — required by Vite, which powers the dev server
-- npm, pnpm, or yarn
+## Example
 
-## Scaffold a project
-
-```bash
-npm create moost -- --http
-```
-
-Or with a project name:
-
-```bash
-npm create moost my-web-app -- --http
-```
-
-::: tip Other templates
-`npm create moost -- --ssr` scaffolds a fullstack Vue + Moost app with SSR/SPA support. See [Vue + Moost (SSR)](./ssr).
-Other options: `--ws` (WebSocket), `--cli` (CLI app). Run `npm create moost` without flags for interactive mode.
-:::
-
-The scaffolder creates:
-
-```
-my-web-app/
-├── src/
-│   ├── controllers/
-│   │   └── app.controller.ts
-│   └── main.ts
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
-└── README.md
-```
-
-## What you get
-
-**main.ts** — the entry point:
 ```ts
-import { MoostHttp } from '@moostjs/event-http'
-import { Moost } from 'moost'
-import { AppController } from './controllers/app.controller'
-
-const app = new Moost()
-
-const http = new MoostHttp()
-app.adapter(http).listen(3000, () => {
-    app.getLogger('[my-web-app]').info('Server started on port 3000')
-})
-
-app.registerControllers(AppController).init()
-```
-
-**app.controller.ts** — your first handler:
-```ts
-import { Get } from '@moostjs/event-http'
+// src/orders.controller.ts
+import { Body, Get, HttpError, Post, Query } from '@moostjs/event-http'
 import { Controller, Param } from 'moost'
 
-@Controller()
-export class AppController {
-    @Get('hello/:name')
-    hello(@Param('name') name: string): string {
-        return `Hello ${name}`
-    }
+interface Order {
+  id: number
+  product: string
+}
+
+@Controller('orders')
+export class OrdersController {
+  private readonly orders: Order[] = [{ id: 1, product: 'Desk lamp' }]
+
+  @Get('')
+  list(@Query('product') product?: string) {
+    return product ? this.orders.filter((order) => order.product === product) : this.orders
+  }
+
+  @Get(':id')
+  find(@Param('id') id: string) {
+    const order = this.orders.find((o) => o.id === Number(id))
+    if (!order) throw new HttpError(404, 'No such order')
+    return order
+  }
+
+  @Post('')
+  create(@Body() body: { product: string }) {
+    const order = { id: this.orders.length + 1, product: body.product }
+    this.orders.push(order)
+    return order
+  }
 }
 ```
 
-## Run it
+```ts
+// src/main.ts
+import { MoostHttp } from '@moostjs/event-http'
+import { Moost } from 'moost'
+import { OrdersController } from './orders.controller'
 
-```bash
-npm install && npm run dev
+const app = new Moost()
+const http = app.adapter(new MoostHttp())
+
+await app.registerControllers(OrdersController).init()
+await http.listen(3000)
 ```
 
-Open [http://localhost:3000/hello/World](http://localhost:3000/hello/World) — you'll see `Hello World`.
+```bash
+curl http://localhost:3000/orders/1
+# 200 {"id":1,"product":"Desk lamp"}
 
-## How it works
+curl http://localhost:3000/orders/7
+# 404 {"statusCode":404,"message":"No such order","error":"Not Found"}
 
-1. `new Moost()` creates the application instance
-2. `new MoostHttp()` creates the HTTP adapter — the bridge between Moost and Node's HTTP server
-3. `registerControllers()` tells Moost which classes contain route handlers
-4. `init()` wires everything together — resolves dependencies, binds routes, prepares interceptors
+curl -X POST http://localhost:3000/orders -H 'content-type: application/json' -d '{"product":"Chair"}'
+# 201 {"id":2,"product":"Chair"}
+```
 
-The `@Get('hello/:name')` decorator registers the method as a `GET` handler. The `:name` segment becomes a route parameter, extracted by `@Param('name')`.
+The examples in this area show a controller without its `main.ts`. Register it as above.
 
-## What's next
+## What each page covers
 
-- [Routing & Handlers](./routing) — HTTP methods, route patterns, and handler basics
-- [Reading Request Data](./request) — extract query params, headers, cookies, and body
-- [Controllers](./controllers) — organize handlers into logical groups
-- [Vue + Moost (SSR)](./ssr) — fullstack Vue app with SSR, in-process API calls, and HMR
-- [Application Dispose](/moost/app-dispose) — `@MoostDispose` hooks and `app.disposeOnSignals()` for graceful shutdown
+**Requests and responses**
+
+- [Routing](./routing): HTTP methods, parameters, wildcards, and which route wins.
+- [Request data](./request): query, headers, cookies, body, and every other decorator that reads the request.
+- [File uploads](./uploads): save files without holding them in memory.
+- [Responses](./response): status, headers, cookies, streams, event streams.
+- [Errors](./errors): answer with an error, hide internal messages, one error format for the whole app.
+
+**Access**
+
+- [Authentication](./auth): check a token, a cookie or an API key, and get the signed-in user in the handler.
+- [Guards and roles](./guards): decide what a user may do, and protect the whole app except for public routes.
+- [CORS and security headers](./headers): let a browser app on another domain call you.
+- [Body limits](./security): how large a request body may be, and how long it may take.
+
+**Going live**
+
+- [Production](./production): build, start, Docker, shutdown.
+- [Client address behind a proxy](./client-ip): the visitor's address instead of the proxy's.
+- [Compression](./compression): smaller responses with brotli or gzip.
+- [Custom server](./custom-server): Express, HTTPS, Bun, Deno.
+
+**More**
+
+- [Static files](./static) and [Proxy requests](./proxy).
+- [Call a route from code](./fetch): without a network request.
+- [HTTP API](./api): every option, method and decorator. [Benchmarks](./benchmarks).
+
+## Explained elsewhere
+
+These work the same for every kind of event, so they have their own pages: [controllers](/moost/controllers), [dependency injection](/moost/di/), [interceptors](/moost/interceptors), [pipes](/moost/pipes/), [validation](/validation/), [testing](/moost/testing).
+
+A Vue app with server rendering on top of your routes: [SSR quick start](./ssr). API documentation made from your controllers: [Swagger](/swagger/).

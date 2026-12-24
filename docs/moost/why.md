@@ -1,40 +1,56 @@
-# Why Moost?
+# Why Moost
 
-## The Short Version
+Moost gives your code a structure: controllers, dependency injection, pipes and interceptors. If you know NestJS, you know the idea. This page says what is different, and when another tool is the better choice.
 
-Moost is for teams that like NestJS-style structure but do not want NestJS-style ceremony. You keep controllers, decorators, DI, pipes, and interceptors, but drop the module boilerplate and gain one consistent model across HTTP, WebSocket, CLI, and workflows.
+## What is different
 
-## How We Got Here
+### No modules
 
-NestJS showed that Node.js servers could be well-structured. But over time, the overhead adds up. Modules wrapping modules. The same class name repeated in three different arrays. A metadata system that's hard to extend. And when you need something beyond HTTP — a CLI tool, a workflow engine — the story gets complicated.
+In NestJS a class belongs to a module, and a module [encapsulates its providers](https://docs.nestjs.com/modules). To use a service from another module, you export it there and import that module here.
 
-[Wooks](https://wooks.moost.org/wooks/what) took a different path: composable, typed access to event data without middleware chains. But it was purely functional — no DI, no decorator-driven structure. Moost bridges the gap: **NestJS-style architecture on top of Wooks, without the ceremony.**
+Moost has no modules. You mark a class with `@Injectable()`, ask for it in a constructor, and get it. You register controllers with the app, and a controller can [import others](/moost/controllers#nest-controllers).
 
-## What's Different
+The price: nothing keeps one part of the app from using the services of another. If you want that border, you have to keep it yourself.
 
-### Just register your controllers
+### One model for four kinds of events
 
-NestJS asks you to wrap everything in modules — imports, exports, providers, controllers. For most projects, that's boilerplate. In Moost, you register controllers directly and the DI container figures out the rest. Fewer files, less indirection.
+HTTP, WebSocket, the command line and workflows each have an adapter made by the Moost project. All four use the same controllers, services, pipes and interceptors. One class can answer a request and a command ([example](/moost/#adapter)).
 
-### Data on demand
+NestJS covers HTTP and WebSockets too, and has a package for workflows. It also covers GraphQL and message brokers, for which Moost has no adapter. For command-line apps its docs use a third-party package, [nest-commander](https://docs.nestjs.com/recipes/nest-commander).
 
-With parsing middleware, cookies and request bodies are parsed before your handler runs, whether it needs them or not. Moost inherits Wooks' composable model: call `useRequest()`, `useCookies()`, or `useBody()` inside your handler and get typed data only when you ask for it. This also means better performance — nothing is computed until it's needed.
+### Functions for the details of a request
 
-### Easy custom decorators
+A handler does not need the request object as an argument. You call a function where you need the data, also in a service or an interceptor:
 
-Moost's metadata layer ([`@prostojs/mate`](https://github.com/prostojs/mate)) makes creating custom decorators straightforward — a few lines of typed code. No `Reflect.metadata` internals, no adapter boilerplate.
+```ts
+import { useCookies } from '@wooksjs/event-http'
 
-### Beyond HTTP
+export function currentTheme() {
+  return useCookies().getCookie('theme') ?? 'light'
+}
+```
 
-HTTP, CLI, WebSocket, and workflows all share the same core: controllers, DI, interceptors, pipes. An interceptor for logging, timing or errors works for every event type. Authentication guards read HTTP credentials. Adapters handle the transport differences so your business logic doesn't have to.
+The cookies are parsed when you ask for them, not before. The same goes for the request body: when a guard refuses the request, the body is not parsed at all.
 
-### A small DI layer
+### Types that validate
 
-In a realistic SaaS API benchmark, Moost's DI layer costs **12.9%** of throughput on top of Wooks, against 32.2% for NestJS on top of Fastify and 18.7% on top of Express, and Moost has 1.28x the throughput of NestJS (Fastify). Moost is faster than NestJS on cookie-authenticated reads, 404s, auth failures and large request bodies; NestJS (Fastify) is faster on login, wildcard routes, the header-auth GET routes and small JSON bodies. Details in the [benchmark results](/webapp/benchmarks).
+You write a type once in an [Atscript](https://atscript.dev) file. The same type checks the request, and [Swagger](/swagger/) reads its schema. See [Validation](/validation/).
 
-## When to Choose Moost
+### Speed
 
-- You want structured, decorator-driven code without the module boilerplate
-- Your app spans multiple event types (HTTP + CLI, HTTP + WebSocket)
-- You prefer explicit composable functions over implicit middleware
-- You value TypeScript ergonomics and want decorators that are easy to extend
+In our [benchmark](/webapp/benchmarks), Moost serves more requests per second than NestJS on Fastify. Much of this lead comes from requests with a large body and a wrong login: Moost refuses them without reading the body. In the test where each handler also calls Redis, NestJS is slightly ahead if you leave those requests out. So do not choose either of them for speed alone.
+
+## When to choose Moost
+
+- You want controllers and dependency injection without modules.
+- Your app has more than one entrance: an API and a command-line tool, or an API and WebSockets.
+- Your processes ask people for input step by step, with forms or links by email ([workflows](/wf/)).
+- You build the API and a Vue front end in one project ([server-side rendering](/webapp/ssr)).
+
+## When not to
+
+- **You need many ready-made integrations.** NestJS has [first-party packages](https://docs.nestjs.com/faq/batteries-included) for GraphQL, queues, message brokers, mail and much more. With Moost you connect such libraries yourself.
+- **You want a big community.** Moost is a small project. You will find few answers, courses or colleagues who know it already.
+- **You cannot turn on the older decorators.** Moost needs the TypeScript options `experimentalDecorators` and `emitDecoratorMetadata`. It does not work with the standard JavaScript decorators.
+- **You deploy to a runtime without Node's modules.** Moost uses `node:async_hooks`, `node:http` and others. It needs Node.js, or a runtime that has these modules too.
+- **You have a handful of routes.** [Wooks](https://wooks.moost.org) alone, without classes and decorators, is less to learn.

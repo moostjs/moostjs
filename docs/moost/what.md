@@ -1,97 +1,77 @@
-# What is Moost?
+# What is Moost
 
-Moost is a TypeScript framework with controllers, dependency injection, pipes, and interceptors for HTTP servers, WebSocket apps, CLI tools, and workflow engines. If you've used NestJS, the shape will feel familiar, but Moost drops the module ceremony and builds on [Wooks](https://wooks.moost.org/wooks/what) for lazy, composable event handling.
+Moost is a TypeScript framework for server-side apps. You write classes with decorators, and Moost calls their methods when something happens: an HTTP request, a WebSocket message, a command in the terminal, or a step of a workflow.
 
-## A Quick Look
+## A complete app
 
 ```ts
-import { Get } from '@moostjs/event-http'
-import { Controller, Param } from 'moost'
+// main.ts
+import { Get, HttpError, MoostHttp } from '@moostjs/event-http'
+import { Controller, Injectable, Moost, Param } from 'moost'
 
-@Controller('api')
-export class AppController {
-  @Get('hello/:name')
-  greet(@Param('name') name: string) {
-    return `Hello, ${name}!`
+@Injectable()
+class OrdersService {
+  private orders = [{ id: '1', product: 'Keyboard' }]
+
+  find(id: string) {
+    return this.orders.find((order) => order.id === id)
   }
 }
-```
 
-Decorators declare your routes, DI scopes, validation rules, and access control. They write to a shared metadata store ([`@prostojs/mate`](https://github.com/prostojs/mate)) that Moost reads at startup to wire everything together. Creating your own decorators is just a few lines of typed code.
+@Controller('orders')
+class OrdersController {
+  constructor(private orders: OrdersService) {}
 
-## Dependency Injection
-
-Mark a class `@Injectable()` and Moost handles the rest — no modules, no providers arrays, no `forRoot()`. Two scopes:
-
-- **Singleton** — one instance for the entire app
-- **For Event** — a fresh instance per request, command, or message
-
-```ts
-import { Injectable } from 'moost'
-
-@Injectable('FOR_EVENT')
-export class RequestLogger {
-  log(msg: string) { /* ... */ }
-}
-```
-
-Dependencies are resolved by constructor type. Use `@Provide()` / `@Inject()` when you need to swap implementations.
-
-## Controllers
-
-Controllers group handlers under a shared prefix. Nest them to build route hierarchies:
-
-```ts
-import { Controller, ImportController } from 'moost'
-
-@Controller('admin')
-@ImportController(UsersController)
-@ImportController(SettingsController)
-export class AdminController { }
-```
-
-A single controller can serve multiple event types at once — `@Get()` registers an HTTP route, `@Cli()` a CLI command, `@Message()` a WebSocket handler. Each adapter picks up only what it understands.
-
-## Interceptors and Pipes
-
-**Interceptors** wrap your handlers with lifecycle hooks — `before`, `after`, `error`. Great for auth guards, logging, or response transformation. Priority levels let you control the order.
-
-**Pipes** process handler arguments step by step: resolve, transform, validate. Route params, query strings, and body data are extracted automatically. Add a validation layer (e.g., Atscript) to reject bad input before your handler even runs.
-
-## Wooks Composables
-
-Every Wooks composable works inside a Moost handler, so you can reach for typed request data whenever you need it:
-
-```ts
-import { Get } from '@moostjs/event-http'
-import { useRequest, useCookies } from '@wooksjs/event-http'
-import { Controller } from 'moost'
-
-@Controller()
-export class AppController {
-  @Get('profile')
-  profile() {
-    const { method, url } = useRequest()
-    const { getCookie } = useCookies()
-    return { method, url, session: getCookie('session') }
+  @Get(':id')
+  getOrder(@Param('id') id: string) {
+    const order = this.orders.find(id)
+    if (!order) throw new HttpError(404, `Order ${id} not found`)
+    return order
   }
 }
+
+const app = new Moost()
+const http = app.adapter(new MoostHttp())
+app.registerControllers(OrdersController)
+await app.init()
+http.listen(3000)
 ```
 
-Moost adds structure on top; Wooks provides the composable runtime underneath. You decide how much of each you want to use.
+`GET /orders/1` answers `{"id":"1","product":"Keyboard"}`. `GET /orders/9` answers with status 404.
+
+To build this step by step, follow the [Quick Start](/moost/quick-start).
+
+## What it does for you
+
+- **Finds the method.** The decorator on the method says what it answers: `@Get()` a request, `@Message()` a WebSocket message, `@Cli()` a command, `@Step()` a workflow step.
+- **Creates the classes** and passes them what their constructors ask for ([dependency injection](/moost/di/)).
+- **Prepares the arguments**: reads them from the event, converts and [validates](/validation/) them ([pipes](/moost/pipes/)).
+- **Runs shared code around the method**: access checks, logging, error formatting ([interceptors](/moost/interceptors)).
+
+These parts work the same for all four kinds of events.
+
+## What it is not
+
+- **No module system.** You register controllers with the app. There is no list of modules, providers or exports to maintain.
+- **Not a database layer.** Use any client you like. [Atscript DB](https://db.atscript.dev) is made to work with Moost.
+- **Not a UI framework.** Moost can serve a Vue app and render it on the server, see [Vite plugin](/webapp/vite). For ready-made tables and forms, see [Atscript UI](https://ui.atscript.dev).
+- **No user accounts.** Moost has the building blocks for [authentication](/webapp/auth). Login, sessions and roles come from [Aooth](https://aooth.moost.org).
+
+## What it is built on
+
+- [Wooks](https://wooks.moost.org/wooks/what) runs the events. Its functions, such as `useRequest()` or `useCookies()`, work inside every Moost handler.
+- [Atscript](https://atscript.dev) describes your data in `.as` files. Moost uses it for validation and for Swagger.
 
 ## Packages
 
 | Package | What it does |
-|---------|------|
-| `moost` | Core framework — decorators, DI, pipes, interceptors |
-| `@moostjs/event-http` | HTTP adapter (wraps `@wooksjs/event-http`) |
-| `@moostjs/event-ws` | WebSocket adapter (wraps `@wooksjs/event-ws`) |
-| `@moostjs/event-cli` | CLI adapter (wraps `@wooksjs/event-cli`) |
-| `@moostjs/event-wf` | Workflow adapter (wraps `@wooksjs/event-wf`) |
-| `@moostjs/swagger` | Swagger / OpenAPI generation |
-| `@moostjs/otel` | OpenTelemetry tracing |
-| `@moostjs/vite` | Vite dev plugin (HMR for Moost apps) |
-| `create-moost` | Project scaffolding CLI (`npm create moost`) |
-
-For authentication and RBAC/ABAC access control, use the [Aooth](https://aooth.moost.org) packages — `@aooth/auth-moost` and `@aooth/arbac-moost` integrate directly with Moost controllers and guards.
+|---|---|
+| `moost` | Controllers, dependency injection, pipes, interceptors |
+| [`@moostjs/event-http`](/webapp/) | HTTP server |
+| [`@moostjs/event-ws`](/wsapp/) | WebSocket server |
+| [`@moostjs/event-cli`](/cliapp/) | Command-line apps |
+| [`@moostjs/event-wf`](/wf/) | Workflows that can pause and continue later |
+| [`@moostjs/swagger`](/swagger/) | OpenAPI document and Swagger UI |
+| [`@moostjs/otel`](/otel/) | OpenTelemetry traces and metrics |
+| [`@moostjs/vite`](/webapp/vite) | Dev server with hot reload, production build, server-side rendering |
+| `create-moost` | Creates a new project: `npm create moost@latest` |

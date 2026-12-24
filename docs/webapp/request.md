@@ -1,355 +1,216 @@
-# Reading Request Data
+# Request Data
 
-Moost provides **resolver decorators** that extract values from the incoming request and inject them into your handler parameters. Each decorator corresponds to a different part of the HTTP request.
-
-## Route parameters
-
-Covered in detail on the [Routing & Handlers](./routing) page:
+A handler takes what it needs from the request as parameters. Each decorator below reads one thing.
 
 ```ts
-@Get('users/:id')
-getUser(
-    @Param('id') id: string,       // single parameter
-    @Params() all: { id: string }, // all parameters as object
-) { /* ... */ }
+import { Body, Get, Header, Post, Query } from '@moostjs/event-http'
+import { Controller, Param } from 'moost'
+
+@Controller('orders')
+export class OrdersController {
+  @Get(':id')
+  find(
+    @Param('id') id: string,
+    @Query('currency') currency: string | undefined,
+    @Header('accept-language') language: string | undefined,
+  ) {
+    return { id, currency, language }
+  }
+
+  @Post('')
+  create(@Body() order: { product: string }) {
+    return { created: order }
+  }
+}
 ```
 
-## Query parameters
+```bash
+curl 'http://localhost:3000/orders/7?currency=EUR'
+# {"id":"7","currency":"EUR"}
+```
+
+## All decorators
+
+| Decorator | Gives you |
+|---|---|
+| `@Param(name)`, `@Params()` | one [route parameter](./routing#parameters), or all of them (from `moost`) |
+| `@Query(name?)` | one [query](#query) value, or all of them |
+| `@Header(name)` | a request header; write the name in **lowercase** |
+| `@Cookie(name)` | the value of a cookie |
+| `@Body()` | the parsed [body](#body) |
+| `@RawBody()` | the body as a `Buffer` |
+| `@UploadedFile()`, `@FormParts()`, `@BodyStream()` | [uploads](./uploads), read while they arrive |
+| `@Authorization(field)` | a part of the [`Authorization` header](#authorization-header) |
+| `@Ip()` | the address of the client, see [Client address behind a proxy](./client-ip) |
+| `@IpList()` | `{ remoteIp, forwarded }`: the raw addresses, unchecked |
+| `@Url()` | the address with its query, `/orders/7?currency=EUR` |
+| `@Method()` | `GET`, `POST`, … |
+| `@ReqId()` | a random id of this request (UUID) |
+| `@Locale()` | the [language](#locale) of the request (from `moost`) |
+| `@Req()` | the `IncomingMessage` of Node.js |
+
+Everything without a note comes from `@moostjs/event-http`.
+
+A missing value does not stop the request. A missing parameter, query value or header is `undefined`, a missing cookie is `null`. To refuse such a request, [validate](/validation/) it.
+
+::: info
+`@ReqId()` is always a fresh id. If your proxy sends one, read it with `@Header('x-request-id')`.
+:::
+
+## Query
 
 ```ts
 import { Get, Query } from '@moostjs/event-http'
 import { Controller } from 'moost'
 
-@Controller()
+@Controller('search')
 export class SearchController {
-    @Get('search')
-    search(
-        @Query('q') query: string,               // single query param
-        @Query() params: Record<string, string>, // all query params
-    ) {
-        return { query, params }
-    }
+  @Get('')
+  search(@Query('q') text: string, @Query() all: Record<string, string | string[]>) {
+    return { text, all }
+  }
 }
+// GET /search?q=lamp&page=2  →  {"text":"lamp","all":{"q":"lamp","page":"2"}}
 ```
 
-```bash
-curl "http://localhost:3000/search?q=moost&limit=10"
-# { "query": "moost", "params": { "q": "moost", "limit": "10" } }
-```
+- Values are strings. Turn them into numbers with a [pipe](/moost/pipes/) or with [validation](/validation/).
+- Without a query, `@Query()` is `{}`.
+- For a list, end the key with `[]`: `?tag[]=a&tag[]=b` gives `{ "tag[]": ["a", "b"] }` in `@Query()`.
+- The same plain key twice (`?q=a&q=b`) is refused by `@Query()` with `400 Duplicate key "q"`.
 
-`@Query('name')` returns `undefined` if the parameter is missing. `@Query()` returns an empty object `{}` when there are no query parameters at all, so a query DTO with only optional fields validates as is, and a missing required field is reported per field.
+## Body
 
-## Headers
+What `@Body()` gives you depends on the `Content-Type` of the request:
+
+| Content type | Value |
+|---|---|
+| `application/json` | the parsed JSON |
+| `application/x-www-form-urlencoded` | an object of strings |
+| `multipart/form-data` | an object of the fields. For files use [uploads](./uploads) |
+| anything else, or none | a string; an empty body is `''` |
+
+Broken JSON is a `400`, and so is an empty body sent as JSON. A body that is too large or too slow is refused too, see [Body limits](./security).
+
+The type you write (`{ product: string }`) is not checked at runtime. [Validation](/validation/) does that.
+
+`@RawBody()` gives the bytes as they were sent, for example to check the signature of a webhook:
 
 ```ts
-import { Get, Header } from '@moostjs/event-http'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import { Header, HttpError, Post, RawBody } from '@moostjs/event-http'
 import { Controller } from 'moost'
 
-@Controller()
-export class ExampleController {
-    @Get('test')
-    test(@Header('content-type') contentType: string) {
-        return { contentType }
+const SECRET = process.env.WEBHOOK_SECRET ?? 'test'
+
+@Controller('webhooks')
+export class WebhooksController {
+  @Post('payment')
+  payment(@RawBody() raw: Buffer, @Header('x-signature') signature = '') {
+    const expected = createHmac('sha256', SECRET).update(raw).digest()
+    const given = Buffer.from(signature, 'hex')
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      throw new HttpError(401, 'Wrong signature')
     }
-}
-```
-
-Pass the header name in **lowercase** — Node.js normalizes incoming header names to lowercase, and the lookup is an exact key match. `@Header('Content-Type')` returns `undefined`.
-
-## Cookies
-
-```ts
-import { Get, Cookie } from '@moostjs/event-http'
-import { Controller } from 'moost'
-
-@Controller()
-export class ExampleController {
-    @Get('profile')
-    profile(@Cookie('session') session: string) {
-        return { session }
-    }
-}
-```
-
-## Request body
-
-For `POST`, `PUT`, and `PATCH` requests, use `@Body()` to get the parsed body. Moost automatically detects JSON, form-encoded, and text content types.
-
-```ts
-import { Post, Body } from '@moostjs/event-http'
-import { Controller } from 'moost'
-
-@Controller('users')
-export class UserController {
-    @Post('')
-    create(@Body() data: { name: string, email: string }) {
-        return { created: data }
-    }
-}
-```
-
-For the raw body as a `Buffer`, use `@RawBody()`:
-
-```ts
-import { Post, RawBody } from '@moostjs/event-http'
-
-@Post('upload')
-upload(@RawBody() raw: Buffer) {
-    // process raw bytes
+    return { event: JSON.parse(raw.toString()).event }
+  }
 }
 ```
 
 ## File uploads
 
-`@Body()` and `@RawBody()` hold the whole body in memory. For files, use `@UploadedFile()`: the file is read as you save it, only as fast as you write it.
-
-```ts
-import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
-import { BodyPart, Post, UploadedFile } from '@moostjs/event-http'
-import { Controller } from 'moost'
-
-const UPLOADS = '/var/data/uploads'
-
-@Controller('documents')
-export class DocumentController {
-    @Post('')
-    async upload(@UploadedFile({ maxSize: 50 * 1024 * 1024 }) file: BodyPart) {
-        const id = randomUUID()
-        const bytes = await file.saveTo(join(UPLOADS, id))
-        return { id, bytes, name: file.filename, type: file.contentType }
-    }
-}
-```
-
-The endpoint takes both ways a client sends a file:
-
-```ts
-await fetch('/documents', { method: 'POST', body: file }) // the file is the body
-
-const form = new FormData() // or an HTML form with enctype="multipart/form-data"
-form.append('document', file)
-await fetch('/documents', { method: 'POST', body: form })
-```
-
-Of a form, you get the first file, or that of a field you name: `@UploadedFile('document')`. A form without it is a `400`; other fields are not read.
-
-Guards run first: a request they refuse is answered before its file is read.
-
-### A `BodyPart`
-
-| Member | |
-|---|---|
-| `saveTo(path)` | Writes a file, resolves to its size in bytes. A refused or broken upload leaves no file behind |
-| `text(maxSize?)` | The content as a string; more than `maxSize` bytes (1 000 000) is a `413` |
-| `stream` | The content as a Node `Readable`, for example to send it on to object storage |
-| `filename` | The name the client sent; `undefined` for a text field or when the file is the body, `''` for a file input left empty |
-| `contentType` | The type the client declared |
-| `name` | The form field (`''` when the file is the body) |
-
-::: warning
-`filename` and `contentType` are whatever the client sent. Do not use `filename` as a path, and check the content if its type matters.
-:::
-
-### Fields and several files
-
-`@FormParts()` gives the fields and files of a form one after the other, in the order the client sent them. Read a part before you go on to the next one; a part you do not read is skipped.
-
-```ts
-@Post('album')
-async album(@FormParts({ maxSize: 200 * 1024 * 1024 }) parts: AsyncIterable<BodyPart>) {
-    const saved: string[] = []
-    let title = ''
-    for await (const part of parts) {
-        if (part.filename) {
-            const id = randomUUID()
-            await part.saveTo(join(UPLOADS, id))
-            saved.push(id)
-        } else if (part.name === 'title') {
-            title = await part.text()
-        }
-    }
-    return { title, saved }
-}
-```
-
-Any other content type than `multipart/form-data` is a `415`.
-
-### The raw stream
-
-`@BodyStream()` gives the body as a Node `Readable`:
-
-```ts
-import type { Readable } from 'node:stream'
-
-@Put('backups/:id')
-async backup(@Param('id') id: string, @BodyStream({ maxSize: 5e9 }) body: Readable) {
-    await storage.put(id, body)
-}
-```
-
-### Limits
-
-| Option | Default | |
-|---|---|---|
-| `maxSize` | `maxInflated` (10 MB) | The whole body, `413` |
-| `maxPartSize` | none | One part (`@FormParts()` only), `413` |
-| `maxParts` | 255 | Number of parts (`@FormParts()` only), `413` |
-| `readTimeoutMs` | `readTimeoutMs` (10 s) | No bytes from the client for this long, `408` |
-
-The defaults are the [body limits](./security) of the app, the controller and the handler. A slow disk or storage does not count towards `readTimeoutMs`.
-
-::: tip Uploads longer than five minutes
-Node itself ends a request that takes longer than `server.requestTimeout`, 300 seconds by default, however steadily it arrives. Raise it (or turn it off with `0`) if clients upload very large files or have slow connections:
-
-```ts
-await http.listen(3000)
-http.getHttpApp().getServer()!.requestTimeout = 0
-```
-:::
+`@Body()` and `@RawBody()` keep the whole body in memory. For files there is `@UploadedFile()`, which reads the file while you save it: see [File uploads](./uploads).
 
 ## Authorization header
 
-The `@Authorization` decorator extracts specific parts of the `Authorization` header:
+To protect a route, use an [authentication guard](./auth). `@Authorization` is for the rare case that a handler itself needs a part of the header:
 
-```ts
-import { Get, Authorization } from '@moostjs/event-http'
-
-@Get('profile')
-profile(
-    @Authorization('bearer') token: string,    // full Authorization header incl. "Bearer " prefix (undefined unless scheme is bearer)
-    @Authorization('type') authType: string,   // "Bearer", "Basic", etc.
-) { /* ... */ }
-
-@Get('login')
-login(
-    @Authorization('username') user: string,   // from Basic auth
-    @Authorization('password') pass: string,   // from Basic auth
-    @Authorization('raw') credentials: string, // credentials with the scheme prefix stripped
-) { /* ... */ }
-```
-
-::: tip
-For production authentication, use the declarative [Authentication Guards](./auth) system instead of manually parsing the `Authorization` header.
-:::
-
-## URL and HTTP method
-
-```ts
-import { Get, Url, Method } from '@moostjs/event-http'
-
-@Get('info')
-info(
-    @Url() url: string,       // e.g. "/info?page=1"
-    @Method() method: string, // e.g. "GET"
-) {
-    return { url, method }
-}
-```
-
-## Request ID
-
-Every request gets a unique UUID, useful for logging and tracing:
-
-```ts
-import { Get, ReqId } from '@moostjs/event-http'
-
-@Get('test')
-test(@ReqId() requestId: string) {
-    return { requestId } // e.g. "a1b2c3d4-..."
-}
-```
-
-## IP address
-
-```ts
-import { Get, Ip, IpList } from '@moostjs/event-http'
-
-@Get('client')
-client(
-    @Ip() ip: string,                          // client IP, per the app's trustProxy setting
-    @IpList() ips: { remoteIp: string, forwarded: string[] }, // raw: socket peer + x-forwarded-for chain
-) {
-    return { ip, ips }
-}
-```
-
-`@Ip()` follows the app-level `trustProxy` option. By default no proxy is trusted and `@Ip()` is the socket peer — forwarding headers are ignored, because any client can send them. Behind a reverse proxy or load balancer, tell the HTTP adapter what to trust:
-
-```ts
-import { MoostHttp } from '@moostjs/event-http'
-
-const http = new MoostHttp({
-    trustProxy: 1,            // one proxy in front (Caddy, nginx, a cloud load balancer)
-    // trustProxy: ['loopback', '10.0.0.0/8'],   // or: the proxies' addresses / CIDRs
-    // trustProxy: { addresses: '10.0.0.0/8', hops: 1 }, // or: both, when clients share the proxies' range
-    // trustProxy: (addr, hop) => hop < 2,        // or: a predicate
-    // proxyHeaders: 'forwarded',                 // read RFC 7239 `Forwarded` instead of X-Forwarded-*
-})
-```
-
-The client is the right-most `X-Forwarded-For` hop that is not trusted. The same setting drives `useRequest().protocol()` and `host()` (`X-Forwarded-Proto` / `X-Forwarded-Host`). IPv4-mapped addresses (`::ffff:10.0.0.5`) are returned as plain IPv4, and `@Ip()` is `''` when the client is unknown (an in-process [fetch](./fetch) without a peer, or a malformed entry written by a trusted proxy). `@IpList()` returns the raw, unvalidated values — never use it for access decisions. The wooks guide [Proxy Trust](https://wooks.moost.org/webapp/proxy-trust.html) covers every `trustProxy` form and when to cap an address list with `hops` (the type of the `{ addresses, hops }` form is exported as `TTrustProxyCapped`).
-
-::: warning Deprecated: `@Ip({ trustProxy: true })`
-The per-decorator option trusts exactly **one** proxy hop (the right-most `X-Forwarded-For` entry). Configure `trustProxy` on `MoostHttp` and use `@Ip()` instead.
-:::
+| Field | Value |
+|---|---|
+| `'type'` | the scheme: `Bearer`, `Basic`, … |
+| `'raw'` | everything after the scheme |
+| `'bearer'` | the **whole** header, `Bearer` included; `undefined` for another scheme |
+| `'username'`, `'password'` | from Basic credentials; `undefined` for another scheme |
 
 ## Locale
 
-`@Locale()` (from `moost`) resolves the locale of the current event — `useLocale().get()`, or `undefined` when nothing set one. With a translator registered (`setTranslator()`), `MoostHttp` picks it from `Accept-Language` among the translator's locales (the first one by default); pass `resolveLocale` for your own policy (see [Locale and Translation](/moost/i18n#the-locale-of-a-request)):
+`@Locale()` is the language to answer in, or `undefined` when nothing decides it. If you have registered a [translator](/moost/i18n), the language comes from `Accept-Language`, matched against the languages of the translator.
+
+For a rule of your own, pass `resolveLocale`. It runs at most once per request, when something first asks for the language.
 
 ```ts
-import { Locale } from 'moost'
 import { Get, MoostHttp, useAcceptLanguage } from '@moostjs/event-http'
+import { useCookies } from '@wooksjs/event-http'
+import { Controller, Locale } from 'moost'
 
-const http = new MoostHttp({
-    // your policy: e.g. ?lang, a cookie or the user profile first, then Accept-Language
-    resolveLocale: () => useAcceptLanguage().negotiate(['en', 'de', 'fr'], 'en'),
+export const http = new MoostHttp({
+  // the visitor's own choice first, then the browser's
+  resolveLocale: () =>
+    useCookies().getCookie('lang') ?? useAcceptLanguage().negotiate(['en', 'de'], 'en'),
 })
 
-@Get('greeting')
-greeting(@Locale() locale: string) {
+@Controller('greeting')
+export class GreetingController {
+  @Get('')
+  greet(@Locale() locale: string) {
     return locale === 'de' ? 'Hallo' : 'Hello'
+  }
 }
 ```
 
-`resolveLocale` runs lazily, on the first read in a request. `useAcceptLanguage().negotiate()` adds `Vary: Accept-Language` to the response. A workflow or an in-process `fetch()` started from the request reads the request's locale.
+`negotiate()` adds `Vary: Accept-Language` to the response, so that a cache keeps the languages apart. A workflow started by the request has the same language, and so has a [route called from code](./fetch). More in [Locale and translation](/moost/i18n).
 
-## Raw Node.js request
+## Outside of a handler
 
-When you need direct access to the underlying `IncomingMessage`:
+Services, interceptors and guards have no decorated parameters. There you call a function (a *composable*) that knows which request is being handled:
 
 ```ts
-import { Get, Req } from '@moostjs/event-http'
-import type { IncomingMessage } from 'http'
+import { useCookies, useHeaders, useRequest, useUrlParams } from '@wooksjs/event-http'
+import { Injectable } from 'moost'
 
-@Get('raw')
-raw(@Req() request: IncomingMessage) {
-    return { httpVersion: request.httpVersion }
+@Injectable()
+export class AuditService {
+  describe() {
+    const { method, url } = useRequest()
+    const { 'user-agent': agent } = useHeaders()
+    const page = useUrlParams().params().get('page')
+    const theme = useCookies().getCookie('theme')
+    return { method, url, agent, page, theme }
+  }
 }
 ```
 
-## Resolver decorators summary
+They come from Wooks, the library below Moost. Add it to your project: `npm install @wooksjs/event-http`. All of them are described in the [Wooks guide](https://wooks.moost.org/webapp/composables/request).
 
-| Decorator | Returns | Import from |
-|---|---|---|
-| `@Param(name)` | Route parameter value | `moost` |
-| `@Params()` | All route params as object | `moost` |
-| `@Query(name?)` | Query parameter(s) | `@moostjs/event-http` |
-| `@Header(name)` | Request header value | `@moostjs/event-http` |
-| `@Cookie(name)` | Cookie value | `@moostjs/event-http` |
-| `@Body()` | Parsed request body | `@moostjs/event-http` |
-| `@RawBody()` | Raw body as `Buffer` | `@moostjs/event-http` |
-| `@UploadedFile(field?)` | One uploaded file (`BodyPart`) | `@moostjs/event-http` |
-| `@FormParts(opts?)` | Fields and files of a form (`AsyncIterable<BodyPart>`) | `@moostjs/event-http` |
-| `@BodyStream(opts?)` | The body as a `Readable` | `@moostjs/event-http` |
-| `@Authorization(field)` | Auth header field | `@moostjs/event-http` |
-| `@Url()` | Requested URL | `@moostjs/event-http` |
-| `@Method()` | HTTP method string | `@moostjs/event-http` |
-| `@ReqId()` | Request UUID | `@moostjs/event-http` |
-| `@Ip()` | Client IP address (per the app's `trustProxy`) | `@moostjs/event-http` |
-| `@Locale()` | Locale of the event (`useLocale().get()`) | `moost` |
-| `@IpList()` | `{ remoteIp, forwarded }` IP object | `@moostjs/event-http` |
-| `@Req()` | Raw `IncomingMessage` | `@moostjs/event-http` |
+A composable works in everything that the request calls, also after an `await`. Outside of a request it throws.
 
-Resolver decorators, except the three for [uploads](#file-uploads), can also be used as **property decorators** on `FOR_EVENT`-scoped controllers. See [Dependency Injection](./di) for details.
+## As properties of the controller
+
+All decorators of this page except `@Query` and the three for uploads also work on a property. The controller must then be created anew for every request: that is what `@Injectable('FOR_EVENT')` does, see [Dependency injection](/moost/di/).
+
+```ts
+import { Get, Header } from '@moostjs/event-http'
+import { Controller, Injectable, Param } from 'moost'
+
+@Injectable('FOR_EVENT')
+@Controller('invoices')
+export class InvoicesController {
+  @Param('id')
+  id!: string
+
+  @Header('accept')
+  accept?: string
+
+  @Get(':id')
+  find() {
+    return { id: this.id, accept: this.accept }
+  }
+}
+```
+
+Properties are read **before** your guards run, parameters after them. Read the body in a parameter, so that a refused request is not read first.
+
+## Next steps
+
+- [Validation](/validation/): check the data before your handler runs
+- [Responses](./response)
+- [Write your own decorator](/moost/custom-decorators)

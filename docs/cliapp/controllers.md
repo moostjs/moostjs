@@ -1,152 +1,89 @@
-# Controllers
+# Command Groups
 
-Controllers group related commands under a shared prefix. This keeps your code organized and creates natural command hierarchies — like `git remote add` or `docker compose up`.
-
-## Basic controller
-
-A controller is a class decorated with `@Controller()`. The optional argument sets a command prefix:
+A controller with a prefix groups commands under one word, such as `my-cli release list` and `my-cli release create`.
 
 ```ts
+// src/release.controller.ts
 import { Cli, Controller, Param } from '@moostjs/event-cli'
 
-@Controller('user')
-export class UserController {
-  @Cli('create/:name')
-  create(@Param('name') name: string) {
-    return `Created user: ${name}`
+@Controller('release')
+export class ReleaseController {
+  @Cli('list')
+  list() {
+    return ['1.0.0', '1.1.0']
   }
 
-  @Cli('delete/:name')
-  delete(@Param('name') name: string) {
-    return `Deleted user: ${name}`
+  @Cli('create/:version')
+  create(@Param('version') version: string) {
+    return `Created release ${version}`
   }
 }
 ```
 
-The prefix `user` is prepended to each command:
+```ts
+// src/main.ts
+import { CliApp } from '@moostjs/event-cli'
+import { ReleaseController } from './release.controller'
+
+new CliApp().controllers(ReleaseController).useHelp({ name: 'my-cli' }).start()
+```
 
 ```bash
-my-cli user create Alice
-my-cli user delete Bob
+my-cli release list
+my-cli release create 1.2.0
 ```
 
-Without a prefix (`@Controller()`), commands are registered at the root level.
+`@Controller()` without a prefix puts the commands directly under the name of the program. `.controllers()` takes several classes, and all other forms of [`registerControllers()`](/moost/controllers).
 
-## Registering controllers
+`my-cli release` alone shows the commands of the group:
 
-With `CliApp`, use the `.controllers()` method:
-
-```ts
-import { CliApp } from '@moostjs/event-cli'
-import { UserController } from './user.controller'
-import { ConfigController } from './config.controller'
-
-new CliApp()
-  .controllers(UserController, ConfigController)
-  .useHelp({ name: 'my-cli' })
-  .start()
+```txt
+ERROR: Wrong command, did you mean:
+  $ my-cli release create
+  $ my-cli release list
 ```
 
-Or with the standard Moost setup:
+## Groups inside groups
+
+`@ImportController()` puts one controller below another. Import it from `moost`.
 
 ```ts
-const app = new Moost()
-app.registerControllers(UserController, ConfigController)
-```
-
-## Nesting controllers
-
-Use `@ImportController()` to nest one controller inside another. The child's prefix is appended to the parent's:
-
-```ts
+// src/remote.controller.ts
 import { Cli, Controller, Param } from '@moostjs/event-cli'
 import { ImportController } from 'moost'
 
-@Controller('view')
-export class ViewCommand {
-  @Cli(':id')
-  view(@Param('id') id: string) {
-    return `Viewing profile ${id}`
-  }
-}
-
-@Controller('profile')
-@ImportController(ViewCommand)
-export class ProfileController {
-  @Cli('list')
-  list() {
-    return 'Listing profiles...'
-  }
-}
-```
-
-Register only the top-level controller — imported children are registered automatically:
-
-```ts
-new CliApp()
-  .controllers(ProfileController)
-  .start()
-```
-
-This produces:
-
-```bash
-my-cli profile list          # ProfileController.list()
-my-cli profile view 42       # ViewCommand.view("42")
-```
-
-## Multi-level nesting
-
-You can nest as deep as needed. Here's a `git`-like command structure:
-
-```ts
 @Controller('add')
-class RemoteAddController {
+export class RemoteAddController {
   @Cli(':name/:url')
-  add(
-    @Param('name') name: string,
-    @Param('url') url: string,
-  ) {
-    return `Adding remote ${name} → ${url}`
+  add(@Param('name') name: string, @Param('url') url: string) {
+    return `Added ${name}: ${url}`
   }
 }
 
 @Controller('remote')
 @ImportController(RemoteAddController)
-class RemoteController {
+export class RemoteController {
   @Cli('list')
   list() {
-    return 'Listing remotes...'
-  }
-}
-
-@Controller()
-@ImportController(RemoteController)
-class GitController {
-  @Cli('status')
-  status() {
-    return 'On branch main'
+    return 'origin'
   }
 }
 ```
 
-```bash
-my-cli status                           # GitController
-my-cli remote list                      # RemoteController
-my-cli remote add origin git@...        # RemoteAddController
-```
+Register only the outer class, `RemoteController`. The command is made of all prefixes and the path of the method:
 
-## Path composition
+| Outer prefix | Inner prefix | `@Cli()` | Command |
+|---|---|---|---|
+| `remote` | | `list` | `my-cli remote list` |
+| `remote` | `add` | `:name/:url` | `my-cli remote add origin https://example.com/repo.git` |
 
-The final command path is built by joining: **controller prefix** + **child prefix** + **command path**.
+More about nesting, and about one class used in several places, is on the page [Controllers](/moost/controllers).
 
-| Parent prefix | Child prefix | `@Cli()` path | Final command |
-|--------------|-------------|---------------|---------------|
-| `''` (root) | — | `status` | `status` |
-| `remote` | — | `list` | `remote list` |
-| `remote` | `add` | `:name/:url` | `remote add :name :url` |
+## Services
 
-## What's next
+A controller gets services through its constructor, as everywhere in Moost. See [Dependency Injection](/moost/di/).
 
-- [Help System](./help) — document commands with descriptions, examples, and auto-help
-- [Interceptors](./interceptors) — add guards, logging, and error handling
+## Next steps
+
+- [Help](/cliapp/help): describe commands and options
+- [Guards and errors](/cliapp/interceptors): rules for a whole group

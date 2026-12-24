@@ -1,152 +1,111 @@
-# Application Init (`@MoostInit`)
+# Startup
 
-`@MoostInit()` marks a controller method to run **once at boot** — after Moost has
-bound every controller (so the complete [`getControllersOverview()`](/moost/controllers)
-is available) and **before** any adapter starts serving. It is the decorator-idiomatic
-seam for one-time, post-wiring setup: warm a cache, validate configuration, or derive
-a value from the final route table.
-
-This is *application* init, not the per-[event lifecycle](/moost/event-lifecycle). There
-is no request, no headers, no route params — just the wired app and dependency injection.
-
-## Quick start
+`await app.init()` starts the app: it creates the controllers and registers their handlers. `@MoostInit()` marks a method that runs once at this moment, before the first event. Use it to load data, check settings, or open what the app needs.
 
 ```ts
-import { Moost, Controller, MoostInit, InjectMoost } from 'moost'
+// orders.controller.ts
+import { Get } from '@moostjs/event-http'
+import { Controller, MoostInit } from 'moost'
 
-@Controller('api/auth')
-class AuthController {
+async function loadPrices() {
+  return new Map([['keyboard', 49]]) // from a file or a database
+}
+
+@Controller('orders')
+export class OrdersController {
+  private prices = new Map<string, number>()
+
   @MoostInit()
-  init(@InjectMoost() moost: Moost) {
-    // The overview is COMPLETE here — every controller and its mounted routes.
-    const overview = moost.getControllersOverview()
-    moost.getLogger('auth').log(`wired ${overview.length} controllers`)
+  async load() {
+    this.prices = await loadPrices()
+  }
+
+  @Get('price')
+  price() {
+    return this.prices.get('keyboard')
   }
 }
 ```
 
-## Why not the constructor?
-
-A singleton controller's constructor runs **during** bind, *before* its own entry is
-pushed to the overview. So a constructor that calls `getControllersOverview()` sees an
-**incomplete** table (missing its own controller and everything bound after it).
-`@MoostInit` runs after *all* controllers are bound, so the overview is always complete.
-
-The classic case: an integration must scope something to a controller's **actual** mounted
-path. Mount prefixes compose at bind time (`registerControllers(['api/auth', AuthController])`
-→ `/api/auth/refresh`), so the path can only be read from the final, composed route table.
-Use the [`@HandlerPaths`](#resolving-a-handler-path) param decorator instead of
-walking the overview by hand:
-
 ```ts
-@Controller('auth')
-class AuthController {
-  constructor(private readonly holder: RefreshPathHolder) {}
+// main.ts
+import { MoostHttp } from '@moostjs/event-http'
+import { Moost } from 'moost'
+import { OrdersController } from './orders.controller'
 
-  @Get('refresh')
-  refresh() { /* ... */ }
-
-  @MoostInit()
-  resolveRefreshPath(@HandlerPaths('refresh') paths: string[], @InjectMoost() moost: Moost) {
-    if (paths.length) this.holder.value = paths[0]    // '/api/auth/refresh', composed
-    else moost.getLogger('auth').warn('refresh route not found') // warns at BOOT, not first request
-  }
-}
+const app = new Moost()
+const http = app.adapter(new MoostHttp())
+app.registerControllers(OrdersController)
+await app.init() // waits for load()
+http.listen(3000)
 ```
 
-## Accessing the app
+If the method throws, `init()` fails with the same error. In this example the process then ends, and the server never listens. That is what you want for wrong settings: you see it at once, not at the first request.
 
-Both inject the running `Moost` instance:
+## The order of the start
 
-- **`@InjectMoost()`** — a parameter decorator on the init method (shown above).
-- **Constructor injection** — `Moost` is in the provide registry, so `constructor(private moost: Moost) {}`
-  works on any singleton controller.
+1. Moost creates the singleton controllers, with everything they ask for, and registers their handlers.
+2. The startup methods run, one after another. Each is awaited.
+3. The adapters start. With `MoostCli`, the command runs now.
 
-## Programmatic hooks (`app.addInitHook`)
+Call `http.listen()` after `await app.init()`. If the server listens earlier, the first requests find no routes.
 
-`app.addInitHook(fn, { priority? })` is the programmatic counterpart of `@MoostInit`, for code that cannot decorate a controller method — a `FOR_EVENT` controller, a class that is only injected, or library code that receives the app through DI.
+## Rules for `@MoostInit()` methods
+
+- **Only in registered controllers.** In a service that is only asked for, the method never runs, and nothing tells you. Use [`addInitHook()`](#from-a-service-or-a-library) there.
+- **Only in singletons.** On a [`FOR_EVENT`](/moost/di/#scopes) controller, `init()` stops with `@MoostInit is not allowed on a FOR_EVENT controller`.
+- **There is no event.** `useRequest()` and similar functions fail. Interceptors do not run.
+- **Order.** `@MoostInit({ priority: -10 })` runs before the default, which is `0`. With the same priority, the order of registration counts.
+- **Once per registration.** A controller that you register at two prefixes runs its method twice, once for each.
+
+The method can have arguments:
+
+| Argument | Gives |
+|---|---|
+| `@InjectMoost() app: Moost` | the app |
+| `@HandlerPaths('list') paths: string[]` | [where a handler is mounted](/moost/handler-paths) |
+| `@Inject('settings') settings: Settings` | a [provided value](/moost/di/provide-inject) |
+| `@Const(5)`, `@Resolve(fn)` | any other [resolver](/moost/pipes/#built-in-resolvers) that needs no event |
+
+Pipes that convert or validate do not run for these arguments. An argument without a decorator is `undefined`: ask for services in the constructor.
+
+## A method or the constructor?
+
+The constructor of a controller runs while the other controllers are still being created. There, `app.getControllersOverview()` does not list the controller itself, nor those that follow. In a `@MoostInit()` method the list is complete. A constructor also cannot wait for a promise.
+
+## From a service or a library
+
+`app.addInitHook()` does the same without a decorator. Any class can ask for the app in its constructor:
 
 ```ts
+import { Injectable, Moost } from 'moost'
+
 @Injectable()
-class Publisher {
+export class RoutesReport {
   constructor(app: Moost) {
-    app.addInitHook((moost) => {
-      moost.getLogger('publisher').log(`wired ${moost.getControllersOverview().length} controllers`)
-    }, { priority: -10 })
+    app.addInitHook(
+      () => {
+        const count = app.getControllersOverview().length
+        app.getLogger('routes').info(`${count} controllers`)
+      },
+      { priority: -10 },
+    )
   }
 }
 ```
 
-- **Same pass as `@MoostInit`.** Hooks run after all controllers are bound and before `adapter.onInit`, in ascending `priority` (default `0`), then registration order, in the same init context (controller context is the app; no request composables). `fn` receives the app. A throwing hook rejects `init()`.
-- **Before the pass** (including from a controller constructor during bind) the hook is queued.
-- **During the pass** (from another hook) it runs later in the same pass, ordered among the hooks that have not run yet.
-- **After the pass** it runs once, immediately and asynchronously, and is **not stored**. A failure is logged through the app logger; there is no `init()` left to reject. This is the case for `FOR_EVENT` controllers (constructed per request) and lazily created singletons.
-- **No de-duplication.** Registering the same function twice runs it twice. A per-request caller (e.g. a `FOR_EVENT` constructor) runs its hook on every construction, so guard non-idempotent work with your own flag.
-- **Re-init.** Hooks registered before or during a pass run again on every `init()` of the same app, like `@MoostInit` hooks. Late hooks do not: to have a hook run on every future init, register it before `init()`.
+- These functions and the `@MoostInit()` methods run in one common order, by priority. The function gets the app as its argument.
+- You can add one while others are running. It then runs in the same round.
+- **After the start** it runs at once, and only that time. An error is then only logged. This happens if the service is created later, during an event.
+- Moost does not look for duplicates: a function that you add twice runs twice. Do not add one in the constructor of a `FOR_EVENT` class, or it runs for every event.
+- If you call `init()` again, the functions added before the start or during it run again, and so do the `@MoostInit()` methods.
 
-## Resolving a handler path
+## With the Vite dev server
 
-Deriving a handler's *actual* mounted path is common enough that Moost ships a helper for it, so you don't navigate `getControllersOverview()` by hand (and don't trip over the multiplicities below). Three forms, smallest first:
+The dev server starts the app again when you save a file, and may keep singletons whose code did not change. Their `@MoostInit()` method then runs again on the same instance. So write it in a way that a second run does no harm: `this.prices = …`, not `this.prices.push(…)`. See [Hot reload](/webapp/hot-reload).
 
-```ts
-import { getHandlerPaths, useHandlerPaths, HandlerPaths } from 'moost'
+## Next steps
 
-// 1. Param decorator — inject directly into a @MoostInit method
-@MoostInit()
-init(@HandlerPaths('refresh') paths: string[]) { /* paths = ['/api/auth/refresh'] */ }
-
-// 2. Composable — inside the method body; defaults the controller to the current one
-@MoostInit()
-async init() { const paths = await useHandlerPaths('refresh') }
-
-// 3. Pure function — explicit controller + method, callable anywhere with a Moost ref
-@MoostInit()
-init(@InjectMoost() moost: Moost) { const paths = getHandlerPaths(moost, AuthController, 'refresh') }
-```
-
-All three **return all distinct mounted paths** (`string[]`), because a single method can resolve to more than one path:
-
-- the controller is mounted at **multiple prefixes** (`@ImportController` in several places);
-- the method carries **multiple verbs** (`@Get` + `@Post`);
-- a handler registers under **multiple paths**.
-
-Pass `opts.predicate` to narrow by event-specific criteria without coupling core to a transport — e.g. only the GET registration: `getHandlerPaths(moost, AuthController, 'refresh', { predicate: (h) => (h.handler as { method: string }).method === 'GET' })`. Use `opts.type` (e.g. `'HTTP'`) to restrict by event type. Returns `[]` when nothing matches — check it and warn at boot.
-
-## Semantics
-
-| Concern          | Behavior                                                                                                                                            |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **When**         | After all controllers are bound, before the `adapter.onInit` loop. The full overview is guaranteed complete.                                         |
-| **How often**    | Exactly once per `init()` — per app, not per instance. A singleton kept across a dev-server reload runs its hooks again on the same instance for the new app ([what a reload keeps](/webapp/vite#what-a-reload-rebuilds-and-what-it-keeps)). |
-| **Scope**        | SINGLETON controllers only — classes registered with `registerControllers` or `@ImportController`. A hook on a class that is only injected somewhere never runs. `@MoostInit` on a `FOR_EVENT` controller throws at bind (there is no init-time instance). |
-| **Ordering**     | Ascending `priority` (default `0`), then registration order — same mental model as [interceptor](/moost/interceptors) priority. Lower runs first.    |
-| **Arguments**    | Resolved through the [resolve pipe](/moost/pipes/resolve) **only** — `@InjectMoost`, `@Const`, and other `@Resolve`-based params work. `@Inject` does **not** (it resolves constructor parameters only; on a method param it yields `undefined`) — inject into the constructor instead.    |
-| **Interceptors** | **Not** applied. Guards/auth/error interceptors are request concerns; init hooks call the method directly.                                           |
-| **Transform/Validate pipes** | **Not** applied — only the resolve pipe runs. Injected values are not validated or transformed.                                          |
-| **Async**        | Each hook is awaited.                                                                                                                                |
-| **Errors**       | Fail-fast: a throwing hook rejects `init()`. A broken one-time setup is a boot-time misconfiguration you want loud.                                  |
-| **vs `adapter.onInit`** | `@MoostInit` and `addInitHook` hooks run **before** adapter `onInit`, so an adapter's `onInit` can observe state an init hook produced.       |
-| **vs `addInitHook`** | `addInitHook` is the programmatic form: works from any code holding the app (no decorated controller needed) and also accepts late registration (runs once immediately, not stored, so not re-run on re-init). |
-
-```ts
-@MoostInit({ priority: -10 }) // runs before default-priority hooks
-earlySetup() {}
-```
-
-## DOs and DON'Ts
-
-- **DO** use it for one-time setup that depends on the complete overview — deriving paths, warming caches, validating config.
-- **DO** put the result somewhere request handlers can read it (an injectable holder), rather than recomputing per request.
-- **DO** make a hook idempotent when its singleton can outlive a dev-server reload (it has no `Moost` dependency) — it runs again for every new app.
-- **DO** use `app.addInitHook` in library code that cannot decorate a controller (`FOR_EVENT` controllers, injected-only classes).
-- **DON'T** put `@MoostInit` on a class that is only injected — hooks are collected from registered controllers; register the class or move the hook to one.
-- **DON'T** call request-scoped composables (`useRequest`, `useHeaders`, `useRouteParams`, `useCookies`) — there is no event at init; they will fail.
-- **DON'T** put `@MoostInit` on a `FOR_EVENT` controller — it throws at bind. Use a SINGLETON.
-- **DON'T** rely on it for per-request logic — it runs once at boot, not per event.
-
-## See also
-
-- [Application Dispose](/moost/app-dispose) — `@MoostDispose`, the teardown counterpart: release what a singleton owns on shutdown or dev-server reload.
-- [Event Lifecycle](/moost/event-lifecycle) — the per-event flow (`@MoostInit` is the boot-time counterpart).
-- [Controllers](/moost/controllers) — `getControllersOverview()` and how controllers are registered.
-- [Dependency Injection](/moost/di/) — how `@InjectMoost` and constructor injection resolve.
+- [Shutdown](/moost/app-dispose): close what you opened
+- [Background work](/moost/background-work): repeat something while the app runs
+- [Handler paths](/moost/handler-paths): use the routes of the app at startup

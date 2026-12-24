@@ -1,38 +1,6 @@
-# Options & Arguments
+# Options
 
-CLI commands usually accept more than just positional arguments. Moost provides decorators for flags (`--verbose`), short aliases (`-v`), optional parameters, and typed values.
-
-## Positional arguments
-
-Positional arguments come from `:param` segments in the command path. Extract them with `@Param()`:
-
-```ts
-@Cli('deploy/:env')
-deploy(@Param('env') env: string) {
-  return `Deploying to ${env}`
-}
-```
-
-```bash
-my-cli deploy production     # → Deploying to production
-```
-
-Add `@Description()` to document what the argument means (shown in `--help`):
-
-```ts
-@Cli('deploy/:env')
-deploy(
-  @Description('Target environment (production, staging, dev)')
-  @Param('env')
-  env: string,
-) {
-  return `Deploying to ${env}`
-}
-```
-
-## Option flags
-
-Use `@CliOption()` to bind a parameter to a CLI flag. Pass one or more keys — long names become `--flag`, single-character names become `-f`:
+Options are the parts of a command that start with a dash: `--region eu`, `--dry-run`, `-d`. `@CliOption()` puts one into a parameter of your handler.
 
 ```ts
 import { Cli, CliOption, Controller, Description, Param } from '@moostjs/event-cli'
@@ -42,123 +10,128 @@ export class DeployController {
   @Cli('deploy/:env')
   deploy(
     @Param('env') env: string,
-
-    @Description('Project name')
-    @CliOption('project', 'p')
-    project: string,
-
-    @Description('Enable verbose logging')
-    @CliOption('verbose', 'v')
-    verbose: boolean,
+    @Description('Region to deploy to') @CliOption('region', 'r') region: string = 'eu',
+    @Description('Only show what would happen') @CliOption('dry-run', 'd') dryRun: boolean,
   ) {
-    if (verbose) console.log(`Project: ${project}, env: ${env}`)
-    return `Deploying ${project} to ${env}`
+    return `${dryRun ? 'Would deploy' : 'Deploying'} to ${env} in ${region}`
   }
 }
 ```
 
 ```bash
-my-cli deploy production --project my-app --verbose
-my-cli deploy production -p my-app -v          # same thing
+my-cli deploy production --region us --dry-run   # Would deploy to production in us
+my-cli deploy production -r us -d                # the same
+my-cli deploy production                         # Deploying to production in eu
 ```
 
-## Boolean flags
+List all names of the option: `region` is used as `--region`, a single letter such as `r` as `-r`. The user can write options before or after the arguments, and with a space or `=` before the value. Several short flags can be joined: `-dv` is `-d -v`.
 
-When a parameter has type `boolean`, Moost automatically registers it as a boolean flag. This means the flag doesn't expect a value — its presence means `true`:
+`@Description()` is the text in [`--help`](/cliapp/help).
+
+## What your handler receives
+
+The type of the parameter decides how the option is read:
+
+| Type | The user types | You get |
+|---|---|---|
+| `boolean` | `--watch` | `true` |
+| | `--no-watch` or `--watch=false` | `false` |
+| | nothing | `false` |
+| `string` | `--commit 007` | `'007'` |
+| | `--commit`, and nothing after it | `''` |
+| | nothing | `undefined` |
+| `number` | `--port 80` | `80` |
+| | `--port abc` | `'abc'`, a string |
+| | `--port`, and nothing after it | `true` |
+| `string[]` | `--tag a --tag b` | `['a', 'b']` |
+| | `--tag a` | `'a'`, not an array |
+
+- For all types except `boolean` and `string`, the text decides: what looks like a number becomes a number, and `007` becomes `7`.
+- An option that is given twice arrives as an array, also with the type `string`.
+- Write the exact type. `verbose?: boolean` is fine, but `boolean | undefined` and `string | boolean` count as "other types".
+- An option that no command declares is not an error. It is ignored.
+
+::: warning A value can disappear into an option
+Every option that is not `boolean` takes the next word as its value. In `my-cli deploy --region production` the region is `production`, and the argument is missing.
+:::
+
+::: warning One name, one type in the whole app
+If one command declares `--verbose` as `boolean` and another as `string`, the type counts for neither of them, and `--verbose` takes the next word. Use the same type everywhere. The same goes for options for [all commands](/cliapp/help#options-for-all-commands).
+:::
+
+## Defaults
+
+Give the parameter a default value, as with `region` above, and write its type too: from `region = 'eu'` alone Moost cannot see that it is a `string`.
+
+A flag that is left out is `false`, never `undefined`, so a default of `true` has no effect. Name the flag the other way round: `--skip-tests` instead of `--tests`.
+
+For a list, `[tags ?? []].flat()` gives an array in all three cases: no tag, one tag, several tags.
+
+`@Optional()` changes nothing about how options are read. You need it only for the check below.
+
+## Check the input
+
+`--port abc` reaches your handler as a string, whatever the type says. You can check it by hand and throw an error, or describe the values in an [Atscript](https://atscript.dev) file:
+
+```atscript
+// src/types.as
+export type Env = 'staging' | 'production'
+
+@expect.int
+@expect.min 1
+export type Replicas = number
+```
 
 ```ts
-@Cli('build')
-build(
-  @CliOption('watch', 'w')
-  watch: boolean,
+// src/main.ts
+import { coercionPipe, validatorPipe } from '@atscript/moost-validator'
+import { Cli, CliApp, CliOption, Controller, Optional, Param } from '@moostjs/event-cli'
+import { Env, Replicas } from './types.as'
 
-  @CliOption('minify', 'm')
-  minify: boolean,
-) {
-  return `watch=${watch}, minify=${minify}`
+@Controller()
+class Commands {
+  @Cli('scale/:env/:replicas')
+  scale(
+    @Param('env') env: Env,
+    @Param('replicas') replicas: Replicas,
+    @CliOption('max') @Optional() max?: Replicas,
+  ) {
+    return `${env}: ${replicas} replicas, at most ${max ?? replicas}`
+  }
 }
+
+const app = new CliApp()
+app.applyGlobalPipes(coercionPipe(), validatorPipe())
+app.controllers(Commands).useHelp({ name: 'my-cli' }).start()
 ```
 
 ```bash
-my-cli build --watch --minify    # → watch=true, minify=true
-my-cli build -wm                 # → same (combined short flags)
-my-cli build                     # → watch=false, minify=false
+my-cli scale staging 3            # staging: 3 replicas, at most 3
+my-cli scale staging 0            # ERROR: Expected minimum 1, got 0
+my-cli scale staging 3 --max x    # ERROR: Expected number, got string
 ```
 
-## Optional parameters
+- `coercionPipe()` turns arguments into numbers and booleans. Options already are.
+- `@Optional()` allows the option to be missing. Without it, a missing value is an error.
+- A union from an `.as` file is read by its value. So `--level 1` is a number, and the type `'1' | '2'` refuses it.
 
-Mark a parameter as optional with `@Optional()`. Without it, a missing argument may result in `undefined`:
+The packages to install, and the plugin for `.as` files, are in the [Validation guide](/validation/). In a CLI project the plugin goes into `rolldown.config.ts`:
 
 ```ts
-import { Cli, CliOption, Controller, Description, Optional } from '@moostjs/event-cli'
+// rolldown.config.ts
+import { defineConfig } from 'rolldown'
+import atscript from 'unplugin-atscript/rolldown'
 
-@Controller()
-export class BuildController {
-  @Cli('build')
-  build(
-    @Description('Output directory')
-    @CliOption('out', 'o')
-    @Optional()
-    outDir: string,
-  ) {
-    return `Output: ${outDir ?? './dist'}`
-  }
-}
+export default defineConfig({
+  input: 'src/main.ts',
+  output: { format: 'esm', file: 'dist/main.js' },
+  plugins: [atscript()],
+  external: [/^(moost|wooks|@(moostjs|wooksjs|prostojs)\/.+)$/],
+})
 ```
 
-`@Optional()` records metadata only — it signals intent to readers of your code but does not change CLI parsing or help output. It does not set a default either; use `??` for fallback values.
+## Next steps
 
-## Sample values
-
-Use `@Value()` to show a placeholder in help output. This doesn't set a default — it only affects `--help` display:
-
-```ts
-import { Cli, CliOption, Controller, Description, Param } from '@moostjs/event-cli'
-import { Value } from 'moost'
-
-@Controller()
-export class TestController {
-  @Cli('test/:config')
-  test(
-    @Description('Configuration file')
-    @Param('config')
-    config: string,
-
-    @Description('Target environment')
-    @CliOption('target', 't')
-    @Value('<staging>')
-    target: string,
-
-    @Description('Project name')
-    @CliOption('project', 'p')
-    @Value('<my-app>')
-    project: string,
-  ) {
-    return `Testing ${config}: ${project} in ${target}`
-  }
-}
-```
-
-In `--help`, the options section shows `--target=<staging>` and `--project=<my-app>`.
-
-## Decorator summary
-
-| Decorator | Applies to | Purpose |
-|-----------|-----------|---------|
-| `@Param('name')` | parameter | Extract positional argument from `:name` in path |
-| `@CliOption('key', 'k')` | parameter | Bind to `--key` / `-k` flag |
-| `@Description('...')` | parameter, method | Document for help output |
-| `@Optional()` | parameter | Mark as not required |
-| `@Value('...')` | parameter | Show sample value in help |
-
-## Gotchas
-
-1. **Boolean detection needs the literal `boolean` type.** A flag is parsed as boolean only when the parameter is typed exactly `boolean` (the type is read via `emitDecoratorMetadata`). Union types like `boolean | undefined` or `string | boolean` are not detected.
-2. **One option key, one type — app-wide.** Option types are aggregated across all commands. A key is parsed as boolean only if *every* command using it types it `boolean`. Declaring `--verbose` as `boolean` in one command and `string` in another silently changes parsing for both.
-3. **Boolean flags are presence-only.** `--watch` sets `true`; there is no `--watch=false`. A missing boolean flag resolves to `false`.
-4. **Non-boolean options consume the next token.** `my-cli build --out dist` assigns `'dist'` to `--out`. If you forget the value, the next positional argument is swallowed as the option value instead of reaching your `@Param()`.
-
-## What's next
-
-- [Controllers](./controllers) — group related commands under prefixes
-- [Help System](./help) — customize auto-generated help output
+- [Help](/cliapp/help): placeholders for values, options for all commands
+- [Composables](/cliapp/composables): read an option in a service
+- [Pipes](/moost/pipes/): change values before they reach the handler

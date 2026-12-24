@@ -1,95 +1,140 @@
 # Dependency Injection
 
-Moost provides dependency injection through [`@prostojs/infact`](https://github.com/prostojs/infact). There are no modules, no providers arrays, no `forRoot()` — mark a class `@Injectable()` and Moost manages its lifecycle. (Advanced users can access the shared Infact container directly via `getMoostInfact()` from `moost`.)
-
-## Injectable Classes
-
-The `@Injectable()` decorator marks a class as managed by Moost's DI system. Once marked, Moost creates and provides instances automatically when they appear as constructor parameters.
+You name a class in a constructor, and Moost creates it and passes it in. You never write `new OrdersService(…)` yourself. If that class needs one more argument later, you change only that class, not the code that uses it.
 
 ```ts
-import { Injectable } from 'moost'
+// orders.controller.ts
+import { Get } from '@moostjs/event-http'
+import { Controller, Injectable, Param } from 'moost'
 
 @Injectable()
-class UserService {
-  findById(id: string) { /* ... */ }
+export class PricesService {
+  private prices: Record<string, number> = { keyboard: 49 }
+
+  priceOf(product: string) {
+    return this.prices[product] ?? 0
+  }
+}
+
+@Injectable()
+export class OrdersService {
+  constructor(private prices: PricesService) {}
+
+  total(product: string, quantity: number) {
+    return this.prices.priceOf(product) * quantity
+  }
+}
+
+@Controller('orders')
+export class OrdersController {
+  constructor(private orders: OrdersService) {}
+
+  @Get('total/:product/:quantity')
+  total(@Param('product') product: string, @Param('quantity') quantity: string) {
+    return this.orders.total(product, Number(quantity))
+  }
 }
 ```
 
-By default, injectable classes are **singletons** — a single instance shared for the entire app lifetime.
+`GET /orders/total/keyboard/2` answers `98`. Moost creates `PricesService` first, then `OrdersService`, then the controller. There is no list to add the services to.
+
+- `@Injectable()` lets Moost create a class. Controllers and [interceptor classes](/moost/interceptors#interceptors-as-classes) have it already.
+- Import the class with a normal `import`. TypeScript removes an `import type` when it compiles, so Moost would not know the class.
+- An interface or a plain value has no class to go by. Give it a name, see [Provide and replace](/moost/di/provide-inject).
+- You can also ask for `Moost`, which gives you the running app, and for the adapters you have added, such as `MoostHttp`.
 
 ## Scopes
 
-Moost has two built-in scopes (custom named scopes are covered in [Dependency Substitution](/moost/di/provide-inject#custom-scopes)):
+The scope says how long an instance lives.
 
-| Scope | Behavior |
-|-------|----------|
-| `SINGLETON` (default) | One instance for the entire app |
-| `FOR_EVENT` | Fresh instance per event (HTTP request, CLI command, etc.) |
+| Scope | Instances | Set it with |
+|---|---|---|
+| `SINGLETON` | one, shared by the whole app | `@Injectable()`: this is the default |
+| `FOR_EVENT` | a new one for each event: each request, message or command | `@Injectable('FOR_EVENT')` |
+
+With `FOR_EVENT`, a class can keep the data of one event in its properties:
 
 ```ts
+import { Get } from '@moostjs/event-http'
+import { useHeaders } from '@wooksjs/event-http'
+import { Controller, Injectable } from 'moost'
+
 @Injectable('FOR_EVENT')
-class RequestState {
-  // new instance for each event
+export class CurrentCustomer {
+  readonly id = useHeaders()['x-customer'] ?? 'guest'
+}
+
+@Injectable('FOR_EVENT')
+@Controller('cart')
+export class CartController {
+  constructor(private customer: CurrentCustomer) {}
+
+  @Get('')
+  show() {
+    return `Cart of ${this.customer.id}`
+  }
 }
 ```
 
-Every event owns its scope. A child event — a workflow run started with `eventContext: current()`, each WebSocket message — gets a scope of its own: `FOR_EVENT` instances are never shared with the parent event, and the child ending never releases the parent's scope. How long an HTTP request's scope lives: [Web app DI](/webapp/di).
+All classes that ask for `CurrentCustomer` during one request get the same instance. The next request gets a new one.
 
-::: warning Scope Rule
-Do not inject `FOR_EVENT` classes into singletons. Singletons are created once, so an event-scoped dependency inside one would break event isolation. The reverse — injecting singletons into `FOR_EVENT` classes — is fine.
+Such a class can also take values with decorators on its properties, such as `@Param('id') id!: string`. See the [example](/moost/controllers#keep-data-of-one-request-in-the-controller) and its [limits](/moost/pipes/#properties-and-constructors).
+
+You need `FOR_EVENT` less often than you may think. [Composables](/moost/#composable) such as `useHeaders()` and the arguments of a handler always belong to the current event, also in a singleton.
+
+::: danger Never put a `FOR_EVENT` class into a singleton
+A singleton is created once. It would keep the data of one request and use it for all others, so a visitor could see the data of somebody else. A `FOR_EVENT` class may ask for singletons, but not the other way round.
+
+- For a controller, and for everything it asks for, `init()` stops with `The requested scope "…" isn't registered`.
+- A singleton that is first created during an event does not stop when its constructor asks for such a class. It keeps the instance of that event, and Moost logs a warning: `This SINGLETON was created during an event and takes the FOR_EVENT "CurrentCustomer"`.
+
+Make the outer class `FOR_EVENT` too, or [get the instance when you need it](/moost/controller-context#create-an-instance-in-code).
 :::
 
-## Running Code as Another Controller
+### How long an event lasts
 
-`withControllerContext(instance, method, fn, opts?)` runs `fn` in a child of the current event whose controller context is `instance` / `method`. Hooks and services that read `useControllerContext()` (permission layers, metadata readers) then behave as if the event had been routed to that controller — and nothing written in the child (controller context, `ctx.set()`, composable state) leaks back into the calling event.
+- An HTTP request ends when its handler has finished **and** the response is sent or the client is gone. So you can use `FOR_EVENT` classes while you send a stream.
+- An event that starts inside another one has instances of its own. This is true for a [workflow](/wf/http) started by a request, and for each message of a WebSocket. `@Connect()` and `@Disconnect()` of one connection share theirs.
 
-```ts
-import { useControllerContext, withControllerContext } from 'moost'
+## When singletons are created
 
-const source = await useControllerContext().instantiate(IssueController)
-const verdicts = await withControllerContext(source, 'list', () => source.checkAccess(ids))
-```
+`await app.init()` creates the controllers with scope `SINGLETON` and everything they ask for. There is no request at that time: `useRequest()` in a constructor stops `init()` with `Key "http.req" is not set`. For work that must run once at startup, use [`@MoostInit()`](/moost/app-init).
 
-| Option | Default | Effect |
-| --- | --- | --- |
-| `shareScope` | `true` | `FOR_EVENT` dependencies resolve in the calling event's scope (same instances). `false`: the child gets its own scope, registered while `fn` runs and released when it settles |
-| `isolate` | — | Slots / `defineWook` composables the child computes for itself instead of reading the caller's |
-| `route`, `prefix` | `''`, — | What `useControllerContext().getRoute()` / `getPrefix()` report in the child |
+All apps in one process share their singletons. This matters in [tests](/moost/testing#singletons-stay-between-apps).
 
-The lower-level `forkEventContext({ isolate? })` creates the same copy-on-write child without a controller context; run code in it with `run(child, fn)`. `FOR_EVENT` classes cannot be resolved in a plain forked context — use `withControllerContext()` for that.
+## Optional dependencies
 
--   **DO** call it from inside a running moost handler (the shared scope must be live).
--   **DON'T** run a routed handler inside a scope-sharing child: a handler registers and releases its own scope. Use [`MoostHttp.invoke()`](/webapp/fetch#http-invoke-method-path-opts-inside-the-current-request) to run another route.
-
-## Controllers and DI
-
-Controllers are automatically injectable (the `@Controller()` decorator handles this). Add constructor parameters typed as injectable classes and Moost resolves them:
+`@Optional()` gives you `undefined` instead of an error when there is nothing to pass in:
 
 ```ts
-import { Controller } from 'moost'
+import { Inject, Injectable, Optional } from 'moost'
 
-@Controller()
-class UserController {
-  constructor(private users: UserService) {}
+@Injectable()
+export class ReceiptsService {
+  constructor(@Optional() @Inject('footer') private footer?: string) {}
+
+  text(total: number) {
+    return `Total: ${total}\n${this.footer ?? ''}`
+  }
 }
 ```
 
-To make a controller event-scoped, add `@Injectable('FOR_EVENT')`:
+## Error messages
 
-```ts
-@Injectable('FOR_EVENT')
-@Controller()
-class SessionController {
-  constructor(private state: RequestState) {}
-}
-```
+The log names the class, the position of the argument, and the way that led there (`Hierarchy: OrdersController → OrdersService → …`).
 
-## Integration with Pipes
+| Message | Reason |
+|---|---|
+| `Class is not Injectable and not Optional` | The class has no `@Injectable()`, and nothing provides it. If the message goes on with `Hint: …`, the class was imported with `import type`, or two files import each other. |
+| `parameter #0 has type Object` | The class was imported with `import type`, or the type is an interface. |
+| `parameter #0 has no emitted design type` | Two files import each other, see [Circular dependencies](/moost/di/circular). |
+| `Could not inject "footer" argument` | Nobody [provides](/moost/di/provide-inject) this name to this class. |
+| `The requested scope "…" isn't registered` | A singleton asks for a `FOR_EVENT` class, or a [custom scope](/moost/di/scopes) is not defined. |
 
-When a constructor parameter or property has metadata (e.g., `@Param()`, `@Resolve()`), the [pipes pipeline](/moost/pipes/) processes the value before injection — resolving, transforming, and validating it.
+The second and the third message come from a check of all controllers during `init()`. It lists every constructor argument with a type that cannot be used, and stops the start. With `NODE_ENV=production` it only warns. To choose yourself, set `new Moost({ diagnostics: { paramTypes: 'error' } })`, or `'warn'` or `'off'`.
 
-## In This Section
+## Next steps
 
-- [Dependency Substitution](/moost/di/provide-inject) — `@Provide`/`@Inject`, global provide/replace registries, `@Replace`, and custom named scopes
-- [Circular Dependencies](/moost/di/circular) — breaking dependency cycles with `@Circular(() => Type)`
-- [Functional Instantiation](/moost/di/functional) — creating DI-resolved instances on demand with `useControllerContext().instantiate()`
+- [Provide and replace](/moost/di/provide-inject): pass in settings, make instances yourself, use a test double
+- [Circular dependencies](/moost/di/circular): two classes that need each other
+- [Controller context](/moost/controller-context): create an instance while an event runs

@@ -1,124 +1,127 @@
-# Error Handling
+# Errors and Retries
 
-When something goes wrong in a workflow step, you have two options: fail the workflow immediately with a regular error, or signal a recoverable failure with `StepRetriableError` that lets the workflow pause and be retried later.
+A step that throws fails the run. A step that throws `StepRetriableError` stops it at this step, and the step can run again later.
 
-## Regular Errors
+## Fail the run
 
-Throwing a standard error fails the workflow: the error propagates up and the `start()`/`resume()` promise **rejects** — there is no output object to inspect. Wrap the call in `try/catch`:
+Any ordinary error makes `start()` or `resume()` reject with that error:
 
 ```ts
-@Step('validate-payment')
-validatePayment(@WorkflowParam('context') ctx: TPaymentContext) {
-  if (!ctx.paymentMethodId) {
-    throw new Error('No payment method configured') // [!code focus]
-  }
+@Step('charge')
+charge(@WorkflowParam('context') order: OrderContext) {
+  if (!order.customerId) throw new Error('The order has no customer')
 }
 ```
 
 ```ts
 try {
-  await wf.start('payment', paymentContext)
+  await wf.start('orders/checkout', { orderId: 'A-1' })
 } catch (error) {
-  // regular step errors land here — the workflow cannot be resumed // [!code focus]
+  // the run is over
 }
 ```
 
-There is no `resume` or `retry` function — the workflow is done. Use regular errors for unrecoverable situations (missing configuration, programming errors, invalid state).
+You get no state back, so this run cannot go on. Use an ordinary error for what a second try would not change: a missing setting, wrong data, a bug.
 
-## Retriable Errors
+## Stop, and try again later
 
-`StepRetriableError` signals a recoverable failure. The workflow pauses instead of failing, and can be retried with corrected input:
+Use `StepRetriableError` when a second try can work: a service does not answer, a card was declined.
 
 ```ts
+import { Controller } from 'moost'
 import { Step, StepRetriableError, WorkflowParam } from '@moostjs/event-wf'
+import { CardDeclined, Payments } from './payments'
 
-@Step('charge-card')
-chargeCard(@WorkflowParam('input') input?: TPaymentInput) {
-  try {
-    processPayment(input)
-  } catch (e) {
-    throw new StepRetriableError( // [!code focus]
-      e as Error, // [!code focus] original error
-      [{ code: 'CARD_DECLINED', message: 'Card was declined' }], // [!code focus] error details
-      { type: 'payment-form', hint: 'Try a different card' }, // [!code focus] input required
-    ) // [!code focus]
+@Controller('orders')
+export class OrderFlow {
+  constructor(private payments: Payments) {}
+
+  @Step('charge')
+  async charge(
+    @WorkflowParam('context') order: { total: number; paid?: boolean },
+    @WorkflowParam('input') input?: { card: string },
+  ) {
+    try {
+      await this.payments.charge(order.total, input?.card)
+    } catch (error) {
+      if (!(error instanceof CardDeclined)) throw error // fails the run
+      throw new StepRetriableError( // [!code focus]
+        error, // what went wrong [!code focus]
+        [{ code: 'CARD_DECLINED' }], // details for the caller [!code focus]
+        { fields: ['card'] }, // what the next try needs [!code focus]
+      ) // [!code focus]
+    }
+    order.paid = true
   }
 }
 ```
 
-### Constructor
+Only the first argument is needed. A fourth one, `expires`, is a [deadline](./pause-resume#set-a-deadline) in milliseconds.
 
-```ts
-new StepRetriableError(
-  originalError: Error,       // the underlying error
-  errorList?: unknown,        // structured error details (any shape)
-  inputRequired?: IR,         // what input is needed to retry
-  expires?: number,           // optional absolute deadline: Date.now() + ttlMs
-)
-```
-
-`expires` is an **absolute epoch-ms timestamp**, not a duration — pass `Date.now() + ttlMs`. The [`@StepTTL`](/wf/outlets#step-ttl) decorator stamps it for you from a relative TTL.
-
-All parameters except `originalError` are optional. You can throw a retriable error that just says "try again" without requesting specific input:
-
-```ts
-throw new StepRetriableError(new Error('Gateway timeout'))
-```
-
-## Retriable Error Output
-
-When a `StepRetriableError` is thrown, the output signals a paused (not finished) workflow:
+Now `start()` does not reject. The result is not finished and has an `error`:
 
 ```ts
 {
-  finished: false,    // not done — can be retried // [!code focus]
-  error: Error('Card was declined'), // [!code focus]
-  errorList: [{ code: 'CARD_DECLINED', message: 'Card was declined' }],
-  inputRequired: { type: 'payment-form', hint: 'Try a different card' },
-  stepId: 'charge-card',
-  retry: [Function],  // in-process retry — resumes from the failed step
-  state: { schemaId: '...', context: {...}, indexes: [...] },
+  finished: false,
+  error: CardDeclined('Card declined'),
+  errorList: [{ code: 'CARD_DECLINED' }],
+  inputRequired: { fields: ['card'] },
+  stepId: '/orders/charge',
+  state: { schemaId: '/orders/checkout', context: { … }, indexes: [1] },
+  retry: [Function],
 }
 ```
 
-Key differences from a regular error:
-- **the promise resolves** with `finished: false` instead of rejecting
-- **`error`** is captured on the output (a retriable failure is the only case where `error` appears on a `TFlowOutput`)
-- **`state`** available for serialization and later resumption
-
-There is no `resume` function on a retriable failure — `resume` exists only on input-required pauses without an error.
-
-## Retrying
-
-Retry by resuming from the failed state — the saved `state` points at the failed step, so `wf.resume()` re-executes it with the new input:
+Go on as after a [pause](./pause-resume): store the state and resume it with a new input. The failed step runs again, and the steps before it do not.
 
 ```ts
-const result = await wf.start('payment', paymentContext)
-
 if (!result.finished && result.error) {
-  // Show error to user, get new payment details
-  const newInput = { cardNumber: '4111...', cvv: '123' }
-  const retried = await wf.resume(result.state, { input: newInput }) // [!code focus]
+  const next = await wf.resume(result.state, { input: { card: '4111 …' } })
 }
 ```
 
-`result.retry(input)` is an in-process shortcut for the same call — it re-enters through the workflow engine with a fresh event context, so Moost step handlers (DI, `@WorkflowParam`, composables) work as usual. For retries across process boundaries (e.g. after persisting the failed state), serialize `result.state` and call `wf.resume()`.
+`result.retry(input)` does the same while you still have the result object. A result with an `error` has `retry` and no `resume`. You can try as often as you like, so count the tries yourself if there must be a limit.
 
-## Returned Errors
+Moost does not try again by itself. To wait between tries, run `resume()` from a timer or a job queue. Do not use `expires` for that: it says when the run is thrown away, not when to try again.
 
-An `Error` returned from a step, or replied by an interceptor, counts as thrown: a regular error rejects `start()` / `resume()`, a `StepRetriableError` pauses the workflow.
+## In a run started by a form
 
-## When to Use Which
+With [`handleOutlet()`](./forms) the retriable error becomes an answer to the client:
 
-| Scenario | Approach |
-|----------|----------|
-| Invalid configuration, programming bug | `throw new Error(...)` |
-| External service temporarily unavailable | `throw new StepRetriableError(...)` |
-| User input fails validation | `StepRetriableError` with `errorList` and `inputRequired` |
-| Data corruption, unrecoverable state | `throw new Error(...)` |
-| Rate limit hit, try again later | `StepRetriableError` with `expires` |
-| Payment declined, try different card | `StepRetriableError` with `inputRequired` |
+```ts
+throw new StepRetriableError(new Error('The payment service does not answer'), [
+  { code: 'GATEWAY' },
+])
+```
 
-::: info
-A workflow can be retried multiple times. Each `resume()` call re-executes only the failed step and continues from there — it does not re-run previously completed steps.
-:::
+```json
+{
+  "error": "The payment service does not answer",
+  "errorList": [{ "code": "GATEWAY" }],
+  "wfs": "default.79352050-dc9b-4916-a645-973d973b59f6"
+}
+```
+
+`wfs` is the [token](./forms#what-the-client-does) of the run. A request with it runs the failed step again. The token stays the same between tries. The status is the usual one, `201` for a POST, so the client has to look at `error`. The message is sent as it is: do not put internals into it.
+
+Leave out the third argument there. It would have to be a form made with `outletHttp()`, any other value answers 500. For an input that is wrong, such as a declined card, do not throw at all: [show the form again](./forms#ask-again-when-the-input-is-wrong).
+
+An ordinary error in such a run ends it. The client gets the error, and every later request with its token answers 410. [`restoreOnError`](./state#keep-the-token-after-a-failure) can keep the token.
+
+## Refuse a step
+
+A [guard](/moost/interceptors) on a step or on the `@Workflow` method can stop a run. If it throws or replies with an error, the step does not run and `start()` or `resume()` rejects. See [Protect a step](./http#protect-a-step).
+
+## Which one to use
+
+| What happened | What to do |
+|---|---|
+| A bug, a missing setting, broken data | throw an ordinary error |
+| Another service does not answer | `StepRetriableError` |
+| A card was declined, an input is wrong | `StepRetriableError` with `inputRequired`, or show the form again |
+| Too many requests to a service | `StepRetriableError`, and resume later from a job |
+
+## Next
+
+- [Watch runs](./spies): log every step that fails.
+- [Pause and resume](./pause-resume): store the state between two tries.

@@ -1,176 +1,111 @@
-# Links & Callbacks
+# Links and Callbacks
 
-These decorators document advanced OpenAPI features: response-driven navigation (links) and webhook delivery (callbacks). Both are optional — most APIs don't need them.
+Two parts of OpenAPI that most APIs do not need. A link says how to use a value of an answer in the next request. A callback describes a request that **your** server sends to an address of the client, often called a webhook.
 
-## Response links
+Both only describe. They do not add links to your answers and do not send anything.
 
-OpenAPI [links](https://spec.openapis.org/oas/v3.1.0#link-object) describe how values from a response can be used as input to another operation. This is useful for HATEOAS-style navigation in the generated spec.
-
-### Basic usage
+## Links
 
 ```ts
-import { SwaggerLink } from '@moostjs/swagger'
+import { Get, Post } from '@moostjs/event-http'
+import { SwaggerLink, SwaggerResponse } from '@moostjs/swagger'
+import { Controller, Param } from 'moost'
+import { Order } from './order.as'
 
-@SwaggerLink('GetUser', {
-  operationId: 'getUser',
-  parameters: { userId: '$response.body#/id' },
-})
-@SwaggerResponse(201, UserDto)
-@Post()
-create(@Body() dto: CreateUserDto) {
-  // The 201 response includes a link: "use the id from this response to call getUser"
+@Controller('orders')
+export class OrdersController {
+  @Get(':id')
+  @SwaggerResponse(Order)
+  find(@Param('id') id: number) {
+    return { id, product: 'Keyboard', quantity: 2 }
+  }
+
+  @Post('')
+  @SwaggerResponse(Order)
+  @SwaggerLink('GetOrder', {
+    handler: [OrdersController, 'find'],
+    parameters: { id: '$response.body#/id' },
+  })
+  create() {
+    return { id: 2, product: 'Mouse', quantity: 1 }
+  }
 }
 ```
 
-### Target modes
+This says: take `id` from the answer, and use it as the parameter `id` of `find`. The text `$response.body#/id` is a [runtime expression](https://spec.openapis.org/oas/v3.1.0#runtime-expressions) of OpenAPI.
 
-A link must reference a target operation. Three modes are supported:
+A link needs exactly one of these targets:
 
-**By `operationId` string** — references any operation by its `operationId`:
+| Field | Target |
+|---|---|
+| `handler: [Class, 'method']` | a method of a controller. The best choice, because it follows changes of the path and the id |
+| `operationId: 'getOrder'` | an [operation id](/swagger/operations#operation-ids) |
+| `operationRef: '#/paths/~1orders~1{id}/get'` | a place in this or another document |
 
-```ts
-@SwaggerLink('GetUser', {
-  operationId: 'getUser',
-  parameters: { userId: '$response.body#/id' },
-})
-```
+::: warning A wrong method name is not reported
+If the controller is not registered or has no such method, the link is left out without a message.
+:::
 
-**By `handler` reference** — resolved to the actual `operationId` at mapping time:
+The other fields are optional:
 
-```ts
-@SwaggerLink('GetUser', {
-  handler: [UserController, 'getUser'],
-  parameters: { userId: '$response.body#/id' },
-})
-```
+| Field | Meaning |
+|---|---|
+| `parameters` | values for the parameters of the target, as runtime expressions |
+| `requestBody` | runtime expression for the body of the target |
+| `description` | text for the reader |
+| `server` | `{ url, description? }`, if the target is on another server |
 
-This is the recommended approach within a Moost application: the link survives `operationId` changes because it is resolved from the controller at mapping time. Note that only the controller class reference is checked by TypeScript — the method name is a plain string, and a stale name causes the link to be silently omitted from the spec (see [Options reference](#options-reference)).
+The link belongs to the [normal status](/swagger/responses#which-status-is-documented) of the route: 201 for `POST`, 200 for other methods, or 204 if you documented that one instead. For another status, put the number first: `@SwaggerLink(202, 'GetOrder', { … })`. Several links are possible.
 
-**By `operationRef`** — JSON pointer for cross-document or non-standard references:
-
-```ts
-@SwaggerLink('ExternalOp', {
-  operationRef: '#/paths/~1users~1{id}/get',
-  parameters: { id: '$response.body#/userId' },
-})
-```
-
-### Multiple links
-
-Stack multiple `@SwaggerLink` decorators to add several links to the same response:
+## Callbacks
 
 ```ts
-@SwaggerLink('GetUser', {
-  handler: [UserController, 'getUser'],
-  parameters: { userId: '$response.body#/id' },
-})
-@SwaggerLink('ListOrders', {
-  handler: [OrderController, 'listByUser'],
-  parameters: { userId: '$response.body#/id' },
-})
-@SwaggerResponse(201, UserDto)
-@Post()
-create(@Body() dto: CreateUserDto) { /* ... */ }
-```
-
-### Status codes
-
-By default, a link attaches to the default success status of the endpoint — the [default response status](./responses#basic-usage) (201 for POST, 200 for other methods, 204 for an endpoint documented without a body). Target a specific status code with the 3-argument form:
-
-```ts
-@SwaggerLink(201, 'GetCreated', {
-  operationId: 'getItem',
-  parameters: { id: '$response.body#/id' },
-})
-@SwaggerLink(200, 'GetUpdated', {
-  operationId: 'getItem',
-  parameters: { id: '$response.body#/id' },
-})
-```
-
-### Options reference
-
-The options object is exported as `TSwaggerLinkOptions`:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `operationId` | `string` | Target operation by operationId |
-| `operationRef` | `string` | Target operation by JSON pointer |
-| `handler` | `[Class, string]` | Target by controller class + method name (resolved at mapping time) |
-| `parameters` | `Record<string, string>` | Map of parameter names to [runtime expressions](https://spec.openapis.org/oas/v3.1.0#runtime-expressions) |
-| `requestBody` | `string` | Runtime expression for the request body |
-| `description` | `string` | Human-readable description of the link |
-| `server` | `{ url, description? }` | Alternative server for the link target |
-
-Exactly one of `operationId`, `operationRef`, or `handler` must be provided. If `handler` cannot be resolved (e.g., the target controller is not registered, or the method name no longer matches a handler), the link is silently skipped.
-
----
-
-## Callbacks (webhooks)
-
-OpenAPI [callbacks](https://spec.openapis.org/oas/v3.1.0#callback-object) document requests your server sends to a client-provided URL — typically for webhook delivery after an event.
-
-### Basic usage
-
-```ts
+import { Body, Post } from '@moostjs/event-http'
 import { SwaggerCallback } from '@moostjs/swagger'
+import { Controller } from 'moost'
+import { OrderPaid, Subscription } from './webhooks.as'
 
-@SwaggerCallback('onEvent', {
-  expression: '{$request.body#/callbackUrl}',
-  requestBody: EventPayloadDto,
-  description: 'Event notification sent to subscriber',
-})
-@Post('subscribe')
-subscribe(@Body() dto: SubscribeDto) {
-  // Documents: "after subscribing, server POSTs EventPayloadDto to the callbackUrl"
+@Controller('webhooks')
+export class WebhooksController {
+  @SwaggerCallback('orderPaid', {
+    expression: '{$request.body#/callbackUrl}',
+    requestBody: OrderPaid,
+    description: 'Sent when an order is paid',
+  })
+  @Post('')
+  subscribe(@Body() subscription: Subscription) {
+    return { subscribed: subscription.callbackUrl }
+  }
 }
 ```
 
-The `expression` is an OpenAPI [runtime expression](https://spec.openapis.org/oas/v3.1.0#runtime-expressions) that resolves to the callback URL at runtime. The most common pattern is `'{$request.body#/callbackUrl}'` — a URL provided in the request body.
+```atscript
+// webhooks.as
+export interface Subscription {
+    callbackUrl: string
+}
 
-### Custom method, content type, and response
-
-By default, callbacks use `POST`, `application/json`, and expect a `200 OK` response. Override any of these:
-
-```ts
-@SwaggerCallback('onUpdate', {
-  expression: '{$request.body#/webhookUrl}',
-  method: 'put',
-  contentType: 'text/plain',
-  responseStatus: 204,
-  responseDescription: 'Acknowledged',
-})
-@Post('subscribe')
-subscribe(@Body() dto: SubscribeDto) { /* ... */ }
+export interface OrderPaid {
+    orderId: number
+    paidAt: string
+}
 ```
 
-### Multiple callbacks
+This says: after `POST /webhooks`, your server sends an `OrderPaid` to the address that the client gave in `callbackUrl`.
 
-Stack multiple `@SwaggerCallback` decorators to document several webhooks on the same operation:
+| Field | Default | Meaning |
+|---|---|---|
+| `expression` | required | where the address comes from, as a runtime expression in `{ }` |
+| `requestBody` | | [type or schema](/swagger/schemas#all-accepted-types) of what you send |
+| `method` | `'post'` | HTTP method that you use |
+| `contentType` | `'application/json'` | content type of what you send |
+| `description` | | text for the reader |
+| `responseStatus` | `200` | the status that you expect from the client |
+| `responseDescription` | `'OK'` | text for this status |
 
-```ts
-@SwaggerCallback('onCreated', {
-  expression: '{$request.body#/callbackUrl}',
-  requestBody: CreatedEventDto,
-})
-@SwaggerCallback('onUpdated', {
-  expression: '{$request.body#/callbackUrl}',
-  requestBody: UpdatedEventDto,
-})
-@Post('subscribe')
-subscribe(@Body() dto: SubscribeDto) { /* ... */ }
-```
+Use the decorator several times for several callbacks.
 
-### Options reference
+## Next steps
 
-The options object is exported as `TSwaggerCallbackOptions`:
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `expression` | `string` | *(required)* | Runtime expression resolving to the callback URL |
-| `requestBody` | type/schema | — | Schema for the payload your server sends. Resolved via the [schema pipeline](/swagger/schemas) |
-| `method` | `string` | `'post'` | HTTP method your server uses |
-| `contentType` | `string` | `'application/json'` | Content type for the payload |
-| `description` | `string` | — | Description for the callback operation |
-| `responseStatus` | `number` | `200` | Expected response status from the receiver |
-| `responseDescription` | `string` | `'OK'` | Description for the expected response |
+- [Responses](/swagger/responses)
+- [Request data](/webapp/request)

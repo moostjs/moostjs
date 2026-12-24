@@ -1,183 +1,220 @@
-# Controllers in Moost
+# Controllers
 
-Controllers in Moost serve as cohesive units for organizing your event handlers (e.g., HTTP endpoints, CLI commands, or other event-driven logic). By grouping related functionality together, controllers improve the structure and maintainability of your application, making it clearer where to add new handlers or modify existing ones.
+A controller is a class that groups handlers: the methods that answer requests, messages, commands or workflow steps. `@Controller(prefix)` puts them under a common path.
 
-## Defining a Controller
-
-To create a controller, annotate a class with the `@Controller()` decorator. You can optionally specify a path prefix, which applies to all handlers within that controller. This helps logically segment your API endpoints or event triggers under a common namespace.
-
-**Example:**
 ```ts
-import { Controller, Param } from 'moost';
+// orders.controller.ts
+import { Body, Delete, Get, Post } from '@moostjs/event-http'
+import { Controller, Param } from 'moost'
 
-@Controller('api')  // All routes in this controller will start with /api
-export class MainController {
-  // Define handlers here
+@Controller('orders')
+export class OrdersController {
+  private orders = new Map([['1', { product: 'Keyboard' }]])
+
+  @Get('') // GET /orders
+  list() {
+    return Object.fromEntries(this.orders)
+  }
+
+  @Get(':id') // GET /orders/1
+  find(@Param('id') id: string) {
+    return this.orders.get(id)
+  }
+
+  @Post(':id') // POST /orders/2
+  save(@Param('id') id: string, @Body() order: { product: string }) {
+    this.orders.set(id, order)
+    return order
+  }
+
+  @Delete(':id') // DELETE /orders/1
+  remove(@Param('id') id: string) {
+    return { removed: this.orders.delete(id) }
+  }
 }
 ```
 
-## Integrating Controllers Into Your Application
+Without a prefix, `@Controller()` puts the handlers at the root.
 
-There are multiple ways to bring controllers into your Moost application, accommodating different code structures and scaling strategies.
-
-### Using `@ImportController`
-
-If you’re extending the `Moost` class, you can import controllers by decorating your server class with `@ImportController()`:
-
-**Example:**
-```ts
-import { Moost, ImportController } from 'moost';
-import { MainController } from './main.controller';
-
-@ImportController(MainController)
-class MyServer extends Moost {
-  // MainController is now part of this server
-}
-```
-
-You can also customize the prefix when importing:
-```ts
-@ImportController('new-prefix', MainController)
-class MyServer extends Moost {
-  // MainController is now accessible under /new-prefix routes
-}
-```
-
-For more dynamic scenarios, `@ImportController` can accept a factory function that returns an instance. This allows injecting different arguments each time:
-
-**Example:**
-```ts
-import { ImportController } from 'moost';
-import { DbCollection } from './controllers/DbCollection';
-
-@ImportController('users', () => new DbCollection('users'))
-@ImportController('roles', () => new DbCollection('roles'))
-class MyServer extends Moost {
-  // Two DbCollection instances, mounted under /users and /roles
-}
-```
-
-::: warning
-The prefix always comes from the class-level `@Controller(prefix)` metadata or the `@ImportController(prefix, ...)` override — never from constructor arguments. Without the explicit prefix override above, both instances would register under the **same** prefix, duplicating every route.
+::: warning `@Get('')` and `@Get()` are different
+`@Get('')` answers the prefix itself, here `/orders`. `@Get()` without an argument takes the name of the method: on a method `recent` it answers `/orders/recent`. The same goes for `@Post()` and the others.
 :::
 
-### Using `registerControllers`
+The decorators for handlers come from the adapters. They are described in [HTTP routing](/webapp/routing), [WebSocket handlers](/wsapp/handlers), [CLI commands](/cliapp/commands) and [workflow steps](/wf/steps).
 
-If you’re not extending Moost, or prefer more imperative control, you can use the `registerControllers` method directly on a Moost instance:
+## Register controllers
 
-**Example:**
+Add them to the app before `init()`:
+
 ```ts
-import { Moost } from 'moost';
-import { MainController } from './main.controller';
+// main.ts
+import { MoostHttp } from '@moostjs/event-http'
+import { Moost } from 'moost'
+import { OrdersController } from './orders.controller'
 
-const app = new Moost();
-app.registerControllers(MainController);
-// Now MainController is active within this app instance
+const app = new Moost()
+const http = app.adapter(new MoostHttp())
+app.registerControllers(OrdersController)
+await app.init()
+http.listen(3000)
 ```
 
-This approach is handy for assembling controllers dynamically (e.g., conditionally adding them based on environment flags or configuration).
+`registerControllers()` takes any number of controllers, in these forms:
 
-## Controller Scope and Lifecycles
+| Form | Path of a `@Controller('orders')` class |
+|---|---|
+| `OrdersController` | `/orders` |
+| `new OrdersController()`, an instance you made | `/orders` |
+| `['shop', OrdersController]` | `/shop`: replaces the prefix of the class |
+| `{ prefix: 'v1', controllers: [OrdersController] }` | `/v1/orders`: comes before the prefix of the class |
+| `{ prefix: 'v1', controllers: [OrdersController], mode: 'replace' }` | `/v1` |
 
-By default, controllers are singletons — one shared instance is created and reused across all events. However, Moost allows you to create per-event instances of a controller using `@Injectable('FOR_EVENT')`.
+## Nest controllers
 
-**Example:**
+`@ImportController()` puts one controller inside another. The paths add up, over as many levels as you like:
+
 ```ts
-import { Controller, Injectable, Param } from 'moost';
+import { Controller, ImportController } from 'moost'
+import { OrdersController } from './orders.controller'
+
+@Controller('api')
+@ImportController(OrdersController) // /api/orders
+@ImportController('purchases', OrdersController) // /api/purchases
+export class ApiController {}
+```
+
+A string as the first argument replaces the prefix of the imported class.
+
+The app can import controllers too, and have handlers of its own:
+
+```ts
+import { Get } from '@moostjs/event-http'
+import { ImportController, Moost } from 'moost'
+import { OrdersController } from './orders.controller'
+
+@ImportController(OrdersController)
+class Server extends Moost {
+  @Get('health')
+  health() {
+    return 'ok'
+  }
+}
+
+const app = new Server()
+```
+
+## Use one class several times
+
+Pass a function that creates the instance, and give each import its own prefix. This is useful for resources that behave the same, for several versions of an API, or for tenants with their own settings.
+
+```ts
+import { Get } from '@moostjs/event-http'
+import { Controller, ImportController, Moost, Param } from 'moost'
+
+const db: Record<string, Record<string, unknown>> = {
+  orders: { '1': { product: 'Keyboard' } },
+  customers: { '1': { name: 'Ann' } },
+}
+
+@Controller()
+class RecordsController {
+  constructor(private table: string) {}
+
+  @Get(':id')
+  find(@Param('id') id: string) {
+    return db[this.table][id]
+  }
+}
+
+@ImportController('orders', () => new RecordsController('orders'))
+@ImportController('customers', () => new RecordsController('customers'))
+class Server extends Moost {}
+```
+
+`GET /orders/1` and `GET /customers/1` now read different tables. The function may be `async`.
+
+::: warning Always give the prefix
+Moost never takes the prefix from the arguments of the constructor. Without the first argument, both instances would answer the same paths.
+:::
+
+If you import the class itself twice, without a function, both paths share one instance.
+
+## Set a prefix for the whole app
+
+```ts
+import { Moost } from 'moost'
+
+const app = new Moost({ globalPrefix: 'api/v1' })
+```
+
+Every path now starts with `/api/v1`, whatever form you used to register the controller.
+
+## Keep data of one request in the controller
+
+A controller is created once and shared by all events. So do not store the data of a request in its properties. If you need that, give the controller the scope `FOR_EVENT`: Moost then creates a new instance for each event.
+
+```ts
+import { Get } from '@moostjs/event-http'
+import { Controller, Injectable, Param } from 'moost'
 
 @Injectable('FOR_EVENT')
-@Controller('api')
-export class MainController {
+@Controller('greet')
+export class GreetController {
   @Param('name')
-  name!: string;
+  name!: string
 
-  // When handling an event, a fresh instance of MainController is created.
-  // 'this.name' will be unique to each event.
+  @Get(':name')
+  hello() {
+    return `Hello, ${this.name}!`
+  }
 }
 ```
 
-In this scenario, each incoming event (e.g., each request) gets its own controller instance. This is especially useful for stateful logic that shouldn’t be shared between events, such as request-scoped data or temporary computations.
+The rules for scopes are in [Dependency injection](/moost/di/).
 
-**Key Rules:**
-- **No `FOR_EVENT` dependencies in singleton controllers:**  
-  A singleton cannot depend on a `FOR_EVENT`-scoped dependency, since singletons are created once and cannot dynamically instantiate event-scoped instances per request.
-- **Reverse is allowed:**  
-  A `FOR_EVENT` controller can depend on singletons without issues.
+## Read the prefix at runtime
 
-*You can read more about Dependency Injection (DI) in Moost [here](/moost/di/index).*
-
-## Structuring Your Controllers
-
-By composing multiple controllers and leveraging prefixes, you can build a clear hierarchy of your application’s behavior. For example:
-
-**Example:**
-```ts
-@Controller('api')
-class ApiController {
-  // Handlers for /api/...
-}
-
-@Controller('admin')
-class AdminController {
-  // Handlers for /admin/...
-}
-
-@ImportController(ApiController)
-@ImportController(AdminController)
-class MyServer extends Moost {
-  // /api/... and /admin/... endpoints are now served.
-}
-```
-
-This modular approach scales well as your application grows, encouraging separation of concerns and logical grouping of related logic.
-
-## Accessing the Controller Prefix at Runtime
-
-Use `useControllerContext().getPrefix()` to access the controller's fully computed prefix — the accumulated path from all parent controllers and `@ImportController` overrides:
+A handler can ask where its controller is mounted, with everything that parents and imports added:
 
 ```ts
+import { Get } from '@moostjs/event-http'
 import { Controller, useControllerContext } from 'moost'
 
-@Controller('api')
-export class ApiController {
-  constructor() {
-    const { getPrefix } = useControllerContext()
-    console.log(getPrefix()) // '/api'
+@Controller('orders')
+export class OrdersInfoController {
+  @Get('where')
+  where() {
+    return useControllerContext().getPrefix() // '/orders'
   }
 }
 ```
 
-This works in both singleton constructors and event handlers. For singletons imported at multiple prefixes, the constructor sees the prefix from the first registration. Inside event handlers, `getPrefix()` always reflects the correct prefix for the current route.
+If the class is registered at several prefixes, a handler sees the one of the current event.
 
-## Inspecting Registered Controllers
+What else you can read there, and what works in a constructor, is on the page [Controller context](/moost/controller-context).
 
-`app.getControllersOverview()` returns the framework's final, post-bind view of every registered controller: its class (`type`), computed prefix, and handlers. Each handler carries `registeredAs[]` — the actual paths an adapter mounted it under (prefixes are already composed):
+## List all routes
+
+After `init()`, `app.getControllersOverview()` tells what is registered:
 
 ```ts
-for (const c of app.getControllersOverview()) {
-  for (const h of c.handlers) {
-    // h.method, h.type (the handler's event type), and the real mounted paths:
-    h.registeredAs.forEach((r) => console.log(`${c.type.name}.${h.method} → ${r.path}`))
+import { Moost } from 'moost'
+
+export function printRoutes(app: Moost) {
+  for (const controller of app.getControllersOverview()) {
+    for (const handler of controller.handlers) {
+      for (const { path } of handler.registeredAs) {
+        console.log(`${path} → ${controller.type.name}.${handler.method}`)
+      }
+    }
   }
 }
 ```
 
-The overview is only complete **after** all controllers are bound. A singleton constructor runs *during* bind, so it sees a partial table — to read the full overview, run your logic in an [`@MoostInit`](/moost/app-init) method, which is guaranteed to fire post-bind. To resolve one method's mounted path(s) without walking the overview yourself, use `getHandlerPaths()` / `@HandlerPaths()` — see [Resolving a handler path](/moost/app-init#resolving-a-handler-path).
+During `init()` the list is not complete yet. To use it at startup, read it in a [`@MoostInit()` method](/moost/app-init). To find the path of one method, see [Handler paths](/moost/handler-paths).
 
-## Best Practices
+## Next steps
 
-1. **Keep Controllers Focused:**  
-   Assign each controller a clear responsibility. Avoid mixing unrelated functionality in a single controller.
-   
-2. **Use Prefixes for Clarity:**  
-   Prefixes help distinguish sets of endpoints and can reduce conflicts or ambiguity.
-   
-3. **Leverage Scopes Wisely:**  
-   Use `FOR_EVENT` controllers for request-scoped data, ensuring each event is isolated and won’t accidentally leak state.
-   
-4. **Combine with DI and Composables:**  
-   Take advantage of Moost’s DI system and composables to keep controllers lean. Move complex logic into services or interceptors, and just wire them up in controllers.
-
----
-
-Controllers are the backbone of your Moost application, offering a convenient way to structure your logic, manage state, and integrate with Moost’s powerful DI and event-driven architecture. By following these guidelines and examples, you can build scalable, maintainable, and testable applications.
+- [Pipes and resolvers](/moost/pipes/): get and convert the arguments of a handler
+- [Interceptors](/moost/interceptors): protect a controller, log its requests
+- [Subclassing](/moost/subclassing): share handlers through a base class

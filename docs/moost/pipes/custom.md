@@ -1,231 +1,139 @@
-# Custom Pipes in Moost
+# Custom Pipes
 
-This guide walks you through creating a custom pipe using Moost’s metadata system, enabling parameter-specific transformations.
+[Pipes and resolvers](/moost/pipes/) shows how to write a simple pipe. This page is for pipes that need settings, a service, or a decorator of their own.
 
-## Key Concepts
+## A pipe with settings
 
-1. **Metadata System:**  
-   Moost utilizes a metadata-driven approach to parameterize pipes. By decorating parameters or properties, you attach metadata that guides how pipes should process each piece of data.
-
-2. **Pipeline Execution:**  
-   During pipeline execution, pipes read the associated metadata to determine the appropriate transformation logic. This ensures that each data element is processed according to its specific requirements.
-
-3. **Decorator Integration:**  
-   Custom decorators are used to attach metadata to parameters or properties, which the pipes then utilize during execution.
-
-## Creating a Custom Pipe: Case Transformation Example
-
-Let’s create a custom pipe that transforms string values to different cases — uppercase, lowercase, camelCase, and PascalCase — based on metadata applied via decorators.
-
-### Step 1: Define the Pipe and Decorators
-
-First, create a file named `case-pipe.ts` and define the custom pipe along with decorators to specify the desired case transformation.
+You apply one pipe to a whole controller, and a decorator on each argument says what to do with it. The decorator writes the setting into the metadata of the argument, and the pipe reads it.
 
 ```ts
-// case-pipe.ts
+// text-case.ts
+import { definePipeFn, getMoostMate, TPipePriority } from 'moost'
 
-import { definePipeFn, getMoostMate, TPipePriority } from "moost";
+interface TextCaseMeta {
+  textCase?: 'upper' | 'lower'
+}
 
-// Define a custom metadata type to store the case-pipe option
-type TCustomMeta = {
-  casePipeOption?: "lower" | "upper" | "camel" | "pascal";
-};
+const mate = getMoostMate<TextCaseMeta, TextCaseMeta, TextCaseMeta>()
 
-// Get the @prostojs/mate instance used in Moost
-const mate = getMoostMate<TCustomMeta, TCustomMeta, TCustomMeta>();
+export const Uppercase = () => mate.decorate('textCase', 'upper')
+export const Lowercase = () => mate.decorate('textCase', 'lower')
 
-// Define decorators for case transformations
-export const Uppercase = () => mate.decorate("casePipeOption", "upper");
-export const Lowercase = () => mate.decorate("casePipeOption", "lower");
-export const Camelcase = () => mate.decorate("casePipeOption", "camel");
-export const Pascalcase = () => mate.decorate("casePipeOption", "pascal");
-
-// Define the case-pipe
-export const casePipe = definePipeFn<TCustomMeta>((value, metas, level) => {
-  const caseOption =
-    metas.paramMeta?.casePipeOption ||
-    metas.methodMeta?.casePipeOption ||
-    metas.classMeta?.casePipeOption;
-
-  switch (caseOption) {
-    case "upper":
-      return typeof value === "string" ? value.toUpperCase() : value;
-    case "lower":
-      return typeof value === "string" ? value.toLowerCase() : value;
-    case "camel":
-      return typeof value === "string"
-        ? value
-            .replace(/(?:^\w|[A-Z]|\b\w)/g, (word, index) =>
-              index === 0 ? word.toLowerCase() : word.toUpperCase()
-            )
-            .replace(/\s+/g, "")
-        : value;
-    case "pascal":
-      return typeof value === "string"
-        ? value
-            .replace(/(?:^\w|[A-Z]|\b\w)/g, (word, index) => word.toUpperCase())
-            .replace(/\s+/g, "")
-        : value;
-    default:
-      return value;
-  }
-}, TPipePriority.TRANSFORM);
+export const textCasePipe = definePipeFn<TextCaseMeta>((value, metas) => {
+  if (typeof value !== 'string') return value
+  const textCase =
+    metas.targetMeta?.textCase ?? metas.methodMeta?.textCase ?? metas.classMeta?.textCase
+  if (textCase === 'upper') return value.toUpperCase()
+  if (textCase === 'lower') return value.toLowerCase()
+  return value
+}, TPipePriority.TRANSFORM)
 ```
 
-**Explanation:**
-
-- **Metadata Definition (`TCustomMeta`):**  
-  Defines a custom metadata type to store the case transformation option.
-
-
-::: warning
-
-When defining custom metadata for your pipes, **ensure that the metadata property names are unique and do not conflict** with Moost's native metadata or any third-party metadata. In this example, the metadata property `casePipeOption` is used specifically for the custom case transformation pipe. Using unique names prevents unintended behavior and maintains compatibility within your application.
-
 ```ts
-type TCustomMeta = {
-  casePipeOption?: "lower" | "upper" | "camel" | "pascal";
-};
-```
-**Note:** Always choose distinctive names for custom metadata properties to avoid collisions with existing or future metadata keys used by Moost or other integrated libraries.
-:::
+// products.controller.ts
+import { Get, Query } from '@moostjs/event-http'
+import { Controller, Param, Pipe } from 'moost'
+import { Lowercase, textCasePipe, Uppercase } from './text-case'
 
-- **Decorators (`Uppercase`, `Lowercase`, `Camelcase`, `Pascalcase`):**  
-  These decorators attach the desired case transformation option to parameters or properties.
-
-- **Pipe Definition (`casePipe`):**  
-  The `casePipe` function reads the metadata and applies the appropriate case transformation to the input value.
-
-### Step 2: Apply the Custom Pipe in a Controller
-
-Next, create a controller that utilizes the custom pipe to transform input data based on the attached decorators.
-
-```ts
-// controllers/app.controller.ts
-
-import { Get, Query } from '@moostjs/event-http';
-import { Controller, Param, Pipe } from 'moost';
-import { casePipe, Pascalcase, Uppercase } from '../case-pipe';
-
-@Pipe(casePipe) // Apply the case-pipe to the controller
-@Controller()
-export class AppController {
-  
-  @Get("hello/:name")
-  greet(
-    @Uppercase() // Transform the 'name' parameter to uppercase
-    @Param("name") 
-    name: string,
-
-    @Pascalcase() // Transform the 'jobTitle' query parameter to PascalCase
-    @Query("jobTitle") 
-    jobTitle: string
-  ) {
-    return `Hello, ${name}!\nJob Title: ${jobTitle || "unknown"}`;
+@Pipe(textCasePipe)
+@Controller('products')
+export class ProductsController {
+  @Get(':sku')
+  find(@Uppercase() @Param('sku') sku: string, @Lowercase() @Query('lang') lang: string) {
+    return { sku, lang }
   }
 }
 ```
 
-**Explanation:**
+`GET /products/kb-101?lang=EN` answers `{"sku":"KB-101","lang":"en"}`.
 
-- **Controller-Level Pipe (`@Pipe(casePipe)`):**  
-  Applies the `casePipe` to all parameters and properties within the `AppController`.
+The pipe looks at the argument first, then at the method, then at the class. So `@Uppercase()` on the method works for all its arguments that have no decorator of their own.
 
-- **Parameter Decorators (`@Uppercase()`, `@Pascalcase()`):**  
-  Attach specific case transformation metadata to individual parameters.
+All decorators share one metadata object, so give your key [a name that nobody else uses](/moost/custom-decorators#write-and-read-a-setting).
 
-- **Handler Method (`greet`):**  
-  Receives transformed parameters based on the attached decorators.
+## What a pipe receives
 
-### Step 3: Testing the Custom Pipe
+A pipe is called as `(value, metas, level)`:
 
-Start your Moost application and test the custom pipe functionality using `curl` or any HTTP client.
+- `value` is what the pipe before it returned.
+- `level` is `'PARAM'` for an argument, `'PROP'` for a property.
+- `metas` describes the target:
 
-```bash
-curl -X GET http://localhost:3000/hello/Joe?jobTitle=node%20js%20backend%20developer
-```
+| Field | Handler argument | Constructor argument | Property |
+|---|---|---|---|
+| `targetMeta` | metadata of the argument | metadata of the argument | metadata of the property |
+| `targetMeta.type` | its class: `Number`, `String`, your own | same | same |
+| `targetMeta.paramSource` | where it came from: `'ROUTE'`, `'QUERY'`, `'QUERY_ITEM'`, `'BODY'` | same | same |
+| `targetMeta.paramName` | the name in `@Param('id')`: `'id'` | same | same |
+| `classMeta` | metadata of the controller | metadata of the class | metadata of the class |
+| `methodMeta` | metadata of the handler | – | – |
+| `type` | the controller class | the class | the class |
+| `key` | the name of the **method** | `'constructor'` | the name of the property |
+| `index` | position of the argument | position of the argument | – |
+| `instance` | – | – | the object being created |
+| `instantiate(Class)` | gives you a service | same | same |
 
-**Expected Response:**
+`paramSource` is set by `@Param()`, `@Params()`, `@Query()` and `@Body()` only.
 
-```
-Hello, JOE!
-Job Title: NodeJsBackendDeveloper
-```
+To reach the controller itself in a pipe for a handler argument, call `useControllerContext().getController()`.
 
-**Explanation:**
+## Use a service in a pipe
 
-- The `name` parameter (`Joe`) is transformed to uppercase (`JOE`) due to the `@Uppercase()` decorator.
-- The `jobTitle` query parameter (`node js backend developer`) is transformed to PascalCase (`NodeJsBackendDeveloper`) due to the `@Pascalcase()` decorator.
-
-## Detailed Breakdown
-
-### 1. Defining Custom Decorators
-
-Custom decorators (`Uppercase`, `Lowercase`, `Camelcase`, `Pascalcase`) are created using Moost’s metadata system. These decorators attach specific transformation options to the parameters or properties they decorate.
-
-```ts
-export const Uppercase = () => mate.decorate("casePipeOption", "upper");
-export const Lowercase = () => mate.decorate("casePipeOption", "lower");
-export const Camelcase = () => mate.decorate("casePipeOption", "camel");
-export const Pascalcase = () => mate.decorate("casePipeOption", "pascal");
-```
-
-### 2. Creating the Pipe Function
-
-The `casePipe` function processes the input value based on the attached metadata. It reads the `casePipeOption` from metadata and applies the corresponding transformation.
+`metas.instantiate()` gives you an instance from [dependency injection](/moost/di/). It returns a promise, so make the pipe `async`:
 
 ```ts
-export const casePipe = definePipeFn<TCustomMeta>((value, metas, level) => {
-  const caseOption =
-    metas.paramMeta?.casePipeOption ||
-    metas.methodMeta?.casePipeOption ||
-    metas.classMeta?.casePipeOption;
+import { definePipeFn, Injectable, TPipePriority } from 'moost'
 
-  switch (caseOption) {
-    case "upper":
-      return typeof value === "string" ? value.toUpperCase() : value;
-    case "lower":
-      return typeof value === "string" ? value.toLowerCase() : value;
-    case "camel":
-      return typeof value === "string"
-        ? value
-            .replace(/(?:^\w|[A-Z]|\b\w)/g, (word, index) =>
-              index === 0 ? word.toLowerCase() : word.toUpperCase()
-            )
-            .replace(/\s+/g, "")
-        : value;
-    case "pascal":
-      return typeof value === "string"
-        ? value
-            .replace(/(?:^\w|[A-Z]|\b\w)/g, (word, index) => word.toUpperCase())
-            .replace(/\s+/g, "")
-        : value;
-    default:
-      return value;
-  }
-}, TPipePriority.TRANSFORM);
-```
+@Injectable()
+class SkuService {
+  private replaced: Record<string, string> = { 'KB-100': 'KB-101' }
 
-### 3. Attaching Pipes via Decorators
-
-Decorators are used to attach the custom pipe metadata to specific parameters or properties. When the pipeline runs, it reads this metadata to apply the transformations.
-
-```ts
-@Pipe(casePipe) // Apply the custom pipe to the controller
-@Controller()
-export class AppController {
-  
-  @Get("hello/:name")
-  greet(
-    @Uppercase() // Apply uppercase transformation
-    @Param("name") 
-    name: string,
-
-    @Pascalcase() // Apply PascalCase transformation
-    @Query("jobTitle") 
-    jobTitle: string
-  ) {
-    return `Hello, ${name}!\nJob Title: ${jobTitle || "unknown"}`;
+  current(sku: string) {
+    return this.replaced[sku] ?? sku
   }
 }
+
+export const currentSku = definePipeFn(async (value, metas) => {
+  const skus = await metas.instantiate(SkuService)
+  return typeof value === 'string' ? skus.current(value) : value
+}, TPipePriority.AFTER_TRANSFORM)
 ```
+
+## Several pipes in one decorator
+
+`ApplyDecorators()` combines any decorators into one:
+
+```ts
+import { HttpError } from '@moostjs/event-http'
+import { ApplyDecorators, definePipeFn, Pipe, TPipePriority } from 'moost'
+import { toNumber } from './to-number'
+
+const positive = definePipeFn((value, metas) => {
+  if (typeof value === 'number' && value <= 0) {
+    throw new HttpError(400, `${metas.targetMeta?.paramName} must be positive`)
+  }
+  return value
+}, TPipePriority.VALIDATE)
+
+export const PositiveNumber = ApplyDecorators(Pipe(toNumber), Pipe(positive))
+```
+
+With `@Param('id') @PositiveNumber id: number`, a request with the id `0` answers status 400 and `id must be positive`. The pipe `toNumber` is the one from [Pipes and resolvers](/moost/pipes/).
+
+## Pipes for one kind of event
+
+A pipe of the app runs for every adapter. To limit it, look at the handler:
+
+```ts
+import { definePipeFn } from 'moost'
+
+export const trimHttp = definePipeFn((value, metas) => {
+  const isHttp = metas.methodMeta?.handlers?.some((handler) => handler.type === 'HTTP')
+  return isHttp && typeof value === 'string' ? value.trim() : value
+})
+```
+
+## Next steps
+
+- [Validation](/validation/): the ready-made pipes for checking and converting
+- [Custom decorators](/moost/custom-decorators): write and read your own metadata

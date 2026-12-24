@@ -1,208 +1,214 @@
-# Dependency Substitution
+# Provide and Replace
 
-Beyond automatic constructor injection, Moost lets you control how dependencies are provided and replace one class with another — useful for testing, feature toggles, and runtime configuration.
+Moost creates a class by itself when it finds it in a constructor. You step in for two reasons: to **provide** a value that Moost cannot create, such as settings or a database client, and to **replace** one class by another, for example in tests.
 
-## @Provide
-
-`@Provide` binds a factory function to a class type or string key. The provided instance propagates down the dependency tree — the class itself and every dependency it creates (directly or transitively) will see this instance when they ask for it. A deeper `@Provide` for the same type overrides the parent one for that subtree.
-
-This is what makes `@Provide` different from just calling `new` in a constructor: you're configuring how a dependency resolves for an entire branch of the object graph, not just one consumer.
-
-**Class-based** — provide a specific instance for the entire subtree:
+## Provide a value
 
 ```ts
-import { Provide, Controller } from 'moost'
+// main.ts
+import { Get, MoostHttp } from '@moostjs/event-http'
+import { Controller, createProvideRegistry, Inject, Moost } from 'moost'
 
-@Provide(Logger, () => new Logger('api'))
-@Controller('api')
-class ApiController {
-  // ApiController, its dependencies, and their dependencies
-  // all receive this Logger instance when they inject Logger
-  constructor(private userService: UserService) {}
+class Database {
+  constructor(readonly url: string) {}
 }
-```
 
-Here `UserService` and anything `UserService` depends on will all get the `Logger('api')` instance — without any of them knowing about the provide. A different controller could provide `Logger('admin')` and its subtree would get that one instead.
+interface ShopSettings {
+  currency: string
+}
 
-**String key** — differentiate multiple instances of the same type:
-
-```ts
-@Controller()
-@Provide('primary-db', () => new Database(primaryConfig))
-@Provide('analytics-db', () => new Database(analyticsConfig))
-class ReportController {
+@Controller('info')
+class InfoController {
   constructor(
-    @Inject('primary-db') private primary: Database,
-    @Inject('analytics-db') private analytics: Database,
+    private db: Database,
+    @Inject('settings') private settings: ShopSettings,
   ) {}
+
+  @Get('')
+  info() {
+    return { db: this.db.url, currency: this.settings.currency }
+  }
 }
+
+const app = new Moost()
+const http = app.adapter(new MoostHttp())
+app.setProvideRegistry(
+  createProvideRegistry(
+    [Database, () => new Database('postgres://localhost/shop')],
+    ['settings', () => ({ currency: 'EUR' })],
+  ),
+)
+app.registerControllers(InfoController)
+await app.init()
+http.listen(3000)
 ```
 
-## @Inject
+Each entry has a token and a function that makes the value. The token is a class or a string.
 
-Explicitly specify which provide entry to inject — by string key or by class:
+- **A class** is found by the type of the argument. It needs no `@Injectable()`, because your function creates it.
+- **A string** needs `@Inject('settings')` on the argument. Use it for interfaces, plain values, and several instances of one class.
+- The function runs once, when somebody asks for the value for the first time. All get the same value. It may be `async`.
+- A value nobody provides stops the creation with `Could not inject "settings" argument`, unless the argument has [`@Optional()`](/moost/di/#optional-dependencies).
 
-```ts
-import { Inject, Controller } from 'moost'
-
-@Controller()
-class MyController {
-  constructor(
-    @Inject('cache-store') private cache: CacheStore,
-    @Inject(EmailService) private email: EmailService,
-  ) {}
-}
-```
-
-Use `@Inject` when the constructor parameter type alone isn't enough to identify the dependency. For class-keyed provides `@Inject` is optional: declaring the parameter with the class type (`private email: EmailService`) picks up the matching `@Provide(EmailService, ...)` entry automatically, and `@Inject(EmailService)` makes the same lookup explicit.
-
-## Global Provide Registry
-
-Instead of scattering `@Provide` across classes, centralize dependency definitions on the app instance:
-
-```ts
-import { createProvideRegistry } from 'moost'
-
-app.setProvideRegistry(createProvideRegistry(
-  [DatabaseConnection, () => new DatabaseConnection(config)],
-  ['cache-store', () => new RedisCache()],
-))
-```
-
-This keeps configuration in one place, making it easier to swap implementations across the whole app.
-
-## @Replace
-
-Override one class with another, so injection points expecting the original class receive the replacement instead.
-
-**Via registry (global):**
-
-```ts
-import { createReplaceRegistry } from 'moost'
-
-app.setReplaceRegistry(createReplaceRegistry(
-  [EmailService, MockEmailService],
-  [PaymentGateway, TestPaymentGateway],
-))
-```
-
-Every injection point in the app expecting `EmailService` now resolves to `MockEmailService`. This is the mechanism to reach for in tests and feature toggles.
-
-**Via decorator (scoped to imported sub-controllers):**
-
-```ts
-import { Replace, Controller, ImportController } from 'moost'
-
-@Controller()
-@Replace(EmailService, MockEmailService)
-@ImportController(UsersController)
-class TestController {
-  // EmailService injections inside UsersController (and its own imports)
-  // resolve to MockEmailService
-}
-```
-
-::: warning
-The `@Replace` decorator does **not** redirect the decorated class's own constructor injections — the replacement registry it declares only applies to controllers imported from it via `@ImportController`. To replace a class app-wide, use `app.setReplaceRegistry()` (or decorate your custom `Moost` app subclass).
+::: warning Call it before `init()`
+Controllers read the entries during `init()`. If you add some later, the controllers do not see them, and Moost logs a warning. The same goes for `setReplaceRegistry()`.
 :::
 
-`@Replace` on your `Moost` app subclass reaches controllers nested at every depth under `@ImportController` (children, grandchildren, and so on).
+`@Inject()` works on the arguments of a constructor, of a handler and of a [`@MoostInit()`](/moost/app-init) method. It does not work on a property.
 
-This is especially useful for:
-- **Testing** — inject mocks without changing consumer code
-- **Feature toggles** — swap implementations at startup
-- **Third-party controllers** — override dependencies you can't modify directly
+## Provide for one controller
 
-### Inspecting replacements / registering defaults
-
-Read the app-wide replace registry without touching its internals:
+`@Provide()` on a controller is for this controller, the controllers it [imports](/moost/controllers#nest-controllers), and what they ask for. It wins over an entry of the app.
 
 ```ts
-app.getReplacement(EmailService)   // MockEmailService | undefined (one hop, like the DI container)
-app.hasReplacement(EmailService)   // boolean
-app.getReplaceRegistry()           // frozen copy; keys are getClassKey(Class) symbols
-```
+import { Get } from '@moostjs/event-http'
+import { Controller, Inject, Provide } from 'moost'
 
-These report the **app-level** registry: `setReplaceRegistry()` entries plus `@Replace` on your `Moost` app subclass, plus any defaults. A controller's own `@Replace` only affects its direct imports and is not reported. The getters work before and after `init()`.
-
-To register a *default* (plugins, presets, test harnesses), pass `{ override: false }`. A default is used only when neither `@Replace` on your app subclass nor a normal `setReplaceRegistry()` entry exists for that class, regardless of call order:
-
-```ts
-app.setReplaceRegistry(createReplaceRegistry([EmailService, ConsoleEmailService]), {
-  override: false,
-})
-```
-
-`setProvideRegistry(reg, { override: false })` works the same way for providers.
-
-## Custom Scopes
-
-Beyond the built-in `SINGLETON` and `FOR_EVENT` scopes, you can define custom named scopes with associated variables using `defineInfactScope`. Classes injected via `@InjectFromScope` are instantiated within that scope, and `@InjectScopeVars` lets them access the scope's variables.
-
-### Defining a Scope
-
-Register a named scope with its variables before the app starts:
-
-```ts
-import { defineInfactScope } from 'moost'
-
-defineInfactScope('tenant', {
-  tenantId: 'acme',
-  region: 'eu-west-1',
-})
-```
-
-You can read a scope's vars programmatically with `getInfactScopeVars('tenant')` (also exported from `moost`).
-
-### @InjectFromScope
-
-Marks a constructor parameter or property so that the injected class is instantiated **within the named scope**:
-
-```ts
-import { Injectable, InjectFromScope } from 'moost'
-
-@Injectable()
-class TenantConfig {
-  constructor(/* resolved within the 'tenant' scope */) {}
+class Database {
+  constructor(readonly url: string) {}
 }
 
-@Controller()
-class BillingController {
-  constructor(@InjectFromScope('tenant') private config: TenantConfig) {}
-}
-```
-
-### @InjectScopeVars
-
-Resolves scope variables for classes living inside a custom scope. Use it inside classes that are instantiated via `@InjectFromScope`:
-
-```ts
-import { Injectable, InjectScopeVars } from 'moost'
-
-@Injectable()
-class TenantService {
+@Provide('orders-db', () => new Database('postgres://localhost/orders'))
+@Provide('reports-db', () => new Database('postgres://localhost/reports'))
+@Controller('reports')
+export class ReportsController {
   constructor(
-    // inject a single variable by name
-    @InjectScopeVars('tenantId') private tenantId: string,
+    @Inject('orders-db') private orders: Database,
+    @Inject('reports-db') private reports: Database,
   ) {}
+
+  @Get('')
+  sources() {
+    return [this.orders.url, this.reports.url]
+  }
 }
 ```
 
-Omit the name to receive the entire scope variables object:
+Controllers next to it do not see these values. Provide a shared value on the app, or on a controller that imports both.
+
+::: warning A singleton keeps the first value
+A singleton service exists once. When two controllers provide a different value for the same token, a service that both use gets the value of the controller that was created first, and keeps it. No error tells you.
+
+Different values for a service work only if the service has the scope `FOR_EVENT`. Never separate tenants with `@Provide()` and a singleton.
+:::
+
+`@ImportController()` takes entries for one import. Here one class serves two shops. It must be `FOR_EVENT`, for the reason above:
 
 ```ts
+import { Get } from '@moostjs/event-http'
+import { Controller, createProvideRegistry, ImportController, Inject, Injectable, Moost } from 'moost'
+
+@Injectable('FOR_EVENT')
+@Controller('shop')
+class ShopController {
+  constructor(@Inject('shop-name') private name: string) {}
+
+  @Get('')
+  show() {
+    return `Welcome to ${this.name}`
+  }
+}
+
+@ImportController('books', ShopController, createProvideRegistry(['shop-name', () => 'Books']))
+@ImportController('music', ShopController, createProvideRegistry(['shop-name', () => 'Music']))
+class Server extends Moost {}
+```
+
+`GET /books` answers `Welcome to Books`, and `GET /music` answers `Welcome to Music`.
+
+## Replace a class
+
+With `setReplaceRegistry()`, everybody who asks for the first class gets the second one:
+
+```ts
+import { createReplaceRegistry, Injectable, Moost } from 'moost'
+
 @Injectable()
-class TenantService {
-  constructor(
-    @InjectScopeVars() private vars: { tenantId: string; region: string },
-  ) {}
+class Mailer {
+  async send(to: string, text: string) {
+    // sends an email
+  }
+}
+
+@Injectable()
+class TestMailer extends Mailer {
+  sent: string[] = []
+
+  async send(to: string) {
+    this.sent.push(to)
+  }
+}
+
+const app = new Moost()
+app.setReplaceRegistry(createReplaceRegistry([Mailer, TestMailer]))
+```
+
+The new class needs its own `@Injectable()`. Replacements do not chain: if you also replace `TestMailer`, those who ask for `Mailer` still get `TestMailer`.
+
+This is the usual way to replace a service in a test. [Testing](/moost/testing#replace-a-service) shows a whole one.
+
+To replace a class only in some controllers, put `@Replace()` on the controller that imports them:
+
+```ts
+import { Controller, ImportController, Injectable, Replace } from 'moost'
+
+@Injectable()
+class Mailer {}
+
+@Injectable()
+class SilentMailer extends Mailer {}
+
+@Controller('newsletter')
+class NewsletterController {
+  constructor(private mailer: Mailer) {} // gets SilentMailer
+}
+
+@Replace(Mailer, SilentMailer)
+@ImportController(NewsletterController)
+@Controller('preview')
+class PreviewController {
+  constructor(private mailer: Mailer) {} // still gets Mailer
 }
 ```
 
-## Gotchas
+`@Replace()` on a controller reaches only the controllers it imports directly: not itself, and not the imports of its imports. On a class that extends `Moost` it applies to the whole app. A singleton service that exists already is not created again: it keeps the class it got first.
 
-- **`@Provide`/`@Inject` don't make a class injectable.** The class still needs `@Controller()` or `@Injectable()` — otherwise the DI container rejects it with `Class is not Injectable and not Optional`.
-- **A missing provide entry throws at instantiation.** If `@Inject('key')` has no matching entry anywhere up the tree, instance creation fails (unless the parameter is marked `@Optional()`).
-- **Provide factories run once per registry entry.** The result is cached and shared by every consumer in the subtree — a factory is *not* called once per consumer.
-- **Class tokens are matched by identity.** Every class is its own token, even when two bodies are identical: `const LoggerToken = class {}` and `const UserToken = class {}` never share a provide entry, a replacement or a singleton. Export a token from one module and import it everywhere. `getClassKey(Class)` (exported from `moost`) returns the key a class is filed under.
-- **Register custom scopes before they are used.** `@InjectFromScope('name')` throws if `defineInfactScope('name', ...)` was not called first.
+## Offer a default
+
+A library or a shared preset can suggest a class, and the app can still choose another one:
+
+```ts
+import { createReplaceRegistry, Injectable, Moost } from 'moost'
+
+@Injectable()
+class Mailer {}
+
+@Injectable()
+class ConsoleMailer extends Mailer {}
+
+export function addMailDefaults(app: Moost) {
+  app.setReplaceRegistry(createReplaceRegistry([Mailer, ConsoleMailer]), { override: false })
+}
+```
+
+With `override: false` the entry counts only if the app sets none for this class, no matter which call comes first. `setProvideRegistry()` has the same option.
+
+To see what applies, before or after `init()`:
+
+| Method | Returns |
+|---|---|
+| `app.getReplacement(Mailer)` | the class used instead, or `undefined` |
+| `app.hasReplacement(Mailer)` | `true` or `false` |
+| `app.getReplaceRegistry()` | a copy of all entries. The keys are what [`getClassKey(Mailer)`](/moost/api#dependency-injection) returns |
+
+They tell what applies to the whole app. `@Replace()` on a controller is not included.
+
+::: tip A class is its own token
+Two classes with the same content are two different tokens. If you use an empty class as a token (`export class OrdersDb {}`), export it from one file and import it everywhere.
+:::
+
+## Next steps
+
+- [Testing](/moost/testing): replace services in tests
+- [Custom scopes](/moost/di/scopes): several long-lived instances of one class
+- [Shutdown](/moost/app-dispose): close a client when the app stops

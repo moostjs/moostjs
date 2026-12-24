@@ -1,122 +1,84 @@
-# Static Files & Proxy
+# Static Files
 
-Moost works with Wooks composables for serving static files and proxying requests.
-
-## Static files
-
-### Installation
+`serveFile()` sends a file from the disk. It sets the type, handles the browser cache, and can send parts of a file, so videos can be skipped and downloads resumed.
 
 ```bash
 npm install @wooksjs/http-static
 ```
 
-### Basic usage
-
-Use `serveFile()` to serve a file. It returns a readable stream and sets appropriate response headers, including caching and range request support.
-
 ```ts
+import { Get, HttpMethod } from '@moostjs/event-http'
 import { serveFile } from '@wooksjs/http-static'
-import { Get } from '@moostjs/event-http'
 import { Controller, Param } from 'moost'
 
-@Controller()
+@Controller('static')
 export class StaticController {
-    @Get('static/*')
-    serve(@Param('*') filePath: string) {
-        return serveFile(filePath, {
-            baseDir: './public',
-            cacheControl: { maxAge: '10m' },
-        })
-    }
-}
-```
-
-### Options
-
-| Option | Type | Description |
-|---|---|---|
-| `baseDir` | `string` | Base directory for resolving file paths |
-| `cacheControl` | `object` (`TCacheControl`) | Cache-Control header value |
-| `expires` | `Date \| string \| number` | Expires header value |
-| `pragmaNoCache` | `boolean` | Add `Pragma: no-cache` header |
-| `headers` | `object` | Additional response headers |
-| `defaultExt` | `string` | Default extension when none is provided |
-| `index` | `string` | Index file to serve from directories |
-| `listDirectory` | `boolean` | List files if path is a directory |
-| `allowDotDot` | `boolean` | Allow `../` parent traversal in file paths — leave off unless you fully control the path (directory-traversal risk) |
-
-## Proxy
-
-### Installation
-
-```bash
-npm install @wooksjs/http-proxy
-```
-
-### Basic usage
-
-Use `useProxy()` to create a proxy function that forwards requests to a target URL:
-
-```ts
-import { useProxy } from '@wooksjs/http-proxy'
-import { Get } from '@moostjs/event-http'
-import { Controller } from 'moost'
-
-@Controller()
-export class ProxyController {
-    @Get('api/*')
-    proxy() {
-        const proxy = useProxy()
-        return proxy('https://api.example.com/v1')
-    }
-}
-```
-
-The proxy function forwards the request and returns a fetch `Response`.
-
-### Filtering headers and cookies
-
-Control what gets forwarded:
-
-```ts
-@Get('api/*')
-proxy() {
-    const proxy = useProxy()
-    return proxy('https://api.example.com', {
-        reqHeaders: { block: ['referer', 'cookie'] },
-        reqCookies: { block: '*' },
+  @Get('*')
+  @HttpMethod('HEAD', '*')
+  serve(@Param('*') path: string) {
+    return serveFile(path, {
+      baseDir: './public',
+      cacheControl: { public: true, maxAge: '10m' },
     })
+  }
 }
 ```
 
-### Modifying responses
+`GET /static/img/logo.svg` sends `./public/img/logo.svg`. A file that does not exist is a `404`.
 
-The proxy returns a standard fetch `Response`, so you can modify it before returning:
+In an app that is built with Vite, the front end is served for you: see the [Vite plugin](./vite).
 
-```ts
-@Get('api/data')
-async proxyData() {
-    const proxy = useProxy()
-    const response = await proxy('https://api.example.com/data')
-    const data = await response.json()
-    return { ...data, proxied: true }
-}
-```
+## Options
 
-### Advanced options
+| Option | Default | Meaning |
+|---|---|---|
+| `baseDir` | the folder where the process was started | the folder with the files |
+| `index` | none | the file to send for a folder, for example `'index.html'`. Without a slash at the end of the address, the client is redirected first |
+| `defaultExt` | none | the extension to try if the path has none: with `'html'`, `/about` sends `about.html` |
+| `listDirectory` | `false` | show the content of a folder as a page |
+| `cacheControl` | none | the `Cache-Control` header, for example `{ public: true, maxAge: '1d' }`. A number is in seconds |
+| `expires`, `pragmaNoCache` | none | the older cache headers |
+| `headers` | none | more response headers. They replace the ones that `serveFile` sets, `Content-Type` for example |
+| `allowDotDot` | `false` | allow paths that leave `baseDir` |
 
-```ts
-proxy('https://target.com/path', {
-    method: 'GET',                              // override HTTP method
-    allowedHosts: ['target.com', /\.target\.com$/], // upstream hostname allowlist
-    reqHeaders: { block: ['referer'] },         // block request headers
-    reqCookies: { allow: ['session'] },         // allow specific cookies
-    resHeaders: { overwrite: { 'x-proxy': 'moost' } }, // add response headers
-    resCookies: { allow: ['session'] },         // filter response cookies
-    debug: true,                                // log proxy details
-})
-```
+A folder without `index` or `listDirectory` is a `404`.
 
-::: warning SSRF protection
-If the proxy target incorporates request data (path segments, query values), always set `allowedHosts` — hosts not matching the allowlist are rejected with `502`. Without it, an attacker-controlled URL can make your server fetch arbitrary internal endpoints.
+::: warning
+Leave `allowDotDot` off. It is what stops a request like `/static/../../etc/passwd`: with it off, a path outside of `baseDir` is refused with `403`. Also keep files that nobody should see, such as `.env`, out of `baseDir`: everything in it can be requested.
 :::
+
+## What the browser saves
+
+Every file is sent with an `ETag` and a `Last-Modified` date. If the browser has the current version, the answer is a short `304`. With `cacheControl`, it does not even ask during that time. The rules for ranges and conditions are in the [Wooks guide](https://wooks.moost.org/webapp/static#conditional-requests-ranges).
+
+## Protect files
+
+A file route is a route like any other, so [guards](./guards) work:
+
+```ts
+import { join } from 'node:path'
+import { Authenticate, defineAuthGuard, Get, HttpError } from '@moostjs/event-http'
+import { useResponse } from '@wooksjs/event-http'
+import { serveFile } from '@wooksjs/http-static'
+import { Controller, Param } from 'moost'
+
+const tokenGuard = defineAuthGuard({ bearer: {} }, ({ bearer }) => {
+  if (bearer !== 'secret') throw new HttpError(401, 'Invalid token')
+})
+
+@Authenticate(tokenGuard)
+@Controller('invoices')
+export class InvoicesController {
+  @Get(':id(\\d+)/download')
+  download(@Param('id') id: string) {
+    useResponse().setHeader('content-disposition', `attachment; filename="invoice-${id}.pdf"`)
+    return serveFile(join('invoices', `${id}.pdf`), { cacheControl: { private: true, noCache: true } })
+  }
+}
+```
+
+## Next steps
+
+- [File uploads](./uploads)
+- [Proxy requests](./proxy)
+- [Security headers](./headers#security-headers)

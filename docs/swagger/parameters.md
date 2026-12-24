@@ -1,170 +1,114 @@
 # Parameters
 
-The generator automatically creates OpenAPI parameters from Moost's argument resolvers. You rarely need to add swagger-specific annotations for path and query parameters.
-
-## Auto-inference
-
-Parameters are detected from standard Moost decorators:
-
-| Decorator | OpenAPI `in` | Notes |
-|-----------|-------------|-------|
-| `@Param('name')` | `path` | always `required: true`, type from metadata |
-| `@Query('name')` | `query` | `required: true` unless `@Optional()` is applied, type from metadata |
+Path and query parameters are found by themselves. Headers, lists and special descriptions need one decorator.
 
 ```ts
-import { Optional, Param } from 'moost'
 import { Get, Query } from '@moostjs/event-http'
+import { Controller, Description, Optional, Param } from 'moost'
 
-@Get(':id')
-find(
-  @Param('id') id: string,
-  @Optional() @Query('expand') expand?: string,
-) { /* both appear in the spec automatically */ }
-```
-
-The schema for each parameter is resolved from its TypeScript type. Primitives (`string`, `number`, `boolean`) map directly to JSON Schema types. Atscript types and classes with `toJsonSchema()` are resolved through the [schema pipeline](/swagger/schemas).
-
-::: warning Required by default — and `?` doesn't help
-Query parameters are emitted with `required: true` unless the argument is decorated with `@Optional()` (from `moost`). The TypeScript `?` modifier is **not** reflected into metadata and has no effect on the spec.
-:::
-
-::: warning Headers are never auto-inferred
-`@Header('name')` resolves the value at runtime, but it leaves no parameter metadata for the generator — header parameters never appear in the spec automatically. Declare them with [`@SwaggerParam({ in: 'header', ... })`](#manual-parameters-with-swaggerparam).
-:::
-
-## Path parameters
-
-Path parameters extracted from the route pattern (`:id`, `:slug`, etc.) are marked as `required: true`:
-
-```ts
-@Get(':userId/posts/:postId')
-findPost(
-  @Param('userId') userId: string,
-  @Param('postId') postId: number,
-) { /* both required path params */ }
-```
-
-`@Optional()` on a `@Param()` argument does not change this: OpenAPI requires path parameters to be `required: true`.
-
-## Query parameters
-
-### Simple types
-
-A query parameter with a primitive type creates a single parameter:
-
-```ts
-@Get()
-list(
-  @Optional() @Query('page') page?: number,
-  @Optional() @Query('limit') limit?: number,
-  @Optional() @Query('search') search?: string,
-) { /* three optional query params */ }
-```
-
-### Object expansion
-
-When `@Query()` receives an object type (without a specific key), each property becomes a separate query parameter:
-
-```ts
-class ListFilters {
-  static toJsonSchema() {
-    return {
-      type: 'object',
-      properties: {
-        page: { type: 'number' },
-        limit: { type: 'number' },
-        role: { type: 'string' },
-      },
-    }
+@Controller('customers/:customerId/orders')
+export class CustomerOrdersController {
+  @Get('')
+  list(
+    @Param('customerId') customerId: string,
+    @Description('Page number, starts with 1') @Query('page') @Optional() page?: number,
+    @Query('product') @Optional() product?: string,
+  ) {
+    return { customerId, page, product }
   }
 }
-
-@Get()
-list(@Query() filters: ListFilters) {
-  // Generates three query params: page, limit, role
-}
 ```
 
-This is useful for grouping related filters into a single DTO.
+| Decorator | In the document | Required |
+|---|---|---|
+| `@Param('customerId')` | path parameter | always, OpenAPI allows nothing else |
+| `@Query('page')` | query parameter | yes, unless the argument has `@Optional()` |
 
-::: warning Object expansion gotchas
-- Properties whose schema is not a simple type (string/number/integer/boolean, enum, const, or an array of those) are **silently dropped** from the spec. Declare such params manually with `@SwaggerParam` if you need them documented.
-- Per-property `required` flags come from the object schema's `required` array (combined with `@Optional()` on the argument) — not from TypeScript optionality.
+The type of the argument gives the schema: `string`, `number`, `boolean`, or a [type with a schema](/swagger/schemas). This only describes the parameter: an argument with the type `number` still gets the text from the address, unless a [pipe converts it](/validation/#validate-parts-of-the-path-and-the-query).
+
+::: warning The question mark is not enough
+`page?: number` alone is still documented as required, because TypeScript does not tell Moost about the `?`. Add `@Optional()` from `moost`.
 :::
 
-### Array parameters
+## The whole query as one type
 
-To document an array-valued query param (`?tag=a&tag=b`), the parameter's schema must carry typed items. A plain `string[]` TypeScript annotation reflects only as `Array` — the item type is lost and the generator falls back to `{ type: 'string' }`. Provide an explicit schema instead:
+If one argument takes the whole query, each field of its type becomes a parameter:
 
-```ts
-@SwaggerParam({
-  name: 'tag',
-  in: 'query',
-  type: { type: 'array', items: { type: 'string' } },
-})
-@Get()
-list(@Query('tag') tags: string[]) {
-  // query param "tag" with schema { type: 'array', items: { type: 'string' } }
+```atscript
+// src/orders-query.as
+export interface OrdersQuery {
+    @meta.description "Page number, starts with 1"
+    page?: number
+
+    product: string
+
+    status?: 'open' | 'paid'
 }
 ```
 
-A `toJsonSchema()`-backed type (e.g. an Atscript DTO property) with array items of simple types works too. The generator does not set `style`/`explode` — OpenAPI's defaults for query arrays (`form` + `explode: true`, i.e. `?tag=a&tag=b`) apply.
+```ts
+import { Get, Query } from '@moostjs/event-http'
+import { Controller } from 'moost'
+import { OrdersQuery } from './orders-query.as'
 
-## Manual parameters with `@SwaggerParam`
+@Controller('orders')
+export class OrdersController {
+  @Get('')
+  list(@Query() query: OrdersQuery) {
+    return query
+  }
+}
+```
 
-When a parameter isn't resolved through standard Moost decorators, use `@SwaggerParam` to declare it manually:
+- A parameter is required if the field is required in the type. With `@Optional()` on the argument, none is.
+- Only simple fields appear: texts, numbers, booleans, fixed values, and lists of these. A nested object, or a mix such as `string | number`, is left out without a message. Describe it with `@SwaggerParam()`.
+
+## Describe a parameter yourself
+
+`@SwaggerParam()` adds a parameter that Swagger cannot find, such as a header:
 
 ```ts
+import { Get, Header, Query } from '@moostjs/event-http'
 import { SwaggerParam } from '@moostjs/swagger'
+import { Controller, Optional } from 'moost'
 
-@SwaggerParam({
-  name: 'X-Api-Version',
-  in: 'header',
-  description: 'API version override',
-  required: false,
-  type: String,
-})
-@Get()
-list() { /* ... */ }
-```
-
-### Options
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `name` | `string` | Parameter name |
-| `in` | `'query' \| 'header' \| 'path' \| 'formData' \| 'body'` | Parameter location (`'cookie'` is not supported) |
-| `description` | `string` | Human-readable description |
-| `required` | `boolean` | Whether the parameter is required |
-| `type` | type/schema | Schema for the parameter value |
-
-The `type` field accepts the same values as response schemas — primitives (`String`, `Number`), Atscript types, or inline JSON Schema objects.
-
-### When to use `@SwaggerParam`
-
-Use it for parameters that the generator can't infer automatically:
-- Header parameters (never auto-inferred — see above)
-- Query parameters added by middleware
-- Array-valued query parameters (see [Array parameters](#array-parameters))
-- Parameters with specific descriptions or constraints not expressed in the type
-
-```ts
-@SwaggerParam({
-  name: 'sort',
-  in: 'query',
-  description: 'Sort field and direction (e.g., "name:asc")',
-  required: false,
-  type: String,
-})
-@SwaggerParam({
-  name: 'X-Trace-Id',
-  in: 'header',
-  description: 'Distributed tracing identifier',
-  required: false,
-  type: String,
-})
-@Get()
-list(@Optional() @Query('page') page?: number) {
-  // "page" auto-inferred, "sort" and "X-Trace-Id" from @SwaggerParam
+@Controller('orders')
+export class OrdersController {
+  @SwaggerParam({
+    name: 'X-Tenant',
+    in: 'header',
+    description: 'The tenant whose orders you want',
+    required: true,
+    type: String,
+  })
+  @SwaggerParam({
+    name: 'tag',
+    in: 'query',
+    description: 'Can be given several times',
+    type: { type: 'array', items: { type: 'string' } },
+  })
+  @Get('')
+  list(@Header('x-tenant') tenant: string, @Query('tag') @Optional() tags?: string[]) {
+    return { tenant, tags }
+  }
 }
 ```
+
+- **Headers** never appear by themselves, not even with `@Header()`.
+- **Lists.** From `tags: string[]` Swagger sees only "a list", not of what, and documents a text. Give the type as above. It means `?tag=a&tag=b`, the default of OpenAPI for lists.
+- If the handler already takes the parameter, there is still only one entry. What you write in `@SwaggerParam()` wins, and the rest comes from the handler. Here `tag` is optional because of `@Optional()`.
+
+| Field | Meaning |
+|---|---|
+| `name` | name of the parameter |
+| `in` | `'query'`, `'header'` or `'path'` |
+| `description` | text for the reader |
+| `required` | default `false`, or what the handler says |
+| `type` | [a type or a schema](/swagger/schemas#all-accepted-types), default a text |
+
+`'cookie'` is not possible as a place. A cookie that signs the user in belongs to [Security](/swagger/security). On a controller, `@SwaggerParam()` adds the parameter to all routes.
+
+## Next steps
+
+- [Request data](/webapp/request): all decorators that read a request
+- [Validation](/validation/): refuse wrong values

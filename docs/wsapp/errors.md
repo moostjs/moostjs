@@ -1,176 +1,108 @@
-# Error Handling
+# Errors
 
-
-Moost WS uses `WsError` for structured error responses. When a message handler throws a `WsError` while processing an RPC message (a message sent with a correlation `id`), the server sends an error reply to the client with the specified code and message.
-
-::: warning Replies require an `id`
-Error replies — including the automatic 404/500 ones — are only delivered for RPC messages. A `WsError` thrown while handling a fire-and-forget message (no `id`) is silently dropped: no reply, no server log.
-:::
-
-[[toc]]
-
-## WsError
-
-`WsError` is the WebSocket equivalent of `HttpError`. It carries a numeric error code and a message string.
+Throw a `WsError` with a number and a text, and the client gets both:
 
 ```ts
-import { WsError } from '@moostjs/event-ws'
-
-throw new WsError(400, 'Name is required')
-throw new WsError(401, 'Unauthorized')
-throw new WsError(409, 'Name already taken')
-```
-
-### In Message Handlers
-
-```ts
-import { Message, MessageData, ConnectionId } from '@moostjs/event-ws'
-import { WsError } from '@moostjs/event-ws'
-import { Controller, Param } from 'moost'
+import { Message, MessageData, WsError } from '@moostjs/event-ws'
+import { Controller } from 'moost'
 
 @Controller('chat')
 export class ChatController {
-  @Message('join', ':room')
-  join(
-    @ConnectionId() id: string,
-    @MessageData() data: { name: string },
-  ) {
-    if (!data?.name || data.name.trim().length === 0) {
-      throw new WsError(400, 'Name is required') // [!code focus]
-    }
-
-    if (isNameTaken(data.name, id)) {
-      throw new WsError(409, `Name "${data.name}" is already taken`) // [!code focus]
-    }
-
-    // ... join logic
+  @Message('say', ':room')
+  say(@MessageData() data: { text: string }) {
+    if (!data?.text) throw new WsError(400, 'Write something')
   }
 }
 ```
 
-When the client sent the message with an `id` (RPC), they receive:
 ```json
-{ "id": 1, "error": { "code": 409, "message": "Name \"Alice\" is already taken" } }
+{ "id": 1, "error": { "code": 400, "message": "Write something" } }
 ```
 
-### In Upgrade Handlers
+The number is yours to choose. Most apps use those of HTTP: 400, 401, 403, 404, 409, 429.
 
-Throwing in an `@Upgrade` handler rejects the WebSocket connection:
+## What the client sees
 
-```ts
-import { Upgrade } from '@moostjs/event-http'
-import { WsError } from '@moostjs/event-ws'
-import { useHeaders } from '@wooksjs/event-http'
+| What happens | Reply |
+|---|---|
+| The handler throws or returns a `WsError` | its code and message |
+| The handler throws or returns any other error | `500 Internal Error` |
+| No handler fits | `404 Not found` |
 
-@Upgrade('ws/admin')
-upgradeAdmin() {
-  const headers = useHeaders()
-  if (headers.authorization !== 'Bearer admin-secret') {
-    throw new WsError(401, 'Unauthorized') // [!code focus]
-  }
-  return this.ws.upgrade()
-}
-```
+The text of an unexpected error is not sent. It is logged on the server.
 
-::: warning
-When an upgrade handler throws, the raw socket is destroyed without an HTTP response — the client sees a failed WebSocket handshake, not the error code or message. The `WsError` code/message are server-side only here. To send the client a structured close reason, throw in a `@Connect` handler instead.
+::: warning Only a call gets an error
+A message sent with `send()` does not wait for a reply, so its error goes nowhere: a `WsError` is dropped without a log entry, any other error is only logged. If the client has to know, let it use `call()`.
 :::
 
-### In Connect Handlers
-
-Throwing in a `@Connect` handler closes the connection with a WebSocket close frame — close code `1008` for `WsError(401)`/`WsError(403)`, `1011` otherwise, with the error message as the close reason:
-
-```ts
-@Connect()
-onConnect(@ConnectionId() id: string) {
-  if (tooManyConnections()) {
-    throw new WsError(503, 'Server at capacity') // [!code focus]
-    // client receives close code 1011, reason "Server at capacity"
-  }
-}
-```
-
-### In Interceptors
-
-A guard can reply with the error instead of throwing it, with the same result in every handler type:
-
-```ts
-import { defineBeforeInterceptor, WsError } from '@moostjs/event-ws'
-import { TInterceptorPriority } from 'moost'
-
-const wsAuthGuard = defineBeforeInterceptor((reply) => {
-  if (!isAuthenticated()) {
-    reply(new WsError(401, 'Unauthorized')) // [!code focus]
-  }
-}, TInterceptorPriority.GUARD)
-```
-
-On `@Message` the client gets the error reply, on `@Connect` the connection is closed, on `@Upgrade` the socket is destroyed. A handler that returns an `Error` fails the same way.
-
-Only a `WsError` keeps its code and message over WebSocket. A guard shared with HTTP routes that uses `HttpError` refuses too, but the client sees `500 "Internal Error"` on a message and close code `1011` on connect.
-
-## Error Codes
-
-You can use any numeric code. Common conventions:
-
-| Code | Meaning |
-|------|---------|
-| 400 | Bad request / validation error |
-| 401 | Unauthorized |
-| 403 | Forbidden |
-| 404 | Not found (auto-sent for unmatched routes) |
-| 409 | Conflict |
-| 429 | Too many requests |
-| 500 | Internal server error (auto-sent for unhandled exceptions) |
-| 503 | Service unavailable |
-
-## Unhandled Errors
-
-If a handler throws a non-`WsError` exception, the server:
-
-1. Logs the error server-side
-2. Sends a generic `500` error reply (for RPC messages):
-```json
-{ "id": 1, "error": { "code": 500, "message": "Internal Error" } }
-```
-
-The actual error details are **not** exposed to the client for security.
-
-## Using Interceptors for Error Handling
-
-You can use Moost's interceptor system to create centralized error handling:
-
-```ts
-import { Controller, defineErrorInterceptor, Intercept, TInterceptorPriority } from 'moost'
-
-const wsErrorHandler = defineErrorInterceptor((error, reply) => {
-  // log, transform, or suppress errors
-  console.error('WS handler error:', error)
-}, TInterceptorPriority.CATCH_ERROR)
-
-@Controller('chat')
-@Intercept(wsErrorHandler)
-export class ChatController {
-  // ...
-}
-```
-
-For convenience, `@moostjs/event-ws` re-exports `defineInterceptor`, `defineBeforeInterceptor`, and `defineAfterInterceptor` from `moost`, so WS-focused modules can define interceptors without an extra import. See [Interceptors](/moost/interceptors) for the full guide.
-
-## Client-Side Error Handling
-
-On the client, use `WsClientError` to handle RPC errors:
+On the client, `call()` rejects with a `WsClientError`:
 
 ```ts
 import { WsClientError } from '@wooksjs/ws-client'
 
 try {
-  await client.call('join', '/chat/general', { name: 'Alice' })
-} catch (err) {
-  if (err instanceof WsClientError) {
-    console.log(`Error ${err.code}: ${err.message}`)
-  }
+  await client.call('say', '/chat/general', {})
+} catch (error) {
+  if (error instanceof WsClientError && error.code === 400) showHint(error.message)
 }
 ```
 
-See the [client documentation](./client) and the [Wooks WS client reference](https://wooks.moost.org/wsapp/client.html) for more details.
+## In a guard
+
+A [guard](/moost/interceptors) can throw or reply with the error. Both refuse:
+
+```ts
+import { WsError } from '@moostjs/event-ws'
+import { defineBeforeInterceptor, TInterceptorPriority } from 'moost'
+
+export const signedInOnly = defineBeforeInterceptor((reply) => {
+  if (!isSignedIn()) reply(new WsError(401, 'Sign in first'))
+}, TInterceptorPriority.GUARD)
+```
+
+Use a `WsError`. A guard that throws an `HttpError` refuses too, but the client only sees `500 Internal Error`, because the code and the text of other errors are not sent.
+
+## Refuse a connection
+
+There are two moments to refuse, and the client learns more at the second one:
+
+| Refused in | What the client sees |
+|---|---|
+| the `@Upgrade` route | The connection fails. A browser reports `1006`, without a text. Other clients get the HTTP status of your error. |
+| `@Connect()` | The connection opens and closes at once, with a code and your text. |
+
+```ts
+@Connect()
+onConnect() {
+  if (useWsServer().connections().size >= 1000) throw new WsError(503, 'Server is full')
+}
+```
+
+The close code is `1008` for a `WsError` with 401 or 403, and `1011` for every other error. The reason is the message of the error, cut after 123 bytes. For any other error the reason is `Internal Error`, and its own text is only in the log.
+
+Refuse a missing login in the upgrade route: then no connection exists at all. Use `@Connect()` when the client has to know why.
+
+## Log or change errors
+
+An error interceptor sees the errors of all handlers of a controller, or of the whole app:
+
+```ts
+import { WsError } from '@moostjs/event-ws'
+import { defineErrorInterceptor, Intercept, TInterceptorPriority } from 'moost'
+
+const translateErrors = defineErrorInterceptor((error, reply) => {
+  if (error instanceof NameTakenError) reply(new WsError(409, 'This name is taken'))
+}, TInterceptorPriority.CATCH_ERROR)
+
+@Controller('chat')
+@Intercept(translateErrors)
+export class ChatController {}
+```
+
+If it does not reply, the error goes on as before. With `reply(value)` the client gets a normal reply with this value.
+
+## Next
+
+- [Close codes](./api#close-codes): all codes the server uses.
+- [Authentication](./auth): the guard for the upgrade route.
+- [Interceptors](/moost/interceptors): order and priorities.

@@ -1,225 +1,138 @@
-# Rooms & Broadcasting
+# Rooms and Broadcasts
 
-
-Rooms let you group connections and broadcast messages to all members. A connection can join multiple rooms. Room names are strings — by default, the current message path is used as the room name.
-
-[[toc]]
-
-## Room Management
-
-Use the `useWsRooms()` composable inside message handlers to join, leave, and broadcast to rooms.
-
-### Joining a Room
+A room is a group of connections. A handler lets its client join, and sends to all others in the room with one call.
 
 ```ts
-import { Message, MessageData, ConnectionId } from '@moostjs/event-ws'
-import { useWsRooms } from '@moostjs/event-ws'
+import { Message, MessageData, useWsRooms, WsError } from '@moostjs/event-ws'
 import { Controller, Param } from 'moost'
 
 @Controller('chat')
 export class ChatController {
   @Message('join', ':room')
-  join(
-    @Param('room') room: string,
-    @ConnectionId() id: string,
-    @MessageData() data: { name: string },
-  ) {
-    const { join, broadcast, rooms } = useWsRooms()
+  join() {
+    const { join, broadcast } = useWsRooms()
+    join()
+    broadcast('joined')
+  }
 
-    join() // joins the current path as room (e.g. "/chat/general")
+  @Message('say', ':room')
+  say(@Param('room') room: string, @MessageData() data: { text: string }) {
+    const { rooms, broadcast } = useWsRooms()
+    if (!rooms().includes(`/chat/${room}`)) throw new WsError(403, 'Join the room first')
+    broadcast('said', { text: data.text })
+  }
 
-    broadcast('system', { text: `${data.name} joined` })
-
-    return { joined: true, room, rooms: rooms() }
+  @Message('leave', ':room')
+  leave() {
+    useWsRooms().leave()
   }
 }
 ```
 
-`join()` without arguments uses the current message path as the room name. You can pass a custom room name:
+The name of a room is a string. By default it is the path of the message, so `join`, `say` and `leave` for `/chat/general` all mean the room `/chat/general`.
 
-```ts
-join('/custom-room-name')
+The other clients receive:
+
+```json
+{ "event": "said", "path": "/chat/general", "params": { "room": "general" }, "data": { "text": "Hello" } }
 ```
 
-### Leaving a Room
-
-```ts
-@Message('leave', ':room')
-leave(@Param('room') room: string) {
-  const { leave, broadcast, rooms } = useWsRooms()
-
-  broadcast('system', { text: 'Someone left' })
-  leave() // leaves the current path room
-
-  return { left: true, rooms: rooms() }
-}
-```
-
-::: tip
-When a connection closes, it is automatically removed from all rooms. You don't need to manually leave rooms in `@Disconnect` handlers.
+::: warning A room protects nothing by itself
+A client can join every room for which your `join` handler lets it, and `broadcast()` also sends to a room that the sender has not joined. For a private room, check in `join` whether the user may enter, and in `say` whether the client is in the room, as above.
 :::
 
-### Listing Rooms
+## Rooms
+
+| Call | What it does |
+|---|---|
+| `join(room?)` | Join a room. |
+| `leave(room?)` | Leave it. |
+| `rooms()` | The names of the rooms this connection is in. |
+| `broadcast(event, data?, options?)` | Send to the room, but not to the sender. |
+
+Without a name, the path of the message is the room. A connection can be in many rooms. When it ends, it leaves all of them by itself.
+
+Options of `broadcast()`:
 
 ```ts
-const { rooms } = useWsRooms()
-const joinedRooms = rooms() // string[]
-```
-
-## Broadcasting
-
-### Room Broadcast
-
-`broadcast()` from `useWsRooms()` sends a message to all connections in the current room, **excluding the sender** by default:
-
-```ts
-@Message('message', ':room')
-onMessage(@MessageData() data: { from: string; text: string }) {
-  const { broadcast } = useWsRooms()
-  broadcast('message', { from: data.from, text: data.text })
-}
-```
-
-Recipients receive a push message:
-```json
-{
-  "event": "message",
-  "path": "/chat/general",
-  "data": { "from": "Alice", "text": "Hello!" }
-}
-```
-
-#### Broadcast Options
-
-```ts
-broadcast('message', data, {
-  room: '/custom-room',  // target a different room
-  excludeSelf: false,    // include the sender (default: true)
+broadcast('said', data, {
+  room: '/chat/lobby', // another room
+  excludeSelf: false, // the sender gets it too
 })
 ```
 
-### Direct Send
+## Send to one client
 
-Use `useWsConnection()` to send a message to the current connection:
+To the client that has sent the message:
 
 ```ts
 import { useWsConnection } from '@moostjs/event-ws'
 
-@Message('notify', '/self')
-notify() {
-  const { send } = useWsConnection()
-  send('notification', '/alerts', { text: 'Just for you' })
-}
+useWsConnection().send('hint', '/chat/general', { text: 'Only for you' })
 ```
 
-### Server-Wide Broadcast
-
-Use `useWsServer()` to broadcast to **all** connected clients, regardless of room membership:
+To another client, by the id of its connection:
 
 ```ts
 import { useWsServer } from '@moostjs/event-ws'
 
-@Message('admin', '/announce')
-announce(@MessageData() data: { text: string }) {
-  const server = useWsServer()
-  server.broadcast('announcement', '/announce', { text: data.text })
-  return { announced: true }
-}
+useWsServer().getConnection(id)?.send('hint', '/chat/general', { text: 'Only for you' })
 ```
 
-### Send to a Specific Connection
+A person can have several connections, one for each tab. To reach a person, let each connection join a room of its user with its first message, for example `join('user:' + userId)`, and send to that room. Choose this name on the server, never from what the client sends.
+
+A message to a connection that is just closing is dropped.
+
+## Send to everybody
+
+`useWsServer()` works in every handler, and also outside of WebSocket: in an HTTP route, a service or a job. This route tells all clients something:
 
 ```ts
+import { Post } from '@moostjs/event-http'
 import { useWsServer } from '@moostjs/event-ws'
 
-@Message('dm', '/direct')
-directMessage(@MessageData() data: { targetId: string; text: string }) {
-  const server = useWsServer()
-  const target = server.getConnection(data.targetId)
-  if (target) {
-    target.send('dm', '/direct', { text: data.text })
+@Post('announce')
+@Intercept(adminOnly)
+announce() {
+  useWsServer().broadcast('announcement', '/chat', { text: 'Back in 5 minutes' })
+}
+```
+
+| Call | What it does |
+|---|---|
+| `broadcast(event, path, data?)` | Send to all clients. |
+| `connections()` | All connections: a `Map` from id to connection. |
+| `roomConnections(room)` | The connections in a room: a `Set`. |
+| `getConnection(id)` | One connection, or `undefined`. |
+
+To send to a room from such a place, go through its connections:
+
+```ts
+for (const member of useWsServer().roomConnections('/chat/general')) {
+  member.send('said', '/chat/general', { text: 'Hello from the server' })
+}
+```
+
+All of this is about the clients of **this process**. If you run more than one, see [Several instances](./instances).
+
+## Say that somebody has left
+
+In `@Disconnect()` there is no message, so `useWsRooms()` fails there. Read the rooms from the connection. It is still in them at this moment:
+
+```ts
+@Disconnect()
+onDisconnect(@ConnectionId() id: string) {
+  const { getConnection, roomConnections } = useWsServer()
+  for (const room of getConnection(id)?.rooms ?? []) {
+    for (const member of roomConnections(room)) {
+      if (member.id !== id) member.send('left', room, { id })
+    }
   }
 }
 ```
 
-## Server Queries
+## Next
 
-### All Connections
-
-```ts
-const server = useWsServer()
-const allConnections = server.connections() // Map<string, WsConnection>
-console.log('Total:', allConnections.size)
-```
-
-### Room Connections
-
-```ts
-const server = useWsServer()
-const roomConns = server.roomConnections('/chat/general') // Set<WsConnection>
-console.log('Users in room:', roomConns.size)
-```
-
-### Single Connection by ID
-
-```ts
-const server = useWsServer()
-const conn = server.getConnection(connectionId) // WsConnection | undefined
-```
-
-## Multi-Instance Broadcasting
-
-For horizontal scaling (multiple server instances), implement the `WsBroadcastTransport` interface to relay room broadcasts across instances via Redis, NATS, or any pub/sub system:
-
-```ts
-import type { WsBroadcastTransport } from '@moostjs/event-ws'
-
-class RedisBroadcastTransport implements WsBroadcastTransport {
-  publish(channel: string, payload: string) {
-    redis.publish(channel, payload)
-  }
-
-  subscribe(channel: string, handler: (payload: string) => void) {
-    redis.subscribe(channel, handler)
-  }
-
-  unsubscribe(channel: string) {
-    redis.unsubscribe(channel)
-  }
-}
-```
-
-Pass it when creating the WS adapter:
-
-```ts
-const ws = new MoostWs({
-  httpApp: http.getHttpApp(),
-  wooksWs: {
-    broadcastTransport: new RedisBroadcastTransport(),
-  },
-})
-```
-
-Channels follow the pattern `ws:room:<room-path>`.
-
-::: warning Loopback transports
-The origin instance is subscribed to its own room channels, and only the sending connection is filtered out of re-delivery. If your transport delivers published messages back to the publisher (Redis pub/sub does), every other local room member receives the broadcast twice. Include an instance ID in your payload and skip self-published messages inside the transport.
-:::
-
-Under the hood rooms are managed by the `WsRoomManager` class (re-exported by `@moostjs/event-ws`). The composables above cover typical needs — reach for the manager class only when building custom tooling.
-
-## Composable Reference
-
-| Composable | Method | Description |
-|-----------|--------|-------------|
-| `useWsRooms()` | `join(room?)` | Join a room (default: current path) |
-| | `leave(room?)` | Leave a room |
-| | `broadcast(event, data?, opts?)` | Broadcast to room members |
-| | `rooms()` | List joined rooms |
-| `useWsServer()` | `broadcast(event, path, data?)` | Broadcast to all clients |
-| | `connections()` | Get all connections |
-| | `roomConnections(room)` | Get connections in a room |
-| | `getConnection(id)` | Get connection by ID |
-| `useWsConnection()` | `send(event, path, data?)` | Send to current connection |
-| | `id` | Connection UUID |
-| | `close()` | Close the connection |
+- [Several instances](./instances): one room across processes.
+- [Client](./client): receive what the server sends, and join again after a lost connection.
+- [Authentication](./auth): who is behind a connection.

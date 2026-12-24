@@ -1,199 +1,143 @@
 # Responses
 
-`@SwaggerResponse` documents what an endpoint returns — the status code, schema, content type, headers, and examples. This is the decorator you'll use most often.
-
-## Basic usage
-
-Pass a type or configuration object (the union is exported as `TSwaggerResponseOpts`). When no status code is given, the generator uses the status the runtime answers with when the handler sets none — the same rule (`getDefaultHttpStatus` from `@wooksjs/event-http`), so the spec never disagrees with the server:
-
-| Response | Default status |
-|-------------|----------------|
-| POST with a body | 201 |
-| GET, PUT, PATCH, DELETE (any other method) with a body | 200 |
-| No body (no schema) | 204 |
+`@SwaggerResponse()` tells what a route answers: the type, the status, the errors.
 
 ```ts
-import { Param } from 'moost'
-import { Body, Get, Post } from '@moostjs/event-http'
+// src/controllers/orders.controller.ts
+import { Body, Get, HttpError, Post } from '@moostjs/event-http'
 import { SwaggerResponse } from '@moostjs/swagger'
+import { Controller, Param } from 'moost'
+import { CreateOrder, Order } from '../order.as'
 
-// Type shorthand — uses the method's default status code
-@SwaggerResponse(UserDto)
-@Get(':id')
-find(@Param('id') id: string) { /* 200 response with UserDto schema */ }
+@Controller('orders')
+export class OrdersController {
+  @Get(':id')
+  @SwaggerResponse(Order)
+  @SwaggerResponse(404, { description: 'There is no such order' })
+  async find(@Param('id') id: number) {
+    if (id > 100) throw new HttpError(404, 'There is no such order')
+    return { id, product: 'Keyboard', quantity: 2 }
+  }
 
-// Explicit status code
-@SwaggerResponse(201, UserDto)
-@Post()
-create(@Body() dto: CreateUserDto) { /* 201 response with UserDto schema */ }
-
-// Error response
-@SwaggerResponse(404, ErrorDto)
-@Get(':id')
-find(@Param('id') id: string) { /* 404 response with ErrorDto schema */ }
+  @Post('')
+  @SwaggerResponse(Order)
+  @SwaggerResponse(409, { description: 'The product is sold out' })
+  async create(@Body() order: CreateOrder) {
+    return { id: 2, ...order }
+  }
+}
 ```
 
-Multiple `@SwaggerResponse` decorators on the same handler combine into the operation's full response set:
+The type is a [type with a schema](/swagger/schemas), or `[Order]` for a list. Use the decorator once for each status.
+
+## Which status is documented
+
+Without a number, `@SwaggerResponse()` describes the status that your server sends when the handler sets none:
+
+| Route | Status |
+|---|---|
+| `POST` with an answer | 201 |
+| any other method with an answer | 200 |
+
+A route that answers nothing sends 204, but Swagger cannot see that: for a method with `: void` it documents 200 or 201. Say it yourself:
 
 ```ts
-@SwaggerResponse(UserDto)
-@SwaggerResponse(404, ErrorDto)
-@SwaggerResponse(403, ErrorDto)
-@Get(':id')
-find(@Param('id') id: string) { /* 200, 404, and 403 documented */ }
+import { Delete } from '@moostjs/event-http'
+import { SwaggerResponse } from '@moostjs/swagger'
+import { Controller, Param } from 'moost'
+
+@Controller('orders')
+export class RemoveOrderController {
+  @Delete(':id')
+  @SwaggerResponse(204, { description: 'The order is removed' })
+  async remove(@Param('id') id: number) {}
+}
 ```
 
-## Response descriptions
+If your handler [sets another status](/webapp/response#status), write the number: `@SwaggerResponse(202, Order)`.
 
-The OpenAPI spec requires a `description` for each response. The generator fills it automatically using HTTP reason phrases (`200` → `"OK"`, `404` → `"Not Found"`). Override with the `description` field:
+A response may have no type, only a description or headers, as the 404 above. The description is the only required part of a response in OpenAPI. If you leave it out, the standard text of the status is used, such as `Not Found`.
+
+## When you do not need it
+
+If the method has a written return type, that is enough:
 
 ```ts
-@SwaggerResponse(409, {
-  description: 'Username already taken',
-  response: ConflictErrorDto,
-})
-@Post()
-create(@Body() dto: CreateUserDto) { /* ... */ }
+import { Get } from '@moostjs/event-http'
+import { Controller, Param } from 'moost'
+import { Order } from './order.as'
+
+@Controller('orders')
+export class SimpleOrdersController {
+  @Get(':id')
+  find(@Param('id') id: number): Order {
+    return { id, product: 'Keyboard', quantity: 2 }
+  }
+}
 ```
 
-This is most useful for non-obvious status codes where the standard phrase doesn't explain _when_ the response occurs.
+This works only for the plain name of a type. From `Promise<Order>`, `Order[]` or `Page<Order>`, TypeScript keeps only `Promise`, `Array` or `Page`. So for `async` methods and lists, always use `@SwaggerResponse()`.
 
-## Content types
+With neither of them, the document shows only a status, without a type.
 
-By default, responses use `*/*` as the content type. Specify a content type explicitly:
-
-```ts
-@SwaggerResponse(200, {
-  contentType: 'application/json',
-  response: UserDto,
-})
-```
-
-Multiple `@SwaggerResponse` calls with the same status code but different `contentType` values are merged into a single response with multiple media types:
+## All settings of a response
 
 ```ts
-@SwaggerResponse(200, { contentType: 'application/json', response: UserDto })
-@SwaggerResponse(200, { contentType: 'application/xml', response: { type: 'string' } })
-@Get(':id')
-find(@Param('id') id: string) { /* 200 with JSON and XML variants */ }
-```
+import { Get } from '@moostjs/event-http'
+import { SwaggerResponse } from '@moostjs/swagger'
+import { Controller } from 'moost'
+import { Order } from './order.as'
 
-## Response headers
-
-Document response headers (pagination, rate-limiting, etc.) with the `headers` field:
-
-```ts
-@SwaggerResponse(200, {
-  response: UsersListDto,
-  headers: {
-    'X-Total-Count': {
-      type: Number,
-      description: 'Total number of items',
-      required: true,
+@Controller('reports')
+export class ReportsController {
+  @Get('orders')
+  @SwaggerResponse(200, {
+    description: 'All orders of this month',
+    contentType: 'application/json',
+    response: [Order],
+    example: [{ id: 1, product: 'Keyboard', quantity: 2 }],
+    headers: {
+      'X-Total-Count': { type: Number, description: 'Number of all orders', required: true },
     },
-    'X-Rate-Limit': {
-      type: Number,
-      description: 'Requests remaining in current window',
-      example: 100,
-    },
-  },
-})
-@Get()
-list() { /* ... */ }
+  })
+  @SwaggerResponse(200, { contentType: 'text/csv', response: { type: 'string' } })
+  orders() {
+    return []
+  }
+}
 ```
 
-Each header entry (exported as `TSwaggerResponseHeader`) supports:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `type` | type/schema | Schema for the header value (primitives, Atscript types, inline JSON Schema) |
-| `description` | `string` | Human-readable description |
-| `required` | `boolean` | Whether the header is always present |
-| `example` | any | Example value |
+| Field | Default | Meaning |
+|---|---|---|
+| `response` | | the type or the schema |
+| `description` | text of the status | when this response is sent |
+| `contentType` | `*/*` | with the same status and another content type, both are listed |
+| `example` | | an example of this answer |
+| `headers` | | for each header: `type` (default a text), `description`, `required`, `example` |
 
 ## Examples
 
-An example given to `@SwaggerResponse` documents that response: it is emitted beside the schema, in the response's media type object.
-
-An example of the type itself goes into its component schema. The priority order (highest first):
-
-1. **Inline in `toJsonSchema()` output** — `example` field in the schema itself
-2. **`@SwaggerExample` decorator** — explicit example on the DTO class
-3. **`toExampleData()` method** — auto-generated from the type
-
-### Positional argument
-
-Pass the example as a third argument:
+Besides the field `example`, you can give the example as the last argument:
 
 ```ts
-@SwaggerResponse(200, UserDto, { id: '1', name: 'Alice', email: 'alice@example.com' })
-@Get(':id')
-find(@Param('id') id: string) { /* ... */ }
-```
+import { Get } from '@moostjs/event-http'
+import { SwaggerResponse } from '@moostjs/swagger'
+import { Controller } from 'moost'
+import { Order } from './order.as'
 
-### Config object
-
-Include `example` in the configuration:
-
-```ts
-@SwaggerResponse(200, {
-  response: UserDto,
-  example: { id: '1', name: 'Alice', email: 'alice@example.com' },
-})
-```
-
-### `@SwaggerExample` decorator
-
-`@SwaggerExample` is a **class decorator for DTO types** — it attaches an `example` to the component schema generated from the class:
-
-```ts
-import { SwaggerExample } from '@moostjs/swagger'
-
-@SwaggerExample({ id: '1', name: 'Alice', email: 'alice@example.com' })
-class UserDto {
-  static toJsonSchema() { /* ... */ }
-}
-```
-
-Placing `@SwaggerExample` on a handler method has no effect — for a per-handler example use the positional argument or the `example` config field of `@SwaggerResponse` (see above).
-
-### Auto-generated via `toExampleData()`
-
-If a type exposes a static `toExampleData()` method, the generator calls it automatically:
-
-```ts
-class UserDto {
-  static toJsonSchema() {
-    return { type: 'object', properties: { name: { type: 'string' } } }
-  }
-
-  static toExampleData() {
-    return { name: 'Alice' }
+@Controller('orders')
+export class LatestOrderController {
+  @Get('latest')
+  @SwaggerResponse(Order, { id: 7, product: 'Mouse', quantity: 1 })
+  async latest() {
+    return { id: 7, product: 'Mouse', quantity: 1 }
   }
 }
 ```
 
-Atscript types can generate `toExampleData()` automatically from `@meta.example` annotations. See [Schemas & Types](/swagger/schemas#auto-generated-examples) for details.
+An example that belongs to the type and is shown for every route is described in [Schemas](/swagger/schemas#examples-for-a-type). `@SwaggerExample()` works only on classes, not on a method.
 
-## Return type inference
+## Next steps
 
-When no `@SwaggerResponse` is declared for the success status code, the generator falls back to the method's return type (via TypeScript's `emitDecoratorMetadata`). This works for simple cases:
-
-```ts
-@Get(':id')
-find(@Param('id') id: string): UserDto {
-  // 200 response schema inferred from `: UserDto` return type
-}
-```
-
-An operation with neither documents its default success status without a schema, since OpenAPI requires at least one response.
-
-::: warning TypeScript limitations
-Return type inference relies on `emitDecoratorMetadata`, which has significant limitations:
-
-- **Async methods** — `Promise<UserDto>` emits as `Promise`, losing the generic parameter.
-- **Type aliases** — `type Users = User[]` emits as `Array`, losing the element type.
-- **Generics** — Any generic wrapper (`Observable<T>`, `Result<T>`, etc.) loses its type argument.
-
-For reliable response documentation, especially with async handlers, **always use `@SwaggerResponse` explicitly**.
-:::
+- [Errors](/webapp/errors): what an error answer looks like
+- [Links](/swagger/links-callbacks): use a value of the answer in another route

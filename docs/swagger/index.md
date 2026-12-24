@@ -1,114 +1,81 @@
-# @moostjs/swagger
+# Swagger
 
-`@moostjs/swagger` generates an [OpenAPI 3](https://spec.openapis.org/oas/v3.0.3) document from your Moost controllers and serves a Swagger UI. It reads controller metadata, argument resolvers (`@Param`, `@Query`, `@Body`), and Atscript-annotated DTOs to produce accurate schemas with minimal manual annotation. Both OpenAPI 3.0 and 3.1 are supported — select the version via `openapiVersion` (see [Configuration](/swagger/configuration#openapi-version)).
+`@moostjs/swagger` describes your HTTP API as an [OpenAPI](https://www.openapis.org) document and shows it as a web page where people can read about each route and try it out. It reads the decorators that your controllers already have, so there is little to add.
 
-## Installation
+## Set it up
+
+The steps start from a project made in the [Quick Start](/moost/quick-start).
 
 ```bash
 npm install @moostjs/swagger
 ```
 
-The static UI assets ship with the package (`swagger-ui-dist` is a regular dependency — no separate install needed). The package expects `moost`, `@moostjs/event-http`, and `@wooksjs/http-static` as peer dependencies; modern package managers install them automatically.
-
-## Quick start
-
-Register `SwaggerController` like any other Moost controller:
+Register `SwaggerController` like any other controller:
 
 ```ts
-import { Moost } from 'moost'
+// src/main.ts
 import { MoostHttp } from '@moostjs/event-http'
 import { SwaggerController } from '@moostjs/swagger'
+import { Moost } from 'moost'
+import { OrdersController } from './controllers/orders.controller'
 
 const app = new Moost()
-const http = new MoostHttp()
-app.adapter(http)
-app.registerControllers(SwaggerController)
+const http = app.adapter(new MoostHttp())
+app.registerControllers(SwaggerController, OrdersController)
 await app.init()
 await http.listen(3000)
 ```
 
-Open <http://localhost:3000/api-docs> to see the Swagger UI. The JSON spec is available at `/api-docs/spec.json` and YAML at `/api-docs/spec.yaml`.
-
-### Adding a controller
-
 ```ts
-import { Controller, Description, Optional, Param } from 'moost'
-import { Body, Get, Post, Query } from '@moostjs/event-http'
-import { SwaggerTag } from '@moostjs/swagger'
-import { CreateUserDto, UserDto } from './types/User.as'
+// src/controllers/orders.controller.ts
+import { Get, Query } from '@moostjs/event-http'
+import { Controller, Description, Label, Optional, Param } from 'moost'
 
-@SwaggerTag('Users')
-@Controller('users')
-export class UsersController {
+@Controller('orders')
+export class OrdersController {
+  @Label('List orders')
+  @Get('')
+  list(@Query('product') @Optional() product?: string) {
+    return [{ id: 1, product: product ?? 'Keyboard' }]
+  }
+
+  @Label('Get an order')
+  @Description('Answers 404 if there is no such order.')
   @Get(':id')
-  @Description('Fetch a user by ID')
-  find(@Param('id') id: string, @Optional() @Query('expand') expand?: string): UserDto {
-    // ...
-  }
-
-  @Post()
-  create(@Body() dto: CreateUserDto): UserDto {
-    // ...
+  find(@Param('id') id: number) {
+    return { id, product: 'Keyboard' }
   }
 }
 ```
 
-The generator automatically detects:
-- **Path parameters** from `@Param('id')` and the `:id` route segment
-- **Query parameters** from `@Query('expand')`
-- **Request body** from `@Body()` with the `CreateUserDto` type
-- **Response schemas** from return types (when using Atscript types with `toJsonSchema()`)
+Open [http://localhost:3000/api-docs](http://localhost:3000/api-docs). You see both routes with their parameters. The document itself is at `/api-docs/spec.json` and `/api-docs/spec.yaml`.
 
-### Atscript DTOs
+::: warning The page is public
+Everybody who can reach your server can read it. If that is not what you want, [protect the page or leave it out in production](/swagger/serving-ui#protect-the-page).
+:::
 
-Atscript `.as` files provide type-safe schemas that the generator reads via `toJsonSchema()`:
+## What is found by itself
 
-```as
-// types/User.as
+| In your code | In the document |
+|---|---|
+| `@Get('')`, `@Post('')` and so on | the routes |
+| `@Param('id')`, `@Query('product')` | [parameters](/swagger/parameters) with their types. `@Optional()` makes a query parameter optional; the `?` of TypeScript does not |
+| `@Body()` | the [request body](/swagger/request-body) |
+| the return type of the method, if it is written and not a `Promise` | the [response](/swagger/responses) |
+| `@Label()`, `@Description()` | the short and the long text of a [route](/swagger/operations) |
+| `@Authenticate()` | which [login](/swagger/security) a route needs |
 
-@label "Create User"
-export interface CreateUserDto {
-  @label "Display name"
-  name: string
+TypeScript interfaces are gone when the program runs, so Swagger cannot see the fields of a body or an answer. Describe them in an Atscript file, which also checks them: see [Schemas](/swagger/schemas).
 
-  @expect.pattern "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", "u", "Invalid email"
-  email: string
+## What each page covers
 
-  roles?: string[]
-}
-
-@label "User"
-export interface UserDto {
-  id: string
-  name: string
-  email: string
-  roles: string[]
-}
-```
-
-Types are registered as named components in `#/components/schemas/` and reused via `$ref` throughout the spec. Types that expose `toExampleData()` have their examples populated automatically.
-
-> Visit [atscript.dev](https://atscript.dev/) for full Atscript syntax, CLI usage, and IDE tooling.
-
-## How it works
-
-The decorators you already use (`@Controller`, `@Get`, `@Body`, `@Query`, `@SwaggerTag`, …) carry all the information needed to build the spec. What this means in practice:
-
-- The spec covers every controller registered on the app at the time of the first request to `/api-docs/spec.json` — it is generated lazily on that first request and **cached**; controllers added after that are not reflected.
-- Types are resolved to JSON Schema components — see [Schemas & Types](/swagger/schemas).
-- `SwaggerController` serves the cached spec alongside the Swagger UI assets.
-- You can also generate the spec programmatically with `mapToSwaggerSpec(app.getControllersOverview(), options)` (exported from `@moostjs/swagger`) — see [Generating the spec without serving](/swagger/configuration#generating-the-spec-without-serving).
-
-## What to read next
-
-| Page | What you'll learn |
-|------|-------------------|
-| [Configuration](/swagger/configuration) | Customize title, version, servers, tags, OpenAPI version, and CORS |
-| [Operations](/swagger/operations) | Tags, descriptions, operationId, deprecated, and external docs |
-| [Responses](/swagger/responses) | Status codes, content types, headers, examples, and return type inference |
-| [Request Body](/swagger/request-body) | Body schemas, content types, and discriminated unions |
-| [Parameters](/swagger/parameters) | Path and query params (auto-inferred), header params (manual via `@SwaggerParam`) |
-| [Schemas & Types](/swagger/schemas) | How types become JSON Schema components |
-| [Security](/swagger/security) | Auth scheme auto-discovery and security decorators |
-| [Links & Callbacks](/swagger/links-callbacks) | Response links and webhook documentation |
-| [Serving the UI](/swagger/serving-ui) | Endpoints, mount path, YAML, and programmatic access |
+- [Schemas](/swagger/schemas): the fields of bodies and answers
+- [Routes](/swagger/operations): texts, groups, hidden and deprecated routes
+- [Parameters](/swagger/parameters): path, query and headers
+- [Request body](/swagger/request-body): content types, file uploads
+- [Responses](/swagger/responses): status codes, errors, headers, examples
+- [Security](/swagger/security): logins and API keys
+- [Serve and protect the page](/swagger/serving-ui): title, address, access
+- [Export the document](/swagger/export): for client generators and CI
+- [Links and callbacks](/swagger/links-callbacks): rare parts of OpenAPI
+- [Reference](/swagger/configuration): all options and decorators

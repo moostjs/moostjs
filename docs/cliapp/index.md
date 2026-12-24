@@ -1,107 +1,42 @@
-# Getting Started
+# CLI
 
-Build a CLI application with Moost in under a minute.
-
-## Prerequisites
-
-- Node.js 20.19+ (or 22.12+) — required by Rolldown, which builds the scaffolded CLI
-- npm, pnpm, or yarn
-
-## Scaffold a project
-
-```bash
-npm create moost -- --cli
-```
-
-Or with a project name:
-
-```bash
-npm create moost my-cli -- --cli
-```
-
-The scaffolder creates:
-
-```
-my-cli/
-├── src/
-│   └── main.ts
-├── bin.js
-├── package.json
-├── rolldown.config.ts
-└── tsconfig.json
-```
-
-## What you get
-
-**src/main.ts** — the entry point with your first command:
+`@moostjs/event-cli` runs your handlers as commands in the terminal. Moost reads the arguments and the options, prints what a handler returns, and writes the `--help` texts from your decorators.
 
 ```ts
-import { CliApp, Cli, CliOption, Controller, Description, Param } from '@moostjs/event-cli'
+// src/main.ts
+import { Cli, CliApp, CliOption, Controller, Description, Param } from '@moostjs/event-cli'
 
 @Controller()
 class Commands {
-  @Description('Prints a greeting')
-  @Cli('hello/:name')
-  greet(
-    @Description('A name to greet')
-    @Param('name')
-    name: string,
-
-    @Description('Whether to print the greeting in uppercase')
-    @CliOption('uppercase', 'u')
-    uppercase: boolean,
+  @Description('Deploys the app')
+  @Cli('deploy/:env')
+  deploy(
+    @Param('env') env: string,
+    @Description('Only show what would happen') @CliOption('dry-run') dryRun: boolean,
   ) {
-    const output = `Hello, ${name}!`
-    return uppercase ? output.toUpperCase() : output
+    return dryRun ? `Would deploy to ${env}` : `Deploying to ${env}...`
   }
 }
 
-new CliApp()
-  .controllers(Commands)
-  .useHelp({ name: 'my-cli' })
-  .useOptions([{ keys: ['help'], description: 'Display instructions for the command.' }])
-  .start()
+new CliApp().controllers(Commands).useHelp({ name: 'my-cli' }).start()
 ```
-
-**bin.js** — the executable referenced by the `bin` field in `package.json`; it imports the bundled `dist/main.js` produced by the build.
-
-## Run it
 
 ```bash
-npm install
-npm run build
-node dist/main.js hello World
+my-cli deploy production --dry-run   # Would deploy to production
+my-cli deploy --help                 # shows the arguments and options
 ```
 
-You'll see `Hello, World!` in the terminal. Try `node dist/main.js hello World -u` for `HELLO, WORLD!`, or `--help` for generated help output.
+Controllers, services, pipes and interceptors work as in any Moost app, so commands can share them with your HTTP server. For a script with one or two options you do not need Moost: `parseArgs()` from `node:util` is enough.
 
-::: tip
-The template's `dev` script rebuilds and runs in one step: `pnpm dev hello World` (it uses pnpm internally).
-:::
+## What each page covers
 
-## How it works
-
-1. `new CliApp()` creates a Moost instance pre-configured for CLI
-2. `.controllers()` registers classes that contain command handlers
-3. `.useHelp()` enables the built-in help system (try `--help`)
-4. `.useOptions()` registers global options shown in every command's help
-5. `.start()` wires everything together and runs the command from `process.argv`
-
-The `@Cli('hello/:name')` decorator registers the method as a CLI command. The `:name` segment becomes a positional argument, extracted by `@Param('name')`.
-
-## AI Agent Skill
-
-Install the unified Moost AI skill for context-aware assistance in AI coding agents (Claude Code, Cursor, Windsurf, Codex, etc.):
-
-```bash
-npx skills add moostjs/moostjs
-```
-
-## What's next
-
-- [Commands](./commands) — command paths, aliases, and routing patterns
-- [Options & Arguments](./options) — flags, positional args, and boolean options
-- [Controllers](./controllers) — organize commands into logical groups
-- [Help System](./help) — descriptions, examples, and auto-generated `--help`
-- [Interceptors](./interceptors) — guards, error handling, and cross-cutting logic
-- [Advanced](./advanced) — manual adapter setup, composables, and multi-adapter apps
+- [Quick start](/cliapp/quick-start): from an empty folder to a command that you can install
+- [Commands](/cliapp/commands): names, arguments, aliases, what is printed
+- [Options](/cliapp/options): flags, texts, numbers, and how to check them
+- [Command groups](/cliapp/controllers): commands such as `my-cli release list`
+- [Help](/cliapp/help): descriptions, examples, options for all commands
+- [Guards and errors](/cliapp/interceptors): refuse a command, format errors, exit codes
+- [Composables](/cliapp/composables): read options outside of the handler
+- [CLI and HTTP together](/cliapp/with-http): one code base for both
+- [Test a command](/cliapp/testing)
+- [CLI API](/cliapp/api): all options and exports

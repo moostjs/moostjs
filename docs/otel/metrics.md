@@ -1,147 +1,84 @@
 # Metrics
 
-`@moostjs/otel` automatically collects event duration metrics using an OpenTelemetry histogram. Metrics are recorded when each event completes, capturing timing, route, event type, and error status.
+Moost records one metric: how long each event took. This page lists its fields and shows how to send it.
 
-## Auto-collected metric
+## moost.event.duration
 
-### `moost.event.duration`
+| | |
+|---|---|
+| Type | histogram, in milliseconds |
+| Meter | `moost-meter` |
+| One value for | each HTTP request, message, command or workflow run |
 
-A histogram that records the duration of each event in milliseconds.
+Every value has these attributes:
 
-| Property | Value |
-|----------|-------|
-| **Meter** | `moost-meter` |
-| **Instrument** | Histogram |
-| **Unit** | `ms` |
-| **Description** | `Moost Event Duration Histogram` |
+| Attribute | Value |
+|---|---|
+| `route` | the route as Moost knows it, such as `/orders/:id`. Missing for an HTTP request that matches no route |
+| `moost.event_type` | `http` (in lower case), `CLI`, `WF` and so on |
+| `moost.is_error` | `1` if the event failed, or if the HTTP status is 400 or higher; otherwise `0` |
+| `http.status_code` | only for HTTP: the status that was sent |
 
-Every completed event (HTTP request, CLI command, workflow execution) records a single data point to this histogram.
+The real address of a request is never used, so ids and scanners do not make endless new time series.
 
-## Recorded attributes
+No value is recorded for:
 
-Each metric data point includes these attributes:
+- methods and controllers with [`@OtelIgnoreMeter()`](/otel/ignore)
+- requests that a [host app](/otel/http#inside-another-server) answers itself
+- a route that you call with [`http.invoke()`](/webapp/fetch) inside a running request
 
-| Attribute | Type | Description |
-|-----------|------|-------------|
-| `route` | `string` | The matched route (e.g. `/users/:id`) — as Moost sees it, without a host app's mount path in [middleware mode](/otel/setup#middleware-mode), where requests Moost hands over to the host record no metric |
-| `moost.event_type` | `string` | Event type: `http`, `CLI`, `WF`, etc. |
-| `moost.is_error` | `number` | `1` if the event resulted in an error, `0` otherwise |
+Your own attributes are added with [`customMetricAttr()`](/otel/composables#add-attributes-to-the-event).
 
-### HTTP-specific attributes
+## Send metrics
 
-For HTTP events, two additional attributes are recorded (the status code is captured automatically — no extra setup). An unmatched request (404) has no `route` — the raw URL is never used, so scanners and ids cannot blow up the metric's cardinality:
-
-| Attribute | Type | Description |
-|-----------|------|-------------|
-| `http.status_code` | `number` | Response status code (e.g. `200`, `404`, `500`) |
-| `moost.is_error` | `number` | Also set to `1` if `http.status_code > 399` |
-
-::: info
-For HTTP events, `moost.event_type` is the lowercase `http`.
-:::
-
-## Custom metric attributes
-
-Add custom attributes to the event metrics from within your handler code using `customMetricAttr()`:
-
-```ts
-import { useOtelContext } from '@moostjs/otel'
-
-@Get('users/:id')
-async getUser(@Param('id') id: string) {
-  const { customMetricAttr } = useOtelContext()
-
-  customMetricAttr('tenant.id', 'acme-corp')
-  customMetricAttr('cache.hit', 0)
-
-  const user = await db.users.findById(id)
-
-  customMetricAttr('cache.hit', 1) // Override — last value wins
-  return user
-}
+```bash
+npm install "@opentelemetry/sdk-metrics@^2.12.2" "@opentelemetry/exporter-metrics-otlp-http@^0.223.3"
 ```
 
-Custom attributes are merged with the auto-collected attributes when the metric is recorded. They can be strings or numbers.
-
-## Suppressing metrics
-
-Use the `@OtelIgnoreMeter()` decorator to suppress metrics for specific controllers or handlers:
+Put this into a file of its own, and write `import './metrics'` as the first line of `src/telemetry.ts` from the [setup](/otel/setup):
 
 ```ts
-import { Controller } from 'moost'
-import { Get } from '@moostjs/event-http'
-import { OtelIgnoreMeter } from '@moostjs/otel'
-
-// Suppress metrics for the entire controller
-@Controller('health')
-@OtelIgnoreMeter()
-class HealthController {
-  @Get()
-  check() {
-    return { status: 'ok' }
-  }
-}
-```
-
-Handler-level decorator:
-
-```ts
-@Controller('api')
-class ApiController {
-  @Get('status')
-  @OtelIgnoreMeter()
-  status() {
-    // No metrics recorded for this endpoint
-    return { ok: true }
-  }
-
-  @Get('users')
-  users() {
-    // Metrics ARE recorded for this endpoint
-    return []
-  }
-}
-```
-
-## Metrics SDK setup
-
-To export metrics, configure the OpenTelemetry Metrics SDK alongside the tracing SDK. The exact setup depends on your metrics backend and infrastructure — the example below is one possible configuration using OTLP over HTTP.
-
-```ts
-// Example — adjust for your metrics backend
+// src/metrics.ts
 import { metrics } from '@opentelemetry/api'
-import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
+import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
 
-const meterProvider = new MeterProvider({
+export const meterProvider = new MeterProvider({
   readers: [
     new PeriodicExportingMetricReader({
-      exporter: new OTLPMetricExporter({
-        url: 'http://localhost:4318/v1/metrics',
-      }),
-      exportIntervalMillis: 10000,
+      exporter: new OTLPMetricExporter({ url: 'http://localhost:4318/v1/metrics' }),
+      exportIntervalMillis: 10_000,
     }),
   ],
 })
-
-// Register globally BEFORE calling enableOtelForMoost()
 metrics.setGlobalMeterProvider(meterProvider)
 ```
 
-The `moost-meter` meter and the duration histogram are created when `enableOtelForMoost()` runs, using OpenTelemetry's **global** meter provider. Register the global meter provider first: unlike the tracing API, the metrics API has no proxy provider, so a meter created before registration stays a no-op and no metrics are ever exported. See the [OpenTelemetry Metrics SDK docs](https://opentelemetry.io/docs/languages/js/instrumentation/#metrics) for other configuration options.
+::: warning The order matters
+Moost creates the metric when you call `enableOtelForMoost()`. If the meter provider is registered later, nothing is ever recorded, and there is no error message.
+:::
 
-## Example: Grafana dashboard query
+Send the last values before the process ends, as you do with the [last spans](/otel/setup#do-not-lose-the-last-spans): `app.addDisposeHook(() => meterProvider.forceFlush(), { priority: 100 })`.
 
-With metrics exported to Prometheus (via OTLP), you can query event durations:
+## Look at them in Prometheus
+
+The names in Prometheus depend on how the metrics get there: dots become `_`, and most of them add the unit, so look for `moost_event_duration_milliseconds`. If yours does not add it, leave out `_milliseconds`.
 
 ```txt
-# p95 request duration by route
+# 95 % of the requests are faster than this, for each route
 histogram_quantile(0.95,
-  sum(rate(moost_event_duration_bucket{moost_event_type="http"}[5m])) by (le, route)
+  sum(rate(moost_event_duration_milliseconds_bucket{moost_event_type="http"}[5m])) by (le, route)
 )
 
-# Error rate by route
-sum(rate(moost_event_duration_count{moost_is_error="1"}[5m])) by (route)
+# share of failed requests, for each route
+sum(rate(moost_event_duration_milliseconds_count{moost_event_type="http", moost_is_error="1"}[5m])) by (route)
 /
-sum(rate(moost_event_duration_count[5m])) by (route)
+sum(rate(moost_event_duration_milliseconds_count{moost_event_type="http"}[5m])) by (route)
 ```
+
+With the [HTTP instrumentation](/otel/http), OpenTelemetry records `http.server.request.duration` as well. Moost adds the route to it.
+
+## Next steps
+
+- [Setup](/otel/setup): install and start OpenTelemetry
+- [Spans](/otel/spans)

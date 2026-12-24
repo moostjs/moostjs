@@ -1,230 +1,96 @@
-# Configuration
+# Swagger Reference
 
-`SwaggerController` accepts an options object that controls the generated OpenAPI document and the serving behaviour. All fields are optional. The options object type is `TSwaggerOptions`, importable from `'@moostjs/swagger'`.
+All options, decorators and exports of `@moostjs/swagger`.
 
-## Basic setup
+## Options
+
+`new SwaggerController(options)` and [`mapToSwaggerSpec(overview, options)`](/swagger/export) take the same object. All fields are optional. Its type is `TSwaggerOptions`. How to use it in an app: [Title, version and other options](/swagger/serving-ui#title-version-and-other-options).
+
+### Document
+
+| Option | Default | Meaning |
+|---|---|---|
+| `title` | `'API Documentation'` | name of the API. Without any options object, `SwaggerController` uses `'Moost API'` |
+| `version` | `'1.0.0'` | version of your API |
+| `description` | | longer text, Markdown works |
+| `contact` | | `{ name?, url?, email? }` |
+| `license` | | `{ name, url? }` |
+| `termsOfService` | | address of the terms |
+| `servers` | | list of `{ url, description? }`, offered in the page as a choice |
+| `tags` | | list of `{ name, description?, externalDocs? }`: order and texts of the [groups](/swagger/operations#groups) |
+| `externalDocs` | | `{ url, description? }`: a link at the top of the page |
+| `openapiVersion` | `'3.0'` | `'3.0'` or `'3.1'`, [see below](#openapi-version) |
+| `securitySchemes` | | [logins](/swagger/security#global-security) by name |
+| `security` | | logins for all routes that say nothing else |
+
+### Serving
+
+| Option | Default | Meaning |
+|---|---|---|
+| `cors` | off | `true` lets every website read the document, a text only this one |
+
+### Full example
 
 ```ts
-import { createProvideRegistry } from 'moost'
+// src/swagger.ts
 import { SwaggerController } from '@moostjs/swagger'
 
-const swagger = new SwaggerController({
-  title: 'My API',
-  description: 'REST API for the dashboard application',
+export const swagger = new SwaggerController({
+  title: 'Orders API',
   version: '2.1.0',
-})
-
-app.setProvideRegistry(
-  createProvideRegistry([SwaggerController, () => swagger])
-)
-app.registerControllers(SwaggerController)
-```
-
-Without a provide registry, `SwaggerController` uses default values (`title: 'Moost API'`, `version: '1.0.0'`).
-
-## Options reference
-
-### Info fields
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `title` | `string` | `'API Documentation'` | API title shown in the Swagger UI header |
-| `description` | `string` | — | Markdown-supported description |
-| `version` | `string` | `'1.0.0'` | API version |
-| `contact` | `{ name?, url?, email? }` | — | Contact information |
-| `license` | `{ name, url? }` | — | License details |
-| `termsOfService` | `string` | — | URL to terms of service |
-
-::: info Title defaults
-When you pass an options object without `title`, the generated spec falls back to `'API Documentation'`. When `SwaggerController` is registered without any options (no provide registry), its DI default kicks in and the title is `'Moost API'`.
-:::
-
-```ts
-new SwaggerController({
-  title: 'Billing API',
-  version: '2025.1',
-  contact: { name: 'Platform Team', email: 'platform@example.com' },
+  description: 'Everything about orders.',
+  contact: { name: 'API team', email: 'api@example.com' },
   license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
-  termsOfService: 'https://example.com/tos',
-})
-```
-
-### Servers
-
-Define server URLs that appear in the Swagger UI "Servers" dropdown:
-
-```ts
-new SwaggerController({
-  title: 'My API',
+  termsOfService: 'https://example.com/terms',
   servers: [
     { url: 'https://api.example.com', description: 'Production' },
-    { url: 'https://staging.example.com', description: 'Staging' },
-    { url: 'http://localhost:3000', description: 'Local' },
+    { url: 'http://localhost:3000', description: 'On my computer' },
   ],
-})
-```
-
-### Tags
-
-Tags applied via `@SwaggerTag()` on endpoints are auto-collected into the top-level `tags` array. Pass `tags` in options to add descriptions or control display order:
-
-```ts
-new SwaggerController({
-  title: 'My API',
-  tags: [
-    { name: 'Users', description: 'User management endpoints' },
-    { name: 'Billing', description: 'Subscription and payment APIs' },
-  ],
-})
-```
-
-Manual tags appear first (preserving order), followed by any additional tags discovered on endpoints. If a tag name appears in both places, the manual entry wins — so you can provide descriptions for auto-discovered tags.
-
-Tags can also link to external documentation:
-
-```ts
-tags: [
-  {
-    name: 'Users',
-    description: 'User management',
-    externalDocs: { url: 'https://wiki.example.com/users', description: 'User API guide' },
-  },
-]
-```
-
-### External documentation
-
-Add a top-level external docs link to the spec:
-
-```ts
-new SwaggerController({
-  title: 'My API',
-  externalDocs: {
-    url: 'https://wiki.example.com/api',
-    description: 'Full API guide',
-  },
-})
-```
-
-This appears as a link in the Swagger UI header. For per-operation external docs, see [`@SwaggerExternalDocs`](/swagger/operations#external-documentation).
-
-### OpenAPI version
-
-By default the spec uses OpenAPI 3.0.0. Set `openapiVersion: '3.1'` to generate an OpenAPI 3.1.0 document:
-
-```ts
-new SwaggerController({
-  title: 'My API',
+  tags: [{ name: 'Orders', description: 'Create and find orders' }],
+  externalDocs: { url: 'https://example.com/guide', description: 'How to start' },
   openapiVersion: '3.1',
+  cors: 'https://docs.example.com',
 })
 ```
 
-The main difference: nullable types use `type: ['string', 'null']` (3.1) instead of `nullable: true` (3.0). The transformation is applied automatically in both directions, so DTOs whose schemas use a `null` type (such as optional Atscript fields) are valid in either version.
+## OpenAPI version
 
-### CORS
+Take `'3.0'` if a tool that reads the document does not know 3.1 yet. The same types work for both, and Swagger writes what the version allows:
 
-Enable CORS headers on all swagger endpoints (spec, UI assets):
+| | 3.0 | 3.1 |
+|---|---|---|
+| `openapi` | `3.0.0` | `3.1.0` |
+| a value that may be `null` | `nullable: true` | `type: ['string', 'null']` |
+| one fixed value | `enum` with one value | `const` |
 
-```ts
-// Allow any origin
-new SwaggerController({ title: 'My API', cors: true })
+## Decorators
 
-// Allow a specific origin
-new SwaggerController({ title: 'My API', cors: 'https://docs.example.com' })
-```
+| Decorator | On | Guide |
+|---|---|---|
+| `@SwaggerTag(name)` | class, method | [Routes](/swagger/operations) |
+| `@SwaggerDescription(text)` | method, type | [Routes](/swagger/operations) |
+| `@SwaggerDeprecated()` | class, method | [Routes](/swagger/operations) |
+| `@SwaggerExclude()` | class, method | [Routes](/swagger/operations) |
+| `@SwaggerOperationId(id)` | method | [Operation ids](/swagger/operations#operation-ids) |
+| `@SwaggerExternalDocs(url, text?)` | method | [Routes](/swagger/operations) |
+| `@SwaggerParam({ name, in, description?, required?, type? })` | class, method | [Parameters](/swagger/parameters#describe-a-parameter-yourself) |
+| `@SwaggerRequestBody(type)`, `@SwaggerRequestBody({ response, contentType? })` | method | [Request body](/swagger/request-body#describe-the-body-yourself) |
+| `@SwaggerResponse(type, example?)`, `@SwaggerResponse(status, type, example?)` | method | [Responses](/swagger/responses) |
+| `@SwaggerExample(value)` | type | [Examples](/swagger/schemas#examples-for-a-type) |
+| `@SwaggerPublic()` | class, method | [Security](/swagger/security) |
+| `@SwaggerSecurity(name, scopes?)` | class, method | [Security](/swagger/security#global-security) |
+| `@SwaggerSecurityAll({ name: scopes })` | class, method | [Security](/swagger/security#global-security) |
+| `@SwaggerLink(status?, name, options)` | method | [Links](/swagger/links-callbacks#links) |
+| `@SwaggerCallback(name, options)` | method | [Callbacks](/swagger/links-callbacks#callbacks) |
 
-This is useful when hosting the spec on a different domain from your documentation portal or SDK generator.
+From `moost`, Swagger also reads `@Label()`, `@Description()`, `@Id()` and `@Optional()`. From `@moostjs/event-http` it reads the routes, `@Query()`, `@Body()`, the upload decorators and `@Authenticate()`. `@Required()` has no effect here.
 
-### Security schemes
+## Other exports
 
-Security schemes can be defined manually in options or auto-discovered from `@Authenticate()` guards. See the [Security](/swagger/security) page for details. Each entry is a `TSwaggerSecurityScheme` (exported union of `http`, `apiKey`, `oauth2`, and `openIdConnect` scheme shapes); the root `security` array contains `TSwaggerSecurityRequirement` objects (`Record<schemeName, scopes[]>`).
+| Export | Use |
+|---|---|
+| `SwaggerController` | [the page and the document](/swagger/serving-ui) |
+| `mapToSwaggerSpec(overview, options?)` | [the document as an object](/swagger/export) |
+| `getSwaggerMate()` | [your own decorators](/swagger/operations#your-own-decorators) |
 
-```ts
-new SwaggerController({
-  title: 'My API',
-  securitySchemes: {
-    oauth2: {
-      type: 'oauth2',
-      flows: {
-        implicit: {
-          authorizationUrl: 'https://auth.example.com/authorize',
-          scopes: { 'read:users': 'Read users', 'write:users': 'Write users' },
-        },
-      },
-    },
-  },
-  security: [{ oauth2: ['read:users'] }],
-})
-```
-
-## Full example
-
-```ts
-import { createProvideRegistry, Moost } from 'moost'
-import { MoostHttp } from '@moostjs/event-http'
-import { SwaggerController } from '@moostjs/swagger'
-
-const swagger = new SwaggerController({
-  title: 'Acme API',
-  description: 'Backend services for the Acme platform',
-  version: '3.0.0',
-  contact: { name: 'Backend Team', email: 'backend@acme.com' },
-  license: { name: 'MIT' },
-  servers: [
-    { url: 'https://api.acme.com', description: 'Production' },
-    { url: 'https://staging-api.acme.com', description: 'Staging' },
-  ],
-  tags: [
-    { name: 'Users', description: 'User management' },
-    { name: 'Products', description: 'Product catalog' },
-    { name: 'Orders', description: 'Order processing' },
-  ],
-  externalDocs: { url: 'https://docs.acme.com', description: 'Developer portal' },
-  openapiVersion: '3.1',
-  cors: true,
-})
-
-const app = new Moost()
-const http = new MoostHttp()
-app.adapter(http)
-app.setProvideRegistry(
-  createProvideRegistry([SwaggerController, () => swagger])
-)
-app.registerControllers(
-  SwaggerController,
-  UsersController,
-  ProductsController,
-  OrdersController,
-)
-await app.init()
-await http.listen(3000)
-```
-
-## Generating the spec without serving
-
-If you just want the spec object (for SDK generation, CI validation, etc.), request `spec.json` programmatically through the HTTP adapter — no server needs to be listening:
-
-```ts
-await app.init()
-
-const res = await http.request('/api-docs/spec.json')
-const spec = await res!.json()
-
-// Write to file, feed to openapi-generator, etc.
-```
-
-`MoostHttp.request()` invokes the route in-process, so this works in scripts and CI without binding a port. The returned object matches the OpenAPI 3.0 / 3.1 structure, built from the options passed to `SwaggerController`. Make sure `await app.init()` has run first — before init no controllers are bound.
-
-Alternatively, call the spec generator directly with `mapToSwaggerSpec` — no `SwaggerController` registration needed:
-
-```ts
-import { mapToSwaggerSpec } from '@moostjs/swagger'
-import type { TSwaggerOptions } from '@moostjs/swagger'
-
-await app.init()
-
-const options: TSwaggerOptions = { title: 'My API', version: '2.1.0' }
-const spec = mapToSwaggerSpec(app.getControllersOverview(), options)
-```
-
-`mapToSwaggerSpec(metadata, options?)` takes the controllers overview from `app.getControllersOverview()` and the same `TSwaggerOptions` object that `SwaggerController` accepts, and returns the spec as a plain object.
+Types for your own code: `TSwaggerOptions`, `TSwaggerConfigType` (what counts as [a type or schema](/swagger/schemas#all-accepted-types)), `TSwaggerResponseOpts`, `TSwaggerResponseHeader`, `TSwaggerSecurityScheme`, `TSwaggerSecurityRequirement`, `TSwaggerLinkOptions`, `TSwaggerCallbackOptions`, `TSwaggerMate`.

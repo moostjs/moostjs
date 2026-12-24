@@ -1,142 +1,146 @@
-# Subclassing Controllers
+# Subclassing
 
-Controller hierarchies — a base CRUD controller, a shared authenticated base, a generated table controller — are a natural way to remove duplication. Moost supports them, but decorator metadata does **not** flow across `extends` on its own: the `@Inherit()` decorator on the *subclass* is the switch. This page pins down exactly what flows in each subclass shape, the two traps to know about, and the bind-time warnings that catch them.
-
-The smallest complete example — an empty subclass that is a fully working controller:
+Controllers that do the same for different data can share a base class. One thing is special: a subclass does **not** get the decorators of its base class by itself. `@Inherit()` on the subclass turns this on.
 
 ```ts
-import { Controller, Inherit, Param } from 'moost'
+// read.controller.ts
 import { Get } from '@moostjs/event-http'
+import { Controller, Inherit, Injectable, Param } from 'moost'
 
-@Controller('base')
-export class BaseCrudController {
-  constructor(private store: Store) {}
+@Injectable()
+class OrdersStore {
+  private rows = new Map([['1', { product: 'Keyboard' }]])
+
+  all() {
+    return [...this.rows.values()]
+  }
+
+  one(id: string) {
+    return this.rows.get(id)
+  }
+}
+
+@Controller()
+export class ReadController {
+  constructor(protected store: OrdersStore) {}
 
   @Get('')
-  list() {
-    return this.store.list()
+  list(): unknown {
+    return this.store.all()
   }
 
   @Get(':id')
-  read(@Param('id') id: string) {
-    return this.store.read(id)
+  find(@Param('id') id: string): unknown {
+    return this.store.one(id)
   }
 }
 
 @Inherit()
-export class UsersController extends BaseCrudController {}
-// prefix 'base', SINGLETON scope, the Store dependency, and BOTH routes — all inherited
+@Controller('orders')
+export class OrdersController extends ReadController {}
 ```
 
-## What flows when
+`OrdersController` is empty and still answers `GET /orders` and `GET /orders/1`.
 
-Each row describes a subclass of a fully decorated parent (`@Controller('p')` + routes + constructor dependencies). "Automatic" means it works without `@Inherit()`.
-
-| Subclass shape                                    | Prefix     | Injectable scope | Constructor params    | Parent routes             |
-| ------------------------------------------------- | ---------- | ---------------- | --------------------- | ------------------------- |
-| `class Sub extends Base {}` — no decorators       | —          | —                | —                     | **dropped**               |
-| `@Inherit()` — empty subclass                      | parent's   | parent's         | parent's              | all inherited             |
-| `@Controller('own')` — no own constructor          | own        | own              | parent's (automatic)  | **dropped**               |
-| `@Controller('own')` + re-declared constructor     | own        | own              | own                   | **dropped**               |
-| `@Inherit()` + re-declared constructor             | parent's   | parent's         | own (own keys win)    | all inherited             |
-| `@Controller('own')` + `@Inherit()`                | own (wins) | parent's         | parent's              | all, under the own prefix |
-| `@Inherit(false)` — explicit opt-out               | —          | —                | parent's (automatic)  | dropped (deliberate)      |
-
-Routes added by the subclass itself always register. With `@Inherit()` they combine with the parent's; without it, only the subclass's own routes are served. An override that carries its own route decorator *replaces* the parent's route for that method — see the [merge rules](/moost/meta/inherit) for the exact semantics (own keys win, routes replace, `@Inherit(false)` per method).
-
-**Interceptors, guards and pipes add up.** With `@Inherit()`, a subclass that adds `@Authenticate(guard)` or `@Intercept(…)` keeps the base class's interceptors: both run, base first. The same holds for an override and its parent method. See [Interceptors and pipes add up](/moost/meta/inherit#interceptors-and-pipes-add-up).
+`@Inherit()` works in the same way for services, and for [interceptor classes](/moost/interceptors#interceptors-as-classes), which then keep their priority and their hooks. It belongs on the subclass, never on the base class.
 
 ## The route-drop trap
 
-**Without `@Inherit()`, the parent's routes silently disappear.** A subclass that adds `@Controller('own')` (or any class decorator) still does *not* inherit the parent's method metadata — the app boots normally, DI works, and every inherited endpoint 404s.
+::: warning Without `@Inherit()`, the routes of the base class are gone
+The app starts, the services are there, but the inherited paths answer 404. Declaring one route again in the subclass does not bring back the others.
+:::
+
+Moost warns about it at the start and names the missing handlers:
+
+```text
+[moost] OrdersController does not bind the route handler(s) ReadController.list(), ReadController.find() of its ancestor(s) and has no @Inherit() — parent routes are not inherited without it. …
+```
+
+## What a subclass gets {#controller-inheritance}
+
+The base class here has a prefix, routes, and a constructor with services:
+
+| Subclass | Prefix | Scope | Constructor arguments | Routes of the base |
+|---|---|---|---|---|
+| `@Inherit()` | base | base | base | yes |
+| `@Inherit() @Controller('own')` | own | base | base | yes, under the own prefix |
+| `@Inherit()`, with its own constructor | base | base | own | yes |
+| `@Controller('own')` | own | own | base | **no** |
+| `@Controller('own')`, with its own constructor | own | own | own | **no** |
+| `@Inherit(false) @Controller('own')` | own | own | base | no, on purpose |
+| no decorator | – | – | – | **no** |
+
+- Routes that the subclass adds always work.
+- The rules go through one level at a time. In a chain of three classes, the class in the middle needs `@Inherit()` too. Otherwise it cuts the chain, and Moost names it in the warning.
+
+## Override a method {#overriding-decorated-methods}
+
+With `@Inherit()` on the class, a method that you override keeps its route and its arguments. What you add comes on top:
 
 ```ts
-@Controller('users')
-class UsersController extends BaseCrudController {}
-// boots fine — but GET /users and GET /users/:id do NOT exist
-```
+import { Get } from '@moostjs/event-http'
+import { Controller, defineBeforeInterceptor, Inherit, Intercept, useLogger } from 'moost'
+import { ReadController } from './read.controller'
 
-The same happens to every route the subclass does not re-declare: re-declaring one route without `@Inherit()` drops all the others.
+const audit = Intercept(defineBeforeInterceptor(() => useLogger('audit').info('list')))
 
-```ts
-@Controller('users')
-class UsersController extends BaseCrudController {
-  @Get('')
-  override list() {
-    return super.list()
-  }
-}
-// GET /users works — GET /users/:id does NOT exist
-```
-
-Moost warns about both at bind time (during `init()`), naming each dropped route:
-
-```
-[moost] UsersController does not bind the route handler(s) BaseCrudController.read()
-of its ancestor(s) and has no @Inherit() — parent routes are not inherited without it.
-Add @Inherit() or re-declare the routes; to drop them on purpose, mark the class
-@Inherit(false) (or an overriding method, for one route).
-```
-
-The warning stays silent when every ancestor route is bound (a working `@Inherit()`, or every route re-declared) and for routes dropped on purpose: a class-level `@Inherit(false)` drops all of them, and an override marked `@Inherit(false)` without a route decorator drops that one:
-
-```ts
-// GET /:id is inherited; GET / is dropped on purpose — no warning
 @Inherit()
-class ReadOnlyController extends BaseCrudController {
-  @Inherit(false)
-  override list() {
-    return []
+@Controller('customers')
+export class CustomersController extends ReadController {
+  @audit // still answers GET /customers
+  list() {
+    return ['Ann']
+  }
+
+  @Get('by-id/:id') // replaces GET /customers/:id
+  find(id: string) {
+    return `Customer ${id}`
   }
 }
 ```
 
-If `@Inherit()` is present but routes did not flow — an undecorated intermediate class breaks the chain, since `@Inherit()` bridges one level at a time — the warning fires and names the broken link; add `@Inherit()` to each intermediate class.
+- **Interceptors, guards and pipes add up.** Those of the base class run too, before those of the subclass with the same priority.
+- **A route replaces the route of the base.** `find()` answers only `by-id/:id`.
+- **An argument without decorators keeps those of the base**, like `id` above. With decorators of its own, it uses only those.
 
-## Constructor params across `extends`
+To change one method completely, put `@Inherit(false)` on it. It then has only its own decorators, and without a route decorator it has no route. Interceptors on the **class** still run for it.
 
-Constructor param metadata follows its own, more forgiving rule:
+You can also put `@Inherit()` on one method, not on the class. Then only this method gets the decorators of the base.
 
-- **A decorated subclass with no constructor of its own inherits the parent's constructor params automatically** — no `@Inherit()` needed. `@Controller('own') class Sub extends Base {}` resolves the parent's dependencies through DI just fine.
-- **A subclass that re-declares its constructor uses its own params only.** Re-apply param decorators (`@Inject()` and friends) there.
-- **A subclass with no decorators at all inherits nothing** — it is not seen as injectable, and its (inherited) constructor dependencies cannot resolve.
-- **An undecorated intermediate class breaks the automatic fallback.** The fallback walks exactly one level: with `Decorated → Undecorated → Decorated` in the chain, the bottom class ends up with no constructor param metadata even though its grandparent declares some.
+## Interceptors and pipes add up
 
-The last two shapes are also caught at bind time:
+This is true for the class and for each method, over all levels with `@Inherit()`. So a subclass can add a guard and keep the error format of its base class.
 
-```
-[moost] BareSubController extends BaseCrudController whose constructor declares
-1 DI param(s), but BareSubController carries no Moost metadata of its own — it is
-not seen as injectable and the constructor params will not resolve. Add @Inherit()
-to BareSubController or re-declare the constructor.
-```
+- An interceptor that stands on both levels runs once, with the priority given in the subclass, if it is the same object or class. `@Intercept(makeLogger())` on both levels creates two, and both run.
+- A subclass cannot remove an interceptor from the class it extends. If a guard should not apply to all subclasses, put it on the subclasses, or on a class between them.
+- Properties with a decorator, such as `@Param('id') id!: string`, add up too.
+- Any other class decorator, such as `@Id()` or one of your own, does not add up: the one on the subclass wins. So a subclass with its own `@Provide()` loses the provided values of the base class.
+- `@ImportController()` does not add up either. A subclass with imports of its own replaces those of the base.
+- Without `@Inherit()`, the subclass has only its own interceptors. **A guard on the base class does not protect such a subclass.**
 
-An inherited constructor that uses a dependency right away throws when it is called without one (`Cannot read properties of undefined`), and that error rejects `init()`. The warning is logged all the same, next to the error, so the log names the class to fix.
+## Constructors
 
-## Controlling the warnings
+- **A subclass without a constructor** gets the services of the base class, with `@Inherit()` or with any other decorator on the class.
+- **A subclass with a constructor** uses only its own arguments. Repeat `@Inject()` and similar decorators there.
+- **A subclass without any decorator** gets nothing, and Moost cannot create it. The warning says `carries no Moost metadata of its own`.
+- **A class in the middle without a decorator** cuts the chain: the constructor of the base is called without its services. Moost warns, and if the constructor uses a service at once, `init()` fails with `Cannot read properties of undefined`.
 
-Both checks are warn-only — they never fail `init()`. They are on by default and can be switched off via the `diagnostics` option:
+So do not write a constructor only to pass services on.
+
+## Turn the warnings off
+
+The warnings never stop the start. If you leave out routes on purpose, `@Inherit(false)` on the class or the method says so, and there is no warning. To switch them off for the whole app:
 
 ```ts
-const app = new Moost({
-  diagnostics: {
-    inheritance: 'off', // 'warn' (default) | 'off'
-  },
-})
+import { Moost } from 'moost'
+
+const app = new Moost({ diagnostics: { inheritance: 'off' } })
 ```
 
-## DOs and DON'Ts
+The default is `'warn'`.
 
-- **DO** put `@Inherit()` on the subclass whose metadata should include the parent's — it never goes on the base class.
-- **DO** prefer an empty `@Inherit()` subclass over re-declaring boilerplate constructors and routes — the whole parent surface flows.
-- **DON'T** expect `@Controller('own')` alone to carry the parent's routes — it only replaces the prefix; routes need `@Inherit()`.
-- **DON'T** re-declare a constructor just to "make DI work" — a decorated subclass without a constructor inherits the parent's constructor params automatically.
-- **DO** keep every class in a controller chain decorated (or use `@Inherit()` end to end) — an undecorated intermediate class cuts the metadata chain.
-- **DO** use `@Inherit(false)` (class- or method-level) for a deliberate full replacement or to drop routes on purpose — it also silences the route-drop warning for them. On a method it drops only the parent method's metadata; the class-level interceptors still apply.
-- **DON'T** re-declare the base class's error mapping or guards on an `@Inherit()` subclass — they already run, and a factory called again (`@Intercept(makeX())`) runs twice.
+## Next steps
 
-## See also
-
-- [Metadata Inheritance](/moost/meta/inherit) — the `@Inherit()` merge semantics in detail (decorated overrides, per-param merging, arrays).
-- [Controllers](/moost/controllers) — registration forms and prefix composition.
-- [Introduction to DI](/moost/di/) — scopes and dependency resolution.
+- [Controllers](/moost/controllers#use-one-class-several-times): one class for several paths, without subclasses
+- [Interceptors](/moost/interceptors)
+- [Custom decorators](/moost/custom-decorators): your own metadata follows the same rules

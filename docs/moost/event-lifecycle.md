@@ -2,84 +2,76 @@
 import EventLifecycle from '../components/event-lifecycle-diagram.vue'
 </script>
 
-# Moost Event Lifecycle
+# Event Lifecycle
 
-When Moost receives an event (e.g. an HTTP request, a CLI command), it orchestrates a series of steps to route the event, initialize the necessary state, invoke the appropriate handler, and process interceptors and responses. Understanding this lifecycle helps developers anticipate where to integrate their logic — such as validation, authentication, logging, or error handling — and how to best leverage Moost’s composable and extensible architecture.
+This page shows what happens from the moment an event arrives until the caller has an answer. You need it when you want to know what runs first: a guard, a pipe, or the constructor of your controller.
+
+In short: **before hooks → arguments → handler → after or error hooks**.
 
 ## Diagram
 
-Below is a representative diagram illustrating the lifecycle of a Moost event.
+Click a step to read about it.
 
 <EventLifecycle />
 
-## Detailed Steps
+## Steps
 
 <div id="step1" style="transform: translateY(-70px)" />
 
-1. **Incoming Event**  
-   The lifecycle begins when Moost receives an event. This might be an HTTP request, a CLI command, or another type of event. At this point, Moost prepares to handle it by creating a fresh, isolated context.
+1. **Incoming event.** A request, a message, a command or a workflow step arrives at its adapter.
 
 <div id="step2" style="transform: translateY(-70px)" />
 
-2. **Create Event Context**  
-   Wooks uses `createEventContext` ([What is Wooks?](https://wooks.moost.org/wooks/what)) to initialize a per-event context that persists across asynchronous operations. This ensures each event has its own storage for data, dependencies, and state.
-  
+2. **Create the event context.** The event gets a context of its own. All code that runs for the event can reach it through [composables](/moost/#composable).
+
 <div id="step3" style="transform: translateY(-70px)" />
 
-3. **Perform Routing**  
-   The event is passed through the router (e.g., `router.lookup`) to find a matching handler. If a route matches, Wooks identifies which [controller](/moost/controllers) and handler method will process this event. If not found, a "Not Found" error is raised (Step 10).
+3. **Find the handler.** The router looks for a handler that matches. If there is none, the event ends with a "not found" error. For HTTP and the CLI, the interceptors of the app still run.
 
 <div id="step4" style="transform: translateY(-70px)" />
 
-4. **Set Controller Instance in Event Context**
-   With a route found, Moost either creates or retrieves an appropriate [controller](/moost/controllers) instance. It attaches this [controller](/moost/controllers) to the event context along with the full route path and the controller's computed prefix, making them accessible throughout the event lifecycle via [`useControllerContext`](/moost/meta/controller) composable (`getRoute()`, `getPrefix()`).
+4. **Get the controller.** A singleton controller exists already. A `FOR_EVENT` controller is created now, **before any guard has run**, with its constructor arguments and properties. If that fails, the interceptors do not run and the caller gets the error. From here on [`useControllerContext()`](/moost/controller-context) knows the controller, the method and the path.
 
 <div id="step5" style="transform: translateY(-70px)" />
 
-5. **Run Interceptors ‘before’ Hooks**
-   Moost resolves all applicable [interceptors](/moost/interceptors) and runs their "before" hooks. Class-based interceptors are resolved through DI at this stage. Before hooks run before handler arguments are resolved, and can perform authentication checks, request transformations, or short-circuit the request entirely by calling `reply(value)`. If an interceptor short-circuits, Moost skips to the after/error phase (Step 8). If an error occurs, Moost moves to error handling (Step 10).
+5. **Before hooks.** The before hooks of the [interceptors](/moost/interceptors) run, the lowest priority value first. One of them can refuse the event, or answer it with `reply()`. In both cases the steps 6 and 7 are skipped, and so are the interceptors that have not started.
 
 <div id="step6" style="transform: translateY(-70px)" />
 
-6. **Resolve Handler Arguments**
-   The handler’s parameters are resolved using [pipelines](/moost/pipes/index). This includes [resolve pipe](/moost/pipes/resolve), [validation pipe](/moost/pipes/validate) (optional) and [custom pipes](/moost/pipes/custom) (optional). If something goes wrong (e.g., invalid data), Moost proceeds to error handling (Step 10).
+6. **Arguments.** The [resolvers and pipes](/moost/pipes/) produce the arguments of the handler. This is where [validation](/validation/) happens.
 
 <div id="step7" style="transform: translateY(-70px)" />
 
-7. **Call Handler Method With Resolved Arguments**
-   The handler method is invoked. It receives fully prepared arguments, so the logic within the handler can focus purely on business logic. If the handler throws an error, Moost transitions to the ‘error’ hooks of interceptors (Step 9). If an error occurs beforehand, Step 10 is triggered.
+7. **Handler.** The method runs. What it returns is the answer.
 
 <div id="step8" style="transform: translateY(-70px)" />
 
-8. **Run Interceptors ‘after’ Hooks**
-    If the handler succeeded, Moost executes the "after" hooks of [interceptors](/moost/interceptors). This could involve adding headers, logging success, or modifying the response. Each hook sees the response as replaced by the hooks before it. An error thrown here (or replied as the response) switches the remaining interceptors to their ‘error’ hooks (Step 9) — see [the after/error chain](/moost/interceptors#the-after-error-chain).
+8. **After hooks.** If there is an answer, the after hooks run, in the opposite order of step 5. Each can replace the answer. If one throws, the remaining interceptors run their error hooks.
 
 <div id="step9" style="transform: translateY(-70px)" />
 
-9. **Run Interceptors ‘error’ Hooks**
-   If the handler failed (or an earlier ‘after’/‘error’ hook raised an error), [interceptors’](/moost/interceptors) "error" hooks allow transforming or logging the error, and possibly returning an alternate response — a non-Error response recovers, and the remaining interceptors run their ‘after’ hooks. If the chain ends on an error, Moost moves to Step 10.
+9. **Error hooks.** If something threw in the steps 5 to 7, the error hooks run instead, in the same opposite order. Each can replace the error, or solve it by replying with a normal value. Then the remaining interceptors run their after hooks. See [How several hooks work together](/moost/interceptor-hooks#how-several-hooks-work-together).
 
 <div id="step10" style="transform: translateY(-70px)" />
 
-10. **Raise Error**
-    If any previous step encounters an error, Moost halts the normal flow and produces an error response. The exact nature of the error response depends on the event type and any interceptors or error handlers that may have modified the error along the way.
+10. **Error.** If an error is left at the end, it is the result of the event.
 
 <div id="step11" style="transform: translateY(-70px)" />
 
-11. **Process Final Response**
-    Wooks then formats the final response based on the event type (e.g., JSON response for HTTP, textual output for CLI). If this step fails, an error response is raised (Step 10). ([What is Wooks?](https://wooks.moost.org/wooks/what))
+11. **Final response.** The adapter turns the result into its own form: an HTTP response with a status, text in the terminal, a reply to the message. No interceptor runs any more: if this step fails, the caller gets an error.
 
 <div id="step12" style="transform: translateY(-70px)" />
 
-12. **Return Response to Event Origin**
-    Finally, the processed (or error) response is returned to the event’s origin, concluding the event lifecycle.
+12. **Return the response.** The caller gets it. `FOR_EVENT` instances live until the handler has finished and the response is sent.
 
-## Event Context API
+## What this means for your code
 
-`moost` re-exports the core event-context API from `@wooksjs/event-core`, so you can build custom composables without adding a direct dependency: `current()` (returns the active `EventContext`), `key()` and `cached()` (typed context slots), `run()` and `createEventContext()` (execute code inside a given/new context), `eventTypeKey` (the slot holding the current event type), and `useLogger()` (the event-scoped logger). See the [Wooks documentation](https://wooks.moost.org/) for the full API.
+- **An invalid argument reaches the error hooks.** So an interceptor can give validation errors the same format as all others.
+- **A refusal in a before hook reaches only the interceptors that started before it.** An error interceptor for the whole app needs the priority `BEFORE_ALL` to see all of them ([why](/moost/interceptors#order)).
+- **Properties of a `FOR_EVENT` controller are filled before the guards run.** Read data that needs a login or a check as an argument of the handler, not as a property.
 
-## Summary
+This page is about one event. What runs once, when the app starts and stops, is on the pages [Startup](/moost/app-init) and [Shutdown](/moost/app-dispose).
 
-Whether you’re validating input data, enforcing security policies, logging metrics, or formatting output, understanding and leveraging these lifecycle stages ensures that your Moost application remains maintainable, testable, and adaptable to evolving requirements.
+## Write your own composables
 
-> This page describes the **per-event** lifecycle. For one-time setup that runs at boot — after controllers are bound and before adapters start serving — see [Application Init (`@MoostInit`)](/moost/app-init), or `app.addInitHook()` for the programmatic form.
+`moost` exports the functions that work with the event context, so you do not need another package for them: `current()`, `key()`, `cached()`, `run()`, `createEventContext()`, `eventTypeKey` and `useLogger()`. They are explained in the [Wooks documentation](https://wooks.moost.org/wooks/advanced/wooks-context).

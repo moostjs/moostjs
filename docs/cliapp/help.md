@@ -1,224 +1,155 @@
-# Help System
+# Help
 
-A well-built CLI is self-documenting. Moost provides decorators that generate rich `--help` output automatically — descriptions, usage patterns, argument docs, option lists, and examples.
-
-## Describing commands
-
-Use `@Description()` on a method to explain what a command does:
+`useHelp()` gives your program a `--help` option. The texts come from the decorators of your commands.
 
 ```ts
-import { Cli, Controller, Description, Param } from '@moostjs/event-cli'
-
-@Controller()
-export class AppController {
-  @Description('Deploy the application to a target environment')
-  @Cli('deploy/:env')
-  deploy(@Param('env') env: string) {
-    return `Deploying to ${env}...`
-  }
-}
-```
-
-The description appears at the top of `--help` output for that command.
-
-## Describing arguments and options
-
-Apply `@Description()` to parameters as well:
-
-```ts
-@Description('Deploy the application to a target environment')
-@Cli('deploy/:env')
-deploy(
-  @Description('Target environment (production, staging, dev)')
-  @Param('env')
-  env: string,
-
-  @Description('Project name to deploy')
-  @CliOption('project', 'p')
-  project: string,
-) {
-  return `Deploying ${project} to ${env}`
-}
-```
-
-Each parameter's description appears under the **ARGUMENTS** or **OPTIONS** section in help.
-
-## Usage examples
-
-Add `@CliExample()` to show real usage patterns. Stack multiple decorators for multiple examples:
-
-```ts
-import { Cli, CliExample, CliOption, Controller, Description, Param } from '@moostjs/event-cli'
-
-@Controller()
-export class DeployController {
-  @Description('Deploy application to a target environment')
-  @Cli('deploy/:env')
-  @CliExample('deploy dev -p my-app', 'Deploy "my-app" to development')
-  @CliExample('deploy prod -p my-app --verbose', 'Deploy with verbose logging')
-  deploy(
-    @Description('Environment')
-    @Param('env')
-    env: string,
-
-    @Description('Project name')
-    @CliOption('project', 'p')
-    project: string,
-  ) {
-    return `Deploying ${project} to ${env}`
-  }
-}
-```
-
-Running `my-cli deploy --help` produces:
-
-<div class="language-terminal">
-<span class="lang">terminal</span>
-<pre>
-<span class="bright">DESCRIPTION </span>
-<span>  Deploy application to a target environment </span>
-<span></span>
-<span class="bright">USAGE </span>
-<span>  $ my-cli deploy <span class="info">&#60;env&#62;</span></span>
-<span></span>
-<span class="bright">ARGUMENTS </span>
-<span>  <span class="info">&#60;env&#62;</span>                   • Environment </span>
-<span></span>
-<span class="bright">OPTIONS </span>
-<span>  <span class="warn">--help</span>                  • Display instructions for the command.</span>
-<span>  <span class="warn">-p</span>, <span class="warn">--project</span>           • Project name </span>
-<span></span>
-<span class="bright">EXAMPLES </span>
-<span style="opacity: 0.5">  # Deploy "my-app" to development </span>
-<span>  $ my-cli deploy dev -p my-app </span>
-<span style="opacity: 0.5">  # Deploy with verbose logging </span>
-<span>  $ my-cli deploy prod -p my-app --verbose </span>
-</pre>
-</div>
-
-::: info
-The `--help` row appears in OPTIONS only because the app registers it as a global option — e.g. `.useOptions([{ keys: ['help'], description: 'Display instructions for the command.' }])`. The `--help` flag itself works without registration; registering it just documents it in the output. See [Global options](#global-options).
-:::
-
-## Sample values
-
-Use `@Value()` to display a placeholder next to options in help. This is purely cosmetic — it doesn't set a default:
-
-```ts
+// src/main.ts
+import {
+  Cli,
+  CliApp,
+  CliExample,
+  CliOption,
+  Controller,
+  Description,
+  Param,
+} from '@moostjs/event-cli'
 import { Value } from 'moost'
 
-@Cli('test/:config')
-test(
-  @Description('Target environment')
-  @CliOption('target', 't')
-  @Value('<staging>')
-  target: string,
-) {
-  return `Testing in ${target}`
+@Controller()
+class DeployController {
+  @Description('Deploys the app')
+  @Cli('deploy/:env')
+  @CliExample('staging', 'Deploy to staging')
+  @CliExample('production -r us', 'Deploy to production in the US')
+  deploy(
+    @Description('staging or production') @Param('env') env: string,
+    @Description('Region to deploy to') @CliOption('region', 'r') @Value('<eu>') region: string,
+  ) {
+    return `Deploying to ${env} in ${region ?? 'eu'}`
+  }
 }
-```
 
-In help output, the option renders as `--target=<staging>`.
-
-## Global options
-
-Some options (like `--help` or `--verbose`) should appear in every command's help. There are two ways to define them.
-
-### Via CliApp setup
-
-Pass global options when initializing the app:
-
-```ts
 new CliApp()
-  .controllers(AppController)
+  .controllers(DeployController)
   .useHelp({ name: 'my-cli' })
-  .useOptions([
-    { keys: ['help'], description: 'Display instructions for the command.' },
-    { keys: ['verbose', 'v'], description: 'Enable verbose output.' },
-  ])
+  .useOptions([{ keys: ['help', 'h'], description: 'Shows this help', type: Boolean }])
   .start()
 ```
 
-### Via @CliGlobalOption decorator
+`my-cli deploy --help` prints:
 
-Apply `@CliGlobalOption()` to a controller class. The option appears in help for every command in that controller:
+```txt
+DESCRIPTION
+  Deploys the app
+
+USAGE
+  $ my-cli deploy <env>
+
+ARGUMENTS
+  <env>                             • staging or production
+
+OPTIONS
+  --help, -h                        • Shows this help
+  --region=<eu>, -r=…               • Region to deploy to
+
+EXAMPLES
+  # Deploy to staging
+  $ my-cli deploy staging
+
+  # Deploy to production in the US
+  $ my-cli deploy production -r us
+```
+
+| Decorator | Where it appears |
+|---|---|
+| `@Description()` on the method | `DESCRIPTION`, and in the list of all commands |
+| `@Description()` on a parameter | next to the argument or the option |
+| `@Value('<eu>')` | after the name of the option: `--region=<eu>`. It is only a hint, not a default |
+| `@CliExample(text, comment)` | `EXAMPLES`. Write only what comes after the command: `my-cli deploy` is added for you |
+
+`@Value()` comes from `moost`, all others from `@moostjs/event-cli`.
+
+## Where help works
+
+- `my-cli --help` lists all commands.
+- `my-cli deploy --help` and `my-cli --help deploy` show one command. Its arguments may be missing.
+- `--help` is answered before your guards and the handler run.
+
+`--help` works without `useOptions()`. The entry there only makes it visible under `OPTIONS`, and adds `-h` as a second name.
+
+## Options for all commands
+
+An option such as `--verbose` often belongs to every command. Declare it once, so that it appears in every help text:
 
 ```ts
-import { Cli, CliGlobalOption, Controller } from '@moostjs/event-cli'
+import { Cli, CliApp, CliGlobalOption, Controller } from '@moostjs/event-cli'
+import { useCliOption } from '@wooksjs/event-cli'
 
 @Controller('build')
-@CliGlobalOption({
-  keys: ['verbose', 'v'],
-  description: 'Enable verbose logging',
-})
-export class BuildController {
-  @Cli('dev')
-  buildDev() { return 'Building for dev...' }
-
-  @Cli('prod')
-  buildProd() { return 'Building for prod...' }
+@CliGlobalOption({ keys: ['minify', 'm'], description: 'Makes the output smaller', type: Boolean })
+class BuildController {
+  @Cli('app')
+  app() {
+    return `minify: ${useCliOption('minify')}, verbose: ${useCliOption('verbose')}`
+  }
 }
-```
 
-Both `build dev --help` and `build prod --help` will show the `--verbose` option.
-
-## Enabling the help interceptor
-
-The help system is powered by `cliHelpInterceptor`. With `CliApp`, calling `.useHelp()` sets it up automatically:
-
-```ts
 new CliApp()
-  .controllers(AppController)
-  .useHelp({
-    name: 'my-cli',       // shown in usage examples: "$ my-cli ..."
-    colors: true,          // colored output (default: true)
-    lookupLevel: 3,        // command suggestion lookup depth (default: 3)
-  })
+  .controllers(BuildController)
+  .useHelp({ name: 'my-cli' })
+  .useOptions([{ keys: ['verbose', 'v'], description: 'Prints more', type: Boolean }])
   .start()
 ```
 
-### Help options reference
+- `useOptions()` is for all commands, `@CliGlobalOption()` for those of one controller.
+- Read the value with [`useCliOption()`](/cliapp/composables), or with `@CliOption()` in a parameter.
+- `type: Boolean` makes it a flag. Without it, the option takes the next word as its value: in `my-cli --verbose build app` the word `build` would be lost.
+- `@CliGlobalOption()` also takes `value`, the same hint as `@Value()`.
 
-| Option | Default | Description |
-|--------|---------|-------------|
-| `name` | — | CLI app name shown in usage examples |
-| `title` | — | Title displayed at the top of help |
-| `colors` | `true` | Enable colored terminal output |
-| `lookupLevel` | `3` | Depth for command suggestions on unknown commands |
-| `maxWidth` | — | Maximum width of help output |
-| `maxLeft` | — | Maximum width of the left column |
-| `mark` | — | Prefix marker for help sections |
+## Options of useHelp
 
-## Unknown command handling
+| Option | Default | Meaning |
+|---|---|---|
+| `name` | the name of the started file | the name of your program in the examples and suggestions |
+| `title` | | a title in a box above every help text |
+| `colors` | `true` | colors in the help texts |
+| `helpOptions` | `['help']` | the options that ask for help. `['help', 'h']` adds `-h`, but does not list it under `OPTIONS` |
+| `lookupLevel` | `3` | how far to look for [commands to suggest](#unknown-commands). `0` turns off the suggestions and the message `Arguments expected` |
+| `maxWidth` | `100` | width of the text in characters |
+| `maxLeft` | `35` | width of the left column |
+| `mark` | `•` | the sign before each description |
 
-When `lookupLevel` is set, typing an unknown command prints suggestions of valid commands and exits with code 1:
+## Unknown commands
 
-```bash
-$ my-cli depoly
+When a command is not complete, Moost suggests the ones that begin with the same letters or words, up to seven:
+
+```txt
+$ my-cli depl
 ERROR: Wrong command, did you mean:
   $ my-cli deploy
 ```
 
-This is not fuzzy typo correction — the lookup strips trailing segments from what was typed (up to `lookupLevel` levels) and suggests registered commands that start with the remaining prefix, listing up to 7 matches. Typing a valid prefix like `my-cli depl` or an incomplete command like `my-cli config` yields the closest matching commands.
+`lookupLevel` is the number of words that may be dropped from the end to find something: `my-cli build foo` still suggests `my-cli build app`.
 
-## Decorator form
+This does not correct typing mistakes: `my-cli depoly` only prints `ERROR: Unknown command: depoly`. The exit code is 1 in all these cases.
 
-You can also apply the help interceptor as a decorator on a controller or method using `@CliHelpInterceptor()`:
+## Help without CliApp {#other-help-options}
+
+With [`MoostCli`](/cliapp/api#moostcli) you add the help yourself:
 
 ```ts
-import { Cli, CliHelpInterceptor, Controller } from '@moostjs/event-cli'
+import { cliHelpInterceptor } from '@moostjs/event-cli'
+import { Moost } from 'moost'
 
-@CliHelpInterceptor({ colors: true, lookupLevel: 3 })
-@Controller()
-export class AppController {
-  @Cli('deploy')
-  deploy() { return 'Deploying...' }
-}
+const app = new Moost()
+app.applyGlobalInterceptors(
+  cliHelpInterceptor({ helpOptions: ['help', 'h'], colors: true, lookupLevel: 3 }),
+)
 ```
 
-This is useful when you want help behavior scoped to specific controllers rather than applied globally.
+`@CliHelpInterceptor({ helpOptions: ['usage'] })` on a controller or a method adds help for its commands only, here with the option `--usage`. `lookupLevel` has no effect there, because an unknown command belongs to no controller.
 
-## What's next
+## Next steps
 
-- [Interceptors](./interceptors) — add guards, error handling, and cross-cutting logic
-- [Advanced](./advanced) — manual adapter setup, composables, and DI
+- [Guards and errors](/cliapp/interceptors)
+- [Composables](/cliapp/composables#print-the-help): print the help from your code

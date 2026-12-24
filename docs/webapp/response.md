@@ -1,393 +1,284 @@
-# Responses & Errors
+# Responses
 
-Moost converts your handler's return value into an HTTP response automatically. This page covers response formats, status codes, headers, cookies, compression, error handling, and raw response access.
-
-## Automatic response handling
-
-The return value of a handler determines the response:
-
-| Return type | Content-Type | Behavior |
-|---|---|---|
-| `string` | `text/plain` | Sent as plain text |
-| object / array | `application/json` | JSON-serialized |
-| `boolean` / `number` | `text/plain` | Stringified (`'true'`, `'42'`) |
-| Node `Readable` stream | streamed | Piped to response (e.g. `fs.createReadStream()`) |
-| fetch `Response` | forwarded | Status, headers, and body preserved |
-
-`content-length` is set automatically for non-streamed responses.
-
-::: warning
-Web `ReadableStream` is not special-cased — it would be JSON-serialized like a plain object. Wrap it with `Readable.fromWeb()` from `node:stream` or return it inside a fetch `Response`.
-:::
-
-::: info Mixed controllers
-The response decorators on this page (`@SetStatus`, `@SetHeader`, `@SetCookie`, `@Compress`) act on HTTP events only. On a controller that also handles CLI commands, workflow steps or WebSocket messages, those events are skipped — a workflow started from an HTTP handler never touches that request's response.
-:::
-
-## Setting status codes
-
-Without an explicit status, a response gets:
-
-| Response | Default status |
-|---|---|
-| POST with a body | `201` |
-| GET, PUT, PATCH, DELETE (any other method) with a body | `200` |
-| No body (`undefined` / empty) | `204` |
-
-The rule is exported as `getDefaultHttpStatus(method, hasBody)` and the table as `DEFAULT_HTTP_STATUS` (both from `@moostjs/event-http`) — [`@moostjs/swagger`](/swagger/responses) documents responses with the same rule.
-
-### Static — `@SetStatus`
-
-When the status code is always the same:
+What a handler returns is the response. Decorators and a few functions set the status, the headers and the cookies.
 
 ```ts
-import { Post, SetStatus } from '@moostjs/event-http'
+import { Get, Post, SetHeader, SetStatus } from '@moostjs/event-http'
 import { Controller } from 'moost'
 
-@Controller('users')
-export class UserController {
-    @Post('')
-    @SetStatus(201)
-    create() {
-        return { created: true } // always responds with 201
-    }
+@Controller('orders')
+export class OrdersController {
+  @Get('')
+  list() {
+    return [{ id: 1 }] // 200, application/json
+  }
+
+  @Post('export')
+  @SetStatus(202)
+  @SetHeader('x-queue', 'exports')
+  export() {
+    return { queued: true } // 202 instead of 201
+  }
 }
 ```
 
-By default, `@SetStatus` won't override a status code that was already set (e.g., by an error). Pass `{ force: true }` to always override:
+## What you can return
 
-```ts
-@SetStatus(200, { force: true })
-```
+| Value | Sent as |
+|---|---|
+| object, array | `application/json` |
+| string, number, boolean | `text/plain`; for HTML [set the type](#in-one-place-useresponse) |
+| `undefined`, `null`, `''` | an empty response, `204` |
+| `Buffer`, `Uint8Array` | the bytes; set the `content-type` yourself |
+| Node.js `Readable` | streamed; set the `content-type` yourself |
+| fetch `Response` | with its own status, headers and body |
+| an `Error` | an [error response](./errors) |
 
-### Dynamic — `@StatusRef`
+A promise is awaited, so handlers can be `async`. `content-length` is set for you, except for streams.
 
-When the status code depends on runtime logic:
+::: warning
+A web `ReadableStream` is not recognized and is sent as `{}`. Return `Readable.fromWeb(stream)` (from `node:stream`) or `new Response(stream)`.
+:::
+
+## Status
+
+Without a status of your own, a response with a body gets `200`, or `201` for a `POST`. A response without a body gets `204`. The rule is exported as [`getDefaultHttpStatus`](./api#functions).
+
+`@SetStatus(202)` sets a fixed one. It applies to a successful response only: a thrown error keeps its own status. If the handler has already set a status, that one stays, unless you write `@SetStatus(202, { force: true })`.
+
+When the status depends on what happens, take a reference to it:
 
 ```ts
 import { Get, StatusRef } from '@moostjs/event-http'
 import type { TStatusRef } from '@moostjs/event-http'
+import { Controller, Param } from 'moost'
 
-@Get('process')
-process(@StatusRef() status: TStatusRef) {
-    if (someCondition) {
-        status.value = 202 // Accepted
-        return { status: 'processing' }
-    }
-    return { status: 'done' } // default 200
+@Controller('exports')
+export class ExportsController {
+  @Get(':id')
+  status(@Param('id') id: string, @StatusRef() status: TStatusRef) {
+    if (id === '1') return { done: true } // 200
+    status.value = 202
+    return { done: false } // 202
+  }
 }
 ```
 
-## Setting headers
+## Headers
 
-### Static — `@SetHeader`
+`@SetHeader(name, value, options?)` sets a fixed header, on successful responses only and only if the header is not set yet. The options change that:
 
-```ts
-import { Get, SetHeader } from '@moostjs/event-http'
+| Option | Effect |
+|---|---|
+| `when: 'error'` | only on error responses |
+| `when: 'always'` | on both |
+| `status: 404` | only when the response is sent with this status |
+| `force: true` | replaces a header that is already set |
 
-@Get('test')
-@SetHeader('x-powered-by', 'moost')
-@SetHeader('cache-control', 'no-store')
-test() {
-    return 'ok'
-}
-```
-
-`@SetHeader` supports additional options:
-
-```ts
-// Only set this header when the response status is 400
-@SetHeader('content-type', 'text/plain', { status: 400 })
-
-// Override even if the header was already set
-@SetHeader('x-custom', 'value', { force: true })
-
-// Set on both success and error responses
-@SetHeader('x-request-id', 'abc', { when: 'always' })
-
-// Set only on error responses
-@SetHeader('x-error', 'true', { when: 'error' })
-```
-
-::: warning Error responses are never cached
-Every error response goes out with `Cache-Control: no-store`, and the cache and representation headers set before the failure (`Cache-Control`, `Expires`, `Content-Type`, …) are dropped — including a `cache-control` set through `@SetHeader(…, { when: 'error' })` or `{ when: 'always' }`. Other headers survive (cookies, CORS, `WWW-Authenticate`, `Retry-After`, `Location`, `Vary`, custom headers). For an error that should be cacheable, build the response yourself instead of throwing — set the status and headers with `useResponse()` and return the body:
-
-```ts
-import { useResponse } from '@wooksjs/event-http'
-
-@Get('item/:id')
-item(@Param('id') id: string) {
-    const item = findItem(id)
-    if (!item) {
-        useResponse().setStatus(404).setHeader('cache-control', 'public, max-age=60')
-        return { message: 'Not found' }
-    }
-    return item
-}
-```
-:::
-
-### Dynamic — `@HeaderRef`
+For a value that you compute, use `@HeaderRef`, or the function `useResponse()` shown [below](#in-one-place-useresponse):
 
 ```ts
 import { Get, HeaderRef } from '@moostjs/event-http'
 import type { THeaderRef } from '@moostjs/event-http'
-
-@Get('test')
-test(@HeaderRef('x-custom') header: THeaderRef) {
-    header.value = `generated-${Date.now()}`
-    return 'ok'
-}
-```
-
-## Setting cookies
-
-### Static — `@SetCookie`
-
-```ts
-import { Get, SetCookie } from '@moostjs/event-http'
-
-@Get('login')
-@SetCookie('session', 'abc123', { maxAge: '1h', httpOnly: true })
-login() {
-    return { ok: true }
-}
-```
-
-::: info
-`@SetCookie` won't overwrite a cookie that was already set in the response. This prevents accidental overwrites when multiple decorators or interceptors set the same cookie.
-:::
-
-`maxAge` takes a time string (`'1h'`, `'30m'`, `'1.5h'`, `'1d12h'`) or a number of **seconds**. The same units apply to `maxAge` / `sMaxage` of a `Cache-Control` object (`useResponse().setCacheControl()`, [static files](./static)). Values render as whole seconds; a cookie `maxAge` of `0` or less renders `Max-Age=0`. A string that is not a time string — including a bare digit string such as `'3600'` — throws a `TypeError`.
-
-### Dynamic — `@CookieRef`
-
-```ts
-import { Post, CookieRef, CookieAttrsRef } from '@moostjs/event-http'
-import type { TCookieRef, TCookieAttributes } from '@moostjs/event-http'
-
-@Post('login')
-login(
-    @CookieRef('session') cookie: TCookieRef,
-    @CookieAttrsRef('session') attrs: { value: TCookieAttributes },
-) {
-    const token = generateToken()
-    cookie.value = token
-    attrs.value = { maxAge: '1h', httpOnly: true, secure: true }
-    return { ok: true }
-}
-```
-
-## Response compression
-
-The HTTP adapter can compress response bodies with brotli or gzip, picking the coding from the request's `Accept-Encoding` header. It is **off by default**. Turn it on with the `compression` option of `MoostHttp`, which is passed to wooks' `createHttpApp`:
-
-```ts
-import { MoostHttp } from '@moostjs/event-http'
-import { Moost } from 'moost'
-
-const app = new Moost()
-void app.adapter(new MoostHttp({ compression: true })).listen(3000)
-void app.init()
-```
-
-`compression: true` uses the defaults: bodies of at least 1 KB with a compressible `Content-Type` (text, JSON, XML, JavaScript, SVG, …), brotli preferred over gzip. Pass an object to change them:
-
-```ts
-new MoostHttp({
-    compression: {
-        threshold: 2048,     // bytes, default 1024
-        encodings: ['gzip'], // default ['br', 'gzip']
-        brotliQuality: 4,    // default 4
-        gzipLevel: 6,        // default 6
-        // filter: (contentType, response) => boolean — default isCompressibleType
-    },
-})
-```
-
-Streams, a returned fetch `Response`, `text/event-stream`, `HEAD`, `204`/`304`, responses that already have `Content-Encoding` and in-process calls ([local fetch](./fetch)) are never compressed. The wooks guide [Response Compression](https://wooks.moost.org/webapp/compression.html) covers the full rules: what gets compressed, `Vary` and `ETag` handling, pre-serialized JSON and performance.
-
-**Already serialized JSON.** To send a JSON string you serialized yourself (from a cache, say) and keep it compressible, return the string with a JSON content type — not wrapped in `new Response(...)`. A string body with an explicit `Content-Type` is sent as is, not serialized again:
-
-```ts
-import { Get, SetHeader } from '@moostjs/event-http'
-import { Controller } from 'moost'
-
-@Controller()
-export class CatalogController {
-    @Get('catalog')
-    @SetHeader('content-type', 'application/json')
-    catalog() {
-        return catalogJsonCache.get() // a string, compressed like any other body
-    }
-}
-```
-
-For a large object that many requests return unchanged, `prerenderJson()` (from `@moostjs/event-http`) serializes it once and compresses it once per coding — see the wooks guide [Pre-serialized JSON & ETag](https://wooks.moost.org/webapp/composables/response.html#pre-serialized-json-etag).
-
-### Per handler — `@Compress`
-
-`@Compress()` overrides the app setting for a handler or, on a class, for every handler of the controller:
-
-```ts
-import { Compress, Get } from '@moostjs/event-http'
 import { Controller } from 'moost'
 
 @Controller('reports')
 export class ReportsController {
-    @Get('full')
-    @Compress() // compress even when the app has compression off
-    full() {
-        return buildLargeReport()
-    }
-
-    @Get('archive')
-    @Compress({ brotliQuality: 6, threshold: 4096 }) // layered over the app settings
-    archive() {
-        return buildArchive()
-    }
-
-    @Get('session')
-    @Compress(false) // carries a token next to reflected input — never compress (BREACH)
-    session() {
-        return { token, echo: query }
-    }
+  @Get('')
+  report(@HeaderRef('x-generated-at') generatedAt: THeaderRef) {
+    generatedAt.value = new Date().toISOString()
+    return { total: 3 }
+  }
 }
 ```
 
-| Argument | Effect |
-|---|---|
-| none / `true` | Compress with the app settings, or the defaults when the app has compression off |
-| `false` | Never compress this response |
-| options object | Compress with these settings layered over the app settings (or the defaults) |
+Error responses are never cached, see [Errors](./errors#caching).
 
-A method-level `@Compress` replaces a class-level one — options are layered over the app settings, never over the class value. The override is applied before guards and argument resolution, so it also covers error responses from guards, pipes and the handler. Unmatched routes (404) follow the app setting.
-
-For a decision made at runtime, call the wooks composable inside the handler:
+## Cookies
 
 ```ts
+import { CookieAttrsRef, CookieRef, Get, Post, SetCookie } from '@moostjs/event-http'
+import type { TCookieAttributes, TCookieRef } from '@moostjs/event-http'
+import { randomUUID } from 'node:crypto'
+import { Controller } from 'moost'
+
+@Controller('preferences')
+export class PreferencesController {
+  @Get('dark')
+  @SetCookie('theme', 'dark', { maxAge: '30d', path: '/', sameSite: 'Lax' })
+  dark() {
+    return 'saved'
+  }
+
+  @Post('visitor')
+  visitor(
+    @CookieRef('visitor') cookie: TCookieRef,
+    @CookieAttrsRef('visitor') attrs: { value: TCookieAttributes },
+  ) {
+    cookie.value = randomUUID()
+    attrs.value = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/' }
+    return { ok: true }
+  }
+}
+```
+
+`@SetCookie` works on successful responses only, and does not replace a cookie that the handler has set.
+
+The attributes are `maxAge`, `expires`, `domain`, `path`, `secure`, `httpOnly` and `sameSite`. `maxAge` is a number of **seconds** or a time string: `'30m'`, `'1.5h'`, `'1d12h'`. `0` deletes the cookie. Digits in quotes (`'3600'`) are refused with a `TypeError`. The same units work for `maxAge` and `sMaxage` of a `Cache-Control` header.
+
+## In one place: `useResponse()`
+
+`useResponse()` sets everything from inside a handler, a service or an interceptor. It comes from Wooks: `npm install @wooksjs/event-http`.
+
+```ts
+import { Get } from '@moostjs/event-http'
 import { useResponse } from '@wooksjs/event-http'
+import { Controller } from 'moost'
 
-@Get('search')
-search(@Query('q') q: string) {
-    if (containsSecret) useResponse().setCompression(false)
-    return results
+@Controller('invoices')
+export class InvoicesController {
+  @Get('old')
+  moved() {
+    useResponse().setStatus(301).setHeader('location', '/invoices')
+  }
+
+  @Get('')
+  csv() {
+    useResponse()
+      .setContentType('text/csv; charset=utf-8')
+      .setHeader('content-disposition', 'attachment; filename="invoices.csv"')
+      .setCacheControl({ private: true, maxAge: '10m' })
+    return 'id,total\n1,20\n'
+  }
 }
 ```
 
-`isCompressibleType` (the default `filter`) and the `THttpCompressionOptions` / `THttpCompressionEncoding` types are re-exported from `@moostjs/event-http`.
+A string with a `content-type` of your own is sent unchanged. So JSON that you have already serialized goes out as a string with `application/json`. All methods: [Wooks guide](https://wooks.moost.org/webapp/composables/response).
 
-::: warning BREACH
-Compression leaks information through the response size. When a body contains a **secret** (CSRF token, API key, session token) **and** text an attacker can influence (a reflected query parameter, a search term), the secret can be recovered from compressed sizes. Put `@Compress(false)` on such handlers, or keep secrets and reflected input in separate responses. See [Security: BREACH](https://wooks.moost.org/webapp/compression.html#security-breach) in the wooks guide.
-:::
+## Streams and server-sent events
 
-::: tip
-Compress in one layer only. If a reverse proxy or a Connect `compression()` middleware already compresses API responses, leave the adapter's `compression` off.
-:::
-
-## Error handling
-
-### Unhandled errors
-
-Any uncaught exception becomes an HTTP 500 response:
+Return a `Readable` and it is sent piece by piece. This is also how you push events to a browser (`EventSource`):
 
 ```ts
-@Get('fail')
-fail() {
-    throw new Error('Something broke')
-    // → 500 Internal Server Error
-}
-```
-
-### HttpError
-
-Use `HttpError` to throw errors with specific HTTP status codes:
-
-```ts
-import { HttpError } from '@moostjs/event-http'
-
-@Get('secret')
-secret() {
-    throw new HttpError(403, 'Access denied')
-    // → 403 Forbidden with message "Access denied"
-}
-```
-
-### Detailed error responses
-
-Pass an object for structured error bodies. It needs a `message`; any other fields are sent as given:
-
-```ts
-throw new HttpError(422, {
-    message: 'Validation failed',
-    errors: [
-        { field: 'email', message: 'Invalid email format' },
-        { field: 'age', message: 'Must be a positive number' },
-    ],
-})
-```
-
-The response body is your object plus `statusCode` (the status you threw) and `error` (the status text). In an error interceptor, `error.body` returns that body after an `error instanceof HttpError` check, with `statusCode`, `message` and `error` typed. The response format (JSON or HTML) adapts based on the request's `Accept` header.
-
-### Error codes and params
-
-Give clients something stable to branch on: `code` is a machine-readable identifier (UPPER_SNAKE), `params` holds the values the message refers to:
-
-```ts
-throw new HttpError(409, {
-    message: `Name "${name}" is taken`,
-    code: 'NAME_TAKEN',
-    params: { name },
-})
-// → 409 { statusCode: 409, error: 'Conflict', message: 'Name "x" is taken', code: 'NAME_TAKEN', params: { name: 'x' } }
-```
-
-With a translator registered (`setTranslator()`), `MoostHttp` translates every error body by its `code` (else its message text) in the request's locale — see [Locale and Translation](/moost/i18n#error-responses). To rewrite every error body in one place — the router's 404 and unexpected 500s included — pass `transformErrorBody(body, error, ctx)` to `MoostHttp`; it receives the already-translated body. The workflow trigger's refusals use the same shape (`WF_EXPIRED`, `WF_FORBIDDEN`, … — see [Outlets](/wf/outlets)).
-
-### Conditional requests
-
-A GET/HEAD `200` that carries an `ETag` or `Last-Modified` header is answered with `304 Not Modified` when the request's `If-None-Match` / `If-Modified-Since` matches — no opt-in. A GET/HEAD that would succeed answers `412 Precondition Failed` when `If-Match` / `If-Unmodified-Since` does not hold (rendered like any error). Set the validators in the handler:
-
-```ts
+import { Get } from '@moostjs/event-http'
 import { useResponse } from '@wooksjs/event-http'
+import { Controller } from 'moost'
+import { Readable } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
 
-@Get('doc/:id')
-async doc(@Param('id') id: string) {
-    const doc = await loadDoc(id)
-    useResponse().setHeader('etag', `"${doc.version}"`).setHeader('cache-control', 'private, no-cache')
-    return doc
+async function* ticks() {
+  try {
+    for (let i = 1; ; i++) {
+      yield `data: ${JSON.stringify({ tick: i })}\n\n`
+      await sleep(1000)
+    }
+  } finally {
+    // the client has left: release what you hold
+  }
+}
+
+@Controller('events')
+export class EventsController {
+  @Get('')
+  events() {
+    useResponse()
+      .setHeader('content-type', 'text/event-stream')
+      .setHeader('cache-control', 'no-store')
+    return Readable.from(ticks())
+  }
 }
 ```
 
-The full rules (weak/strong comparison, compression and `ETag`, lost-update protection) are in the wooks guide: [Conditional GET](https://wooks.moost.org/webapp/composables/response.html#conditional-get-304).
+An open stream delays the shutdown of the app. How to end it first: [Shutdown](/moost/app-dispose#drain-hooks).
 
-### Error interceptors
+## Answer only when something has changed
 
-For centralized error handling across multiple handlers, see [Interceptors](./interceptors).
-
-## Raw response
-
-For full control over the response, use `@Res()` to access the raw `ServerResponse`. When you do, the framework does **not** process the handler's return value — you're responsible for the entire response.
+Set an `etag` (or `last-modified`), and a client that already has this version gets a `304` without a body. You do not compare anything yourself.
 
 ```ts
+import { Get } from '@moostjs/event-http'
+import { useResponse } from '@wooksjs/event-http'
+import { Controller } from 'moost'
+
+@Controller('price-list')
+export class PriceListController {
+  private readonly list = { version: 3, lamp: 20 }
+
+  @Get('')
+  read() {
+    useResponse()
+      .setHeader('etag', `"${this.list.version}"`)
+      .setHeader('cache-control', 'private, no-cache')
+    return this.list
+  }
+}
+```
+
+This works for a `200` answer to `GET` and `HEAD`. If the request says `If-Match` or `If-Unmodified-Since` and that is not true, the answer is `412`. The details are in the [Wooks guide](https://wooks.moost.org/webapp/composables/response#conditional-get-304).
+
+## The raw response
+
+`@Res()` gives you the `ServerResponse` of Node.js. Then **you** send the response, and what the handler returns is ignored. With `{ passthrough: true }` you only get access to it, and the return value is sent as usual.
+
+```ts
+import type { ServerResponse } from 'node:http'
 import { Get, Res } from '@moostjs/event-http'
-import type { ServerResponse } from 'http'
+import { Controller } from 'moost'
 
-@Get('raw')
-raw(@Res() res: ServerResponse) {
+@Controller('raw')
+export class RawController {
+  @Get('')
+  manual(@Res() res: ServerResponse) {
     res.writeHead(200, { 'content-type': 'text/plain' })
-    res.end('Manual response')
+    res.end('sent by hand')
+  }
+
+  @Get('mixed')
+  mixed(@Res({ passthrough: true }) res: ServerResponse) {
+    res.setHeader('x-custom', 'yes')
+    return { data: 'sent by Moost' }
+  }
 }
 ```
 
-### Passthrough mode
+## As properties of the controller
 
-If you need the raw response object but still want the framework to process your return value, use `{ passthrough: true }`:
+On a controller that is created anew for every request ([`FOR_EVENT`](/moost/di/)), the status, headers and cookies can be properties. Assign to one and it is set. An initial value is sent with **every** response of this controller, so leave it out unless you want that.
 
 ```ts
-@Get('hybrid')
-hybrid(@Res({ passthrough: true }) res: ServerResponse) {
-    res.setHeader('x-custom', 'value')
-    return { data: 'processed by framework' } // framework handles this
+import { CookieRef, HeaderRef, Post, StatusRef } from '@moostjs/event-http'
+import { Controller, Injectable } from 'moost'
+
+@Injectable('FOR_EVENT')
+@Controller('carts')
+export class CartsController {
+  @StatusRef()
+  status!: number
+
+  @HeaderRef('x-cart')
+  cartHeader!: string
+
+  @CookieRef('cart')
+  cartCookie!: string
+
+  @Post('')
+  create() {
+    this.status = 202
+    this.cartHeader = 'c1'
+    this.cartCookie = 'c1'
+    return { id: 'c1' }
+  }
 }
 ```
+
+`@CookieAttrsRef` works the same way for the attributes of a cookie.
+
+::: info Controllers with other events
+The decorators of this page act on HTTP requests only. If a controller also has CLI commands, workflow steps or WebSocket messages, these are left alone.
+:::
+
+## Next steps
+
+- [Errors](./errors)
+- [Compression](./compression)
+- [Static files](./static)

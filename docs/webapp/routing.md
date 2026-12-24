@@ -1,223 +1,194 @@
-# Routing & Handlers
+# Routing
 
-Every endpoint in Moost starts with an HTTP method decorator and a route path. This page covers how to define routes, use parameters, and control which methods your handlers respond to.
-
-## HTTP method decorators
-
-Moost provides a decorator for each HTTP method:
-
-| Decorator | HTTP Method |
-|-----------|-------------|
-| `@Get(path?)` | GET |
-| `@Post(path?)` | POST |
-| `@Put(path?)` | PUT |
-| `@Delete(path?)` | DELETE |
-| `@Patch(path?)` | PATCH |
-| `@All(path?)` | All methods |
-| `@Upgrade(path?)` | UPGRADE (WebSocket handshake) |
-
-All decorators are imported from `@moostjs/event-http`.
-
-`@Upgrade(path?)` (equivalently `@HttpMethod('UPGRADE', ...)`) registers a WebSocket-upgrade handler. See the [WebSocket docs](../wsapp/) for completing the handshake.
+A route is a method of a controller with an HTTP decorator. Its address is the prefix of the [controller](/moost/controllers) plus the path of the decorator.
 
 ```ts
-import { Get, Post, Put, Delete, Patch } from '@moostjs/event-http'
+import { Delete, Get, Post } from '@moostjs/event-http'
 import { Controller, Param } from 'moost'
 
-@Controller('users')
-export class UserController {
-    @Get('')
-    list() {
-        return [] // GET /users
-    }
+@Controller('orders')
+export class OrdersController {
+  @Get('')
+  list() {
+    return [] // GET /orders
+  }
 
-    @Get(':id')
-    find(@Param('id') id: string) {
-        return { id } // GET /users/123
-    }
+  @Get(':id')
+  find(@Param('id') id: string) {
+    return { id } // GET /orders/123
+  }
 
-    @Post('')
-    create() {
-        return { created: true } // POST /users
-    }
+  @Post('')
+  create() {
+    return { created: true } // POST /orders
+  }
 
-    @Delete(':id')
-    remove(@Param('id') id: string) {
-        return { deleted: id } // DELETE /users/123
-    }
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return { deleted: id } // DELETE /orders/123
+  }
 }
 ```
 
-### Path defaults
+## Methods {#http-method-decorators}
 
-The `path` argument is optional. When omitted, the method name becomes the path:
+| Decorator | Answers |
+|---|---|
+| `@Get(path?)`, `@Post(path?)`, `@Put(path?)`, `@Patch(path?)`, `@Delete(path?)` | that method |
+| `@All(path?)` | every method, `HEAD` and `OPTIONS` included |
+| `@HttpMethod(method, path?)` | the method you name: `'HEAD'`, `'OPTIONS'`, … |
+| `@Upgrade(path?)` | the handshake of a WebSocket, see [WebSocket](/wsapp/) |
 
-```ts
-@Get()
-getUsers() { /* GET /getUsers */ }
+All of them come from `@moostjs/event-http`. A method can have several of them and then answers all of these routes.
 
-@Get('')
-root() { /* GET / (root of controller) */ }
-
-@Get('list')
-getUsers() { /* GET /list */ }
-```
-
-::: tip
-Use `@Get('')` (empty string) to handle the controller's root path. Omitting the argument entirely uses the method name as the path segment.
+::: warning `@Get` does not answer `HEAD`
+A `HEAD` request to a `@Get` route gets a `404`. Where a client needs it, add `@HttpMethod('HEAD', 'path')` to the same method: the body is left out by itself.
 :::
 
-### HEAD, OPTIONS, and custom methods
+## Without a path
 
-For HTTP methods without a convenience decorator, use `@HttpMethod`:
-
-```ts
-import { HttpMethod } from '@moostjs/event-http'
-
-@HttpMethod('HEAD', 'health')
-healthCheck() { /* HEAD /health */ }
-
-@HttpMethod('OPTIONS', '')
-cors() { /* OPTIONS / */ }
-```
-
-## Route parameters
-
-Dynamic segments in a route are prefixed with `:`. Use `@Param('name')` to extract them.
+Leave the path out and the name of the method is the path. For the address of the controller itself, pass an empty string.
 
 ```ts
-@Get('users/:id')
-getUser(@Param('id') id: string) {
-    return { id }
+import { Get } from '@moostjs/event-http'
+import { Controller } from 'moost'
+
+@Controller('orders')
+export class ReportsController {
+  @Get()
+  overdue() {
+    return [] // GET /orders/overdue
+  }
+
+  @Get('')
+  all() {
+    return [] // GET /orders
+  }
 }
 ```
 
-### Multiple parameters
+## Parameters
 
-Parameters can be separated by slashes or hyphens:
-
-```ts
-// Slash-separated: /flights/SFO/LAX
-@Get('flights/:from/:to')
-getFlight(
-    @Param('from') from: string,
-    @Param('to') to: string,
-) { /* ... */ }
-
-// Hyphen-separated: /dates/2024-01-15
-@Get('dates/:year-:month-:day')
-getDate(
-    @Param('year') year: string,
-    @Param('month') month: string,
-    @Param('day') day: string,
-) { /* ... */ }
-```
-
-### Regex-constrained parameters
-
-Restrict a parameter's shape with a regex pattern in parentheses:
+A part of the path that starts with `:` is a parameter. `@Param('name')` reads one, `@Params()` reads all of them. Values are strings, already decoded: `%20` is a space. A [pipe](/moost/pipes/) turns them into numbers.
 
 ```ts
-// Only matches two-digit hours and minutes: /time/09h30m
-@Get('time/:hours(\\d{2})h:minutes(\\d{2})m')
-getTime(
-    @Param('hours') hours: string,
-    @Param('minutes') minutes: string,
-) { /* ... */ }
-```
+import { Get } from '@moostjs/event-http'
+import { Controller, Param, Params } from 'moost'
 
-### Repeated parameters (arrays)
+@Controller('shipments')
+export class ShipmentsController {
+  // /shipments/from/oslo/to/rome
+  @Get('from/:from/to/:to')
+  route(@Param('from') from: string, @Param('to') to: string) {
+    return { from, to }
+  }
 
-When the same parameter name appears multiple times, the value becomes an array:
+  // /shipments/on/2026-01-15: several parameters in one part, split by a hyphen
+  @Get('on/:year-:month-:day')
+  day(@Params() date: { year: string; month: string; day: string }) {
+    return date
+  }
 
-```ts
-// /rgb/255/128/0 → color = ['255', '128', '0']
-@Get('rgb/:color/:color/:color')
-getRgb(@Param('color') color: string[]) { /* ... */ }
-```
+  // /shipments/at/09h30m, but not /shipments/at/9h30m: a regular expression in brackets
+  @Get('at/:hours(\\d{2})h:minutes(\\d{2})m')
+  time(@Params() time: { hours: string; minutes: string }) {
+    return time
+  }
 
-### All parameters at once
+  // /shipments/compare/7/9: the same name twice gives an array
+  @Get('compare/:id/:id')
+  compare(@Param('id') ids: string[]) {
+    return ids // ["7","9"]
+  }
 
-Use `@Params()` to get every route parameter as an object:
-
-```ts
-@Get('asset/:type/:type/:id')
-getAsset(@Params() params: { type: string[], id: string }) {
-    return params
+  // /shipments/late and /shipments/late/oslo: "?" makes the last parameter optional
+  @Get('late/:city?')
+  late(@Param('city') city?: string) {
+    return city ?? 'everywhere'
+  }
 }
 ```
+
+The query string (`?page=2`) is not part of the route: read it with [`@Query`](./request#query).
 
 ## Wildcards
 
-An asterisk (`*`) matches zero or more characters, **including `/`** — `@Get('*')` on a controller prefixed `static` matches everything under `/static/`, however deep.
+`*` matches one or more characters, slashes included. `@Param('*')` gives you the matched text.
 
 ```ts
-@Controller('static')
-export class StaticController {
-    // Matches /static/anything/here
-    @Get('*')
-    handleAll(@Param('*') path: string) { /* ... */ }
+import { Get } from '@moostjs/event-http'
+import { Controller, Param } from 'moost'
 
-    // Matches /static/bundle.js, /static/vendor.js
-    @Get('*.js')
-    handleJS(@Param('*') path: string) { /* ... */ }
+@Controller('files')
+export class FilesController {
+  // /files/2026/january/invoice.pdf
+  @Get('*')
+  any(@Param('*') path: string) {
+    return path // 2026/january/invoice.pdf
+  }
 
-    // Multiple wildcards → array
-    @Get('*/test/*')
-    handleTest(@Param('*') paths: string[]) { /* ... */ }
+  // /files/app.js
+  @Get('*.js')
+  script(@Param('*') name: string) {
+    return name // app
+  }
 
-    // Regex on wildcard: only digits
-    @Get('*(\\d+)')
-    handleNumbers(@Param('*') path: string) { /* ... */ }
+  // /files/2026/drafts/invoice.pdf: two wildcards give an array
+  @Get('*/drafts/*')
+  drafts(@Param('*') parts: string[]) {
+    return parts // ["2026","invoice.pdf"]
+  }
 }
 ```
 
-## Query parameters
+`*` alone does not match `/files/` with nothing after it. `*?` does, and it matches `/files` too. A regular expression works here as well: `*(\\d+)`.
 
-Query strings (`?key=value`) are not part of the route path. Use `@Query` to extract them:
+## Which route wins
 
-```ts
-import { Get, Query } from '@moostjs/event-http'
+When several routes match an address, one of them answers. The order in which you declare them rarely matters:
 
-@Get('search')
-search(
-    @Query('q') query: string,
-    @Query('page') page: string,
-) {
-    return { query, page }
-}
-// GET /search?q=moost&page=2 → { query: 'moost', page: '2' }
-```
+1. A path without parameters: `orders/latest`.
+2. A path with parameters: `orders/:id`.
+3. A path with a wildcard, an optional parameter, or a parameter with a regular expression.
 
-Use `@Query()` without arguments to get all query parameters as an object:
+Within 2 and 3, the route with more fixed text wins: `*.js` before `*`. If that is equal too, the one declared first wins. So declare `*(\\d+)` before `*`.
 
-```ts
-@Get('search')
-search(@Query() params: Record<string, string | string[]>) {
-    return params
-}
-```
-
-::: info
-Query values arrive as strings (or string arrays). Use [pipes](./resolvers) to transform them to numbers or other types.
+::: warning
+A regular expression does not make a route win. For `/orders/12`, the route `orders/:id` answers, not `orders/:number(\\d+)`. Do not use both for the same place in a path.
 :::
 
-::: warning Gotchas for `@Query()`
-- Keys ending in `[]` become arrays: `?tags[]=a&tags[]=b` → `{ 'tags[]': ['a', 'b'] }`.
-- Repeating a plain key (`?q=a&q=b`) triggers an automatic `400 Duplicate key` response.
-- When there are no query parameters at all, `@Query()` resolves to `{}`.
-:::
+Two methods with exactly the same route form a chain: the first one answers, and the next one runs only when the first throws.
 
-## Handler return values
+## Trailing slash and letter case
 
-Whatever your handler returns (or resolves to) becomes the response body — strings go out as `text/plain`, objects as `application/json`, Node `Readable` streams are piped. See [Responses & Errors](./response) for the full return-type table, status codes, headers, and cookies.
-
-Async handlers work the same way — return a promise:
+`/orders` and `/orders/` are different addresses, and so are `/orders` and `/Orders`. Change it for the whole app:
 
 ```ts
-@Get('data')
-async getData() {
-    const data = await fetchFromDb()
-    return data
+import { MoostHttp } from '@moostjs/event-http'
+
+const http = new MoostHttp({
+  router: { ignoreTrailingSlash: true, ignoreCase: true },
+})
+```
+
+For a single route that ends with a slash, write two slashes: on the controller `orders`, `@Get('archive//')` answers `/orders/archive/`. The other options of the router are in the [Wooks guide](https://wooks.moost.org/webapp/routing#router-options).
+
+## Build the address of a route
+
+`http.pathBuilders` has a function for every route, under the name of the method (or the one you give it with `@Id('…')` from `moost`):
+
+```ts
+import { MoostHttp } from '@moostjs/event-http'
+
+export function orderUrl(http: MoostHttp, id: string) {
+  return http.pathBuilders.find?.GET?.({ id }) // /orders/123
 }
 ```
+
+Two methods with the same name share one entry, so give each an id of its own.
+
+## Next steps
+
+- [Request data](./request)
+- [Responses](./response)
+- [Controllers](/moost/controllers): prefixes, nesting, registration

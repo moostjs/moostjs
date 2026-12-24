@@ -136,9 +136,9 @@ const summaryWithDb = {
 
 # Benchmarks: Moost vs NestJS
 
-This isn't a hello-world benchmark. It tests the **full HTTP lifecycle** — routing, header parsing, cookie jars with ~20 cookies, authentication, body parsing, and response serialization — through each framework's decorator-based DI layer.
+Moost and NestJS are used in a similar way: controllers, decorators, dependency injection (DI). Below them is a plain HTTP library: [Wooks](https://wooks.moost.org) for Moost, Express or Fastify for NestJS. This benchmark measures how many requests per second each of them answers, and how much of the speed of the HTTP library the framework on top costs.
 
-Moost and NestJS share the same programming model (decorators, DI, controllers), but Moost is built on [Wooks](https://wooks.moost.org) instead of Express or Fastify. The question: **how much does the DI framework itself cost?**
+The requests are those of a typical web app: routes with parameters, about 20 cookies, authentication, JSON bodies, and also refused and unknown requests. The main number is the **traffic mix**: one result for all 20 tests, in which each test counts as much as such requests do in a typical app.
 
 ::: details Benchmark setup and methodology
 **Source code:** [prostojs/router-benchmark](https://github.com/prostojs/router-benchmark)
@@ -232,25 +232,15 @@ On the **large (~25 KB) JSON body**, Moost is the fastest of the three (14,740 r
 
 ## With Real Database Calls
 
-In practice, your handlers do more than parse headers — they talk to databases. With a simulated Redis call (one network round-trip to a local Redis server) in every authenticated handler:
+Most handlers also ask a database. In this run, every authenticated handler makes one call to a local Redis server:
 
 <ClientOnly>
-  <BenchmarkBars :data="summaryWithDb" title="Throughput with simulated Redis calls (req/s)" />
+  <BenchmarkBars :data="summaryWithDb" title="Throughput with a Redis call (req/s)" />
 </ClientOnly>
 
 With I/O in the mix, Moost's lead over NestJS (Fastify) narrows from 1.28x to **1.16x**, and that lead comes from the bot/scanner tests. Without them NestJS (Fastify) is slightly ahead (about 85k vs 82k req/s). Per category, with the DB call: NestJS (Fastify) is 3–8% faster on the cookie-auth reads and 14–19% faster on the header-auth GET routes, the cookie-auth small POST/PUT are level, and Moost is 7% faster on auth failures and 3–8% faster on 404s.
 
-::: info The bottom line
-All three options handle tens of thousands of requests per second on a single process. Choose your framework for **developer experience and architecture**, and measure your own workload if speed matters. The real question is whether you prefer Moost's composable approach or NestJS's module system.
-:::
-
-## Why Moost
-
-- **Familiar patterns** — same decorators and DI as NestJS, without the module boilerplate (`@Module()`, `providers` arrays, `forRoot()`)
-- **Lower DI-layer cost** — 12.9% on top of Wooks in this benchmark, versus 32.2% for NestJS on top of Fastify and 18.7% on top of Express
-- **Built on Wooks** — lazy evaluation, typed context, composable functions
-- **One architecture for everything** — HTTP, CLI, WebSocket, and Workflows
-- **Feature-rich router** — regex constraints, multiple wildcards, optional params, case-insensitive matching via [@prostojs/router](https://github.com/prostojs/router)
+All three answer tens of thousands of requests per second in a single process. For most apps, the way you want to write your code matters more than these numbers: see [Why Moost](/moost/why). If speed matters to you, measure your own app.
 
 See also: [Router benchmark](https://wooks.moost.org/benchmarks/router) | [Wooks HTTP benchmark](https://wooks.moost.org/benchmarks/wooks-http)
 

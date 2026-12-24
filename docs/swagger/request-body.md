@@ -1,145 +1,98 @@
 # Request Body
 
-The generator automatically documents request bodies from `@Body()` parameters. Use `@SwaggerRequestBody` when you need explicit control over the content type or schema.
-
-## Auto-inference from `@Body()`
-
-When a handler has a `@Body()` parameter, its type is used as the request body schema:
+The type of the `@Body()` argument becomes the request body in the document. It needs a [type with a schema](/swagger/schemas).
 
 ```ts
-@Post()
-create(@Body() dto: CreateUserDto) {
-  // Request body documented as CreateUserDto (application/json)
+import { Body, Post } from '@moostjs/event-http'
+import { Controller } from 'moost'
+import { CreateOrder } from './order.as'
+
+@Controller('orders')
+export class OrdersController {
+  @Post('')
+  create(@Body() order: CreateOrder) {
+    return { id: 2, product: order.product }
+  }
 }
 ```
 
-The content type is selected automatically based on the parameter type:
-- **Objects and arrays** → `application/json`
-- **Primitives and strings** → `text/plain`
+- Objects and lists are documented as `application/json`; a `string`, `number` or `boolean` as `text/plain`.
+- The body is required, unless the argument has `@Optional()` from `moost`. The `?` of TypeScript has no effect.
+- If the body is missing in the document, the type has no schema: it is an interface, a class without `toJsonSchema()`, or an Atscript type [without the option `jsonSchema`](/swagger/schemas#use-atscript-types).
 
-### Optional request body
+## Describe the body yourself
 
-The emitted `requestBody` carries `required: true` by default. Decorate the `@Body()` parameter with `@Optional()` (from `moost`) to emit `required: false`:
-
-```ts
-import { Optional } from 'moost'
-
-@Post()
-create(@Optional() @Body() dto?: CreateUserDto) {
-  // requestBody.required: false
-}
-```
-
-The TypeScript `?` modifier alone has no effect on the spec.
-
-## Explicit request body
-
-Use `@SwaggerRequestBody` when you need to specify the content type or override the inferred schema:
+Use `@SwaggerRequestBody()` for another content type, or if the argument has no usable type:
 
 ```ts
+import { Body, Post, RawBody } from '@moostjs/event-http'
 import { SwaggerRequestBody } from '@moostjs/swagger'
+import { Controller } from 'moost'
+import { CreateOrder } from './order.as'
 
-@SwaggerRequestBody({
-  contentType: 'application/json',
-  response: CreateUserDto,
-})
-@Post()
-create(@Body() dto: CreateUserDto) { /* ... */ }
-```
+@Controller('orders')
+export class OrderImportController {
+  @SwaggerRequestBody(CreateOrder)
+  @Post('one')
+  one(@Body() body: unknown) {
+    return body
+  }
 
-`contentType` defaults to `application/json`, so `@SwaggerRequestBody({ response: CreateUserDto })` and the short form `@SwaggerRequestBody(CreateUserDto)` do the same.
-
-### Multiple content types
-
-Call `@SwaggerRequestBody` multiple times to document alternative content types:
-
-```ts
-@SwaggerRequestBody({
-  contentType: 'application/json',
-  response: CreateUserDto,
-})
-@SwaggerRequestBody({
-  contentType: 'application/xml',
-  response: { type: 'string' },
-})
-@Post()
-create(@Body() body: unknown) { /* ... */ }
-```
-
-### Inline JSON Schema
-
-Pass a plain JSON Schema object instead of a type:
-
-```ts
-@SwaggerRequestBody({
-  contentType: 'application/json',
-  response: {
-    type: 'object',
-    properties: {
-      name: { type: 'string' },
-      email: { type: 'string', format: 'email' },
-    },
-    required: ['name', 'email'],
-  },
-})
-@Post()
-create(@Body() body: unknown) { /* ... */ }
-```
-
-## Discriminated unions
-
-When a type's `toJsonSchema()` includes `$defs` (for discriminated unions, nested types, etc.), the generator hoists them into `#/components/schemas/` and rewrites `$ref` paths automatically.
-
-For example, an Atscript discriminated union:
-
-```as
-export interface Dog {
-  petType: "dog"
-  name: string
-  breed: string
+  @SwaggerRequestBody({ contentType: 'application/json', response: [CreateOrder] })
+  @SwaggerRequestBody({ contentType: 'text/csv', response: { type: 'string' } })
+  @Post('many')
+  many(@RawBody() body: Buffer) {
+    return { bytes: body.length }
+  }
 }
-
-export interface Cat {
-  petType: "cat"
-  name: string
-  indoor: boolean
-}
-
-export type Pet = Dog | Cat
 ```
 
-`Pet.toJsonSchema()` produces `oneOf` with `$ref: '#/$defs/Dog'` and `$ref: '#/$defs/Cat'` plus a `discriminator` block. The generator transforms this into:
-
-- `#/components/schemas/Pet` — `oneOf` with `$ref` entries pointing to component schemas, `discriminator.mapping` rewritten
-- `#/components/schemas/Dog` — hoisted from `$defs`
-- `#/components/schemas/Cat` — hoisted from `$defs`
-
-This works at any nesting depth — array items, object properties, etc. — so `Pet[]` correctly references the same `Dog` and `Cat` component schemas. See [Schemas & Types](/swagger/schemas#defs-hoisting) for more details.
+- With only a type, the content type is `application/json`.
+- In the long form the type is in the field `response`, the same as in `@SwaggerResponse()`.
+- Use the decorator several times for several content types.
+- The decorator only describes. It does not check the body and does not make your server understand another format. See [Request data](/webapp/request#body).
 
 ## File uploads
 
-The [upload decorators](/webapp/request#file-uploads) describe their body themselves:
+The [upload decorators](/webapp/uploads) describe themselves:
 
-| Parameter | Documented as |
+| Argument | In the document |
 |---|---|
-| `@UploadedFile()` | `multipart/form-data` with a binary field `file`, or `application/octet-stream` |
-| `@UploadedFile('document')` | The same, with the field `document` |
+| `@UploadedFile()` | `multipart/form-data` with a file in the field `file`, or the file alone as `application/octet-stream` |
+| `@UploadedFile('document')` | the same with the field `document` |
 | `@BodyStream()` | `application/octet-stream` |
-| `@FormParts()` | `multipart/form-data`, an object without named fields |
+| `@FormParts()` | `multipart/form-data` without any fields |
 
-The fields of `@FormParts()` are not known to the generator. Name them with `@SwaggerRequestBody`:
+Swagger does not know which fields you read with `@FormParts()`. Name them:
 
 ```ts
-@SwaggerRequestBody({
-  contentType: 'multipart/form-data',
-  response: {
-    type: 'object',
-    properties: {
-      file: { type: 'string', format: 'binary' },
-      description: { type: 'string' },
+import type { BodyPart } from '@moostjs/event-http'
+import { FormParts, Post } from '@moostjs/event-http'
+import { SwaggerRequestBody } from '@moostjs/swagger'
+import { Controller } from 'moost'
+
+@Controller('documents')
+export class DocumentsController {
+  @SwaggerRequestBody({
+    contentType: 'multipart/form-data',
+    response: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        title: { type: 'string' },
+      },
     },
-  },
-})
-@Post('upload')
-upload(@FormParts() parts: AsyncIterable<BodyPart>) { /* ... */ }
+  })
+  @Post('')
+  async upload(@FormParts() parts: AsyncIterable<BodyPart>) {
+    const names: (string | undefined)[] = []
+    for await (const part of parts) names.push(part.name)
+    return names
+  }
+}
 ```
+
+## Next steps
+
+- [Schemas](/swagger/schemas): how a type becomes a schema
+- [Validation](/validation/): check the body with the same type

@@ -31,7 +31,7 @@ const GROUPS: Array<[title: string, all: string, links: Link[]]> = [
         [
             ['Options and flags', '/cliapp/options'],
             ['Help from your decorators', '/cliapp/help'],
-            ['Command aliases', '/cliapp/commands#command-aliases'],
+            ['Command aliases', '/cliapp/commands'],
         ],
     ],
     [
@@ -39,7 +39,7 @@ const GROUPS: Array<[title: string, all: string, links: Link[]]> = [
         '/wf/',
         [
             ['Conditions and loops', '/wf/schemas'],
-            ['Resume by form or email', '/wf/outlets'],
+            ['Resume by form or email', '/wf/forms'],
             ['Steps that try again', '/wf/errors'],
             ['Watch each step', '/wf/spies'],
         ],
@@ -50,7 +50,7 @@ const GROUPS: Array<[title: string, all: string, links: Link[]]> = [
         [
             ['Dependency injection', '/moost/di/'],
             ['Pipes', '/moost/pipes/'],
-            ['Your own decorators', '/moost/meta/custom'],
+            ['Your own decorators', '/moost/custom-decorators'],
             ['Errors in the user’s language', '/moost/i18n'],
             ['Graceful shutdown', '/moost/app-dispose#graceful-shutdown'],
         ],

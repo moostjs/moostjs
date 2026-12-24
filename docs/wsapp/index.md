@@ -1,76 +1,62 @@
-# Quick Start
+# WebSocket
 
+A WebSocket keeps one connection open between a client and your server, so both sides can send at any time. Use it for a chat, live updates or a game.
 
-This guide shows you how to build a WebSocket application with Moost.
+Moost gives every message a name and a path, like the method and the address of an HTTP request. You write a handler for each:
 
-`@moostjs/event-ws` wraps [`@wooksjs/event-ws`](https://wooks.moost.org/wsapp/) and brings
-decorator-based routing, dependency injection, interceptors, and pipes to your WebSocket handlers.
+```ts
+import { Message, MessageData, useWsRooms } from '@moostjs/event-ws'
+import { Controller, Param } from 'moost'
 
-## Installation
+@Controller('chat')
+export class ChatController {
+  @Message('join', ':room')
+  join(@Param('room') room: string) {
+    useWsRooms().join()
+    return { room } // the reply to this client
+  }
 
-```bash
-npm install @moostjs/event-ws
+  @Message('say', ':room')
+  say(@MessageData() data: { text: string }) {
+    useWsRooms().broadcast('said', { text: data.text }) // to the others in the room
+  }
+}
 ```
 
-::: tip
-For HTTP-integrated mode (recommended), you also need `@moostjs/event-http`:
+A client sends `join` to `/chat/general`, then `say` to `/chat/general`. Dependency injection, pipes and interceptors work as in the rest of Moost.
+
+## Two ways to run it
+
+- **Together with HTTP** (recommended). One port for both. You decide which address takes WebSockets, and you can check the login and the page a connection comes from. See [HTTP integration](./integration).
+- **Alone**, with `WsApp`. A server that only speaks WebSocket. It accepts a connection on every path, and handlers cannot read the request, so it cannot check a cookie. Use it inside a private network, for a tool or for a test:
+
+```ts
+import { WsApp } from '@moostjs/event-ws'
+
+new WsApp().controllers(ChatController).start(3000)
+```
+
+If only the server has something to tell, [server-sent events](/webapp/response#streams-and-server-sent-events) over HTTP are simpler.
+
+## Install
+
 ```bash
 npm install @moostjs/event-ws @moostjs/event-http
 ```
-:::
 
-## Standalone Mode
+Or start with a project that has both: `npm create moost@latest chat -- --http --ws`.
 
-The quickest way to get a WebSocket server running. All incoming connections are accepted automatically — no HTTP server or upgrade route is needed.
+## Pages
 
-```ts
-import { WsApp, Message, MessageData, ConnectionId, Connect } from '@moostjs/event-ws'
-import { Controller } from 'moost'
-
-@Controller()
-class ChatController {
-  @Connect()
-  onConnect(@ConnectionId() id: string) {
-    console.log(`Connected: ${id}`)
-  }
-
-  @Message('echo', '/echo')
-  echo(@MessageData() data: unknown) {
-    return data // replies to the client
-  }
-}
-
-new WsApp()
-  .controllers(ChatController)
-  .start(3000)
-```
-
-`WsApp` is a convenience class that extends `Moost` and sets up a standalone `MoostWs` adapter for you. Clients connect to `ws://localhost:3000` and send JSON messages routed by `event` and `path` fields — see the [wire protocol](./protocol) for the message format.
-
-## HTTP-Integrated Mode
-
-The recommended approach for production: create the adapter with `new MoostWs({ httpApp: http.getHttpApp() })` so the WebSocket server shares the HTTP port, and accept connections through an explicit `@Upgrade` route. This gives you full control over which paths accept WebSocket connections and lets you authenticate during the upgrade handshake. See [HTTP Integration](./integration) for the complete setup, upgrade routes, and authentication recipes.
-
-## Connecting a Client
-
-Use [`@wooksjs/ws-client`](./client) for a type-safe client with RPC calls (`call`), fire-and-forget sends (`send`), push listeners (`on`), and automatic reconnection.
-
-## AI Agent Skill
-
-Install the unified Moost AI skill for context-aware assistance in AI coding agents (Claude Code, Cursor, Windsurf, Codex, OpenCode):
-
-```bash
-npx skills add moostjs/moostjs
-```
-
-## What's Next?
-
-- [Handlers](./handlers) — `@Message`, `@Connect`, `@Disconnect` decorators
-- [Routing](./routing) — Event + path routing with parameters
-- [Request Data](./request) — Resolver decorators for message data
-- [Rooms & Broadcasting](./rooms) — Room management and message broadcasting
-- [HTTP Integration](./integration) — Upgrade routes and shared HTTP context
-- [Client](./client) — Full client API reference
-- [Wire Protocol](./protocol) — JSON message format specification
-- [Error Handling](./errors) — Error responses with `WsError`
-- [Testing](./testing) — Unit-testing WebSocket handlers
+- [Quick Start](./quick-start): a chat in the terminal, from an empty folder.
+- [Handlers](./handlers): messages, connect and disconnect.
+- [Routing](./routing): events, paths and parameters.
+- [Message data](./request): what a handler can read.
+- [Rooms and broadcasts](./rooms): send to a group, to everybody, or to one client.
+- [Errors](./errors): refuse a message or a connection.
+- [HTTP integration](./integration): one server for HTTP and WebSocket.
+- [Authentication](./auth): who may connect, and from which page.
+- [Client](./client): connect from a browser or from Node.js.
+- [Several instances](./instances): rooms across more than one process.
+- [Testing](./testing): test a controller with a real client.
+- [API](./api): every export, option and close code.

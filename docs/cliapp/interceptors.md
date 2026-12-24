@@ -1,78 +1,23 @@
-# Interceptors
+# Guards and Errors
 
-Interceptors wrap command execution with cross-cutting logic — guards, logging, error formatting, timing, and more. They work identically to [Moost interceptors](/moost/interceptors) but here we focus on CLI-specific patterns.
+This page shows how to refuse a command, how to change error messages, and which exit code your program returns. How interceptors work in general is explained on the page [Interceptors](/moost/interceptors).
 
-## Quick recap
+## Refuse a command
 
-Interceptors have three lifecycle hooks — `before`, `after`, and `error`. Use the `define*` helpers to create them:
+A guard runs before the handler and before its arguments are read. Throw an error to refuse the command:
 
 ```ts
-import { defineBeforeInterceptor, TInterceptorPriority } from 'moost'
+// src/deploy.controller.ts
+import { Cli, Controller, defineBeforeInterceptor, Intercept, Param } from '@moostjs/event-cli'
+import { TInterceptorPriority } from 'moost'
 
-// Runs before the handler — call reply(value) to skip the handler
-const guard = defineBeforeInterceptor((reply) => {
-  // check something, throw or call reply() to short-circuit
+const needsToken = defineBeforeInterceptor(() => {
+  if (!process.env.DEPLOY_TOKEN) throw new Error('Set DEPLOY_TOKEN first')
 }, TInterceptorPriority.GUARD)
-```
-
-```ts
-import { defineAfterInterceptor } from 'moost'
-
-// Runs after the handler — receives the response
-const logger = defineAfterInterceptor((response) => {
-  console.log('Command returned:', response)
-})
-```
-
-```ts
-import { defineErrorInterceptor } from 'moost'
-
-// Runs on error — receives the error, call reply(value) to recover
-const errorHandler = defineErrorInterceptor((error, reply) => {
-  console.error(`Error: ${error.message}`)
-  reply('')
-})
-```
-
-Or combine all hooks with `defineInterceptor`:
-
-```ts
-import { defineInterceptor, TInterceptorPriority } from 'moost'
-
-const myInterceptor = defineInterceptor({
-  before(reply) { /* ... */ },
-  after(response, reply) { /* ... */ },
-  error(error, reply) { /* ... */ },
-}, TInterceptorPriority.INTERCEPTOR)
-```
-
-::: tip
-See the [Interceptors guide](/moost/interceptors) for the full lifecycle, priority levels, and class-based interceptors.
-:::
-
-## CLI guard example
-
-A guard is a before-interceptor at `GUARD` priority. Throw or call `reply()` to stop execution:
-
-```ts
-import { defineBeforeInterceptor, TInterceptorPriority } from 'moost'
-
-const requireEnvGuard = defineBeforeInterceptor(() => {
-  if (!process.env.CI_TOKEN) {
-    console.error('Error: CI_TOKEN environment variable is required')
-    process.exit(1)
-  }
-}, TInterceptorPriority.GUARD)
-```
-
-Apply it to a specific command:
-
-```ts
-import { Cli, Controller, Intercept, Param } from '@moostjs/event-cli'
 
 @Controller()
 export class DeployController {
-  @Intercept(requireEnvGuard)
+  @Intercept(needsToken)
   @Cli('deploy/:env')
   deploy(@Param('env') env: string) {
     return `Deploying to ${env}...`
@@ -80,106 +25,113 @@ export class DeployController {
 }
 ```
 
-Or to every command in a controller:
+```bash
+$ my-cli deploy production
+ERROR: Set DEPLOY_TOKEN first
+```
+
+- On the class, `@Intercept(needsToken)` guards all its commands. `app.applyGlobalInterceptors(needsToken)` guards the whole app, and then also runs for commands that do not exist.
+- `--help` works without the token, because help is answered before guards run.
+- `defineErrorInterceptor` and `TInterceptorPriority` come from `moost`, not from `@moostjs/event-cli`.
+
+## Exit codes
+
+| What happened | Exit code |
+|---|---|
+| The command returned, or help was shown | 0 |
+| The handler, a guard or a check threw an error, or the handler returned one | 1 |
+| Unknown command, or a missing argument | 1 |
+
+Errors go to `stderr`. For another code, set `process.exitCode`:
 
 ```ts
-@Intercept(requireEnvGuard)
-@Controller('deploy')
-export class DeployController {
-  @Cli('staging')
-  staging() { return 'Deploying to staging...' }
+import { Cli, Controller } from '@moostjs/event-cli'
 
-  @Cli('production')
-  production() { return 'Deploying to production...' }
+@Controller()
+export class CheckController {
+  @Cli('check')
+  check() {
+    const problems = ['README is missing']
+    if (problems.length > 0) process.exitCode = 2
+    return problems
+  }
 }
 ```
 
-## Error handler
+If you throw as well, the code is always 1.
 
-Catch errors and format them for the terminal:
-
-```ts
-import { defineErrorInterceptor, TInterceptorPriority } from 'moost'
-
-const cliErrorHandler = defineErrorInterceptor((error, reply) => {
-  console.error(`Error: ${error.message}`)
-  reply('')
-}, TInterceptorPriority.CATCH_ERROR)
-```
-
-Apply globally so every command benefits:
+## Give all errors your own format
 
 ```ts
+// src/main.ts
 import { CliApp } from '@moostjs/event-cli'
+import { defineErrorInterceptor, TInterceptorPriority } from 'moost'
+import { DeployController } from './deploy.controller'
+
+const errorFormat = defineErrorInterceptor((error, reply) => {
+  console.error(`✖ ${error.message}`)
+  if (process.env.DEBUG) console.error(error.stack)
+  process.exitCode = 1
+  reply(null)
+}, TInterceptorPriority.BEFORE_ALL)
 
 const app = new CliApp()
-app.applyGlobalInterceptors(cliErrorHandler)
-app.controllers(AppController)
-app.useHelp({ name: 'my-cli' })
-app.start()
+app.applyGlobalInterceptors(errorFormat)
+app.controllers(DeployController).useHelp({ name: 'my-cli' }).start()
 ```
 
-## Timing interceptor
-
-Measure how long a command takes using a class-based interceptor with `FOR_EVENT` scope:
-
-```ts
-import { Interceptor, Before, After, TInterceptorPriority } from 'moost'
-
-@Interceptor(TInterceptorPriority.BEFORE_ALL, 'FOR_EVENT')
-class TimingInterceptor {
-  private start = 0
-
-  @Before()
-  recordStart() {
-    this.start = performance.now()
-  }
-
-  @After()
-  logDuration() {
-    const ms = (performance.now() - this.start).toFixed(1)
-    console.log(`Completed in ${ms}ms`)
-  }
-}
-```
-
-Or as a functional interceptor:
-
-```ts
-import { defineInterceptor, TInterceptorPriority } from 'moost'
-
-let start: number
-const timingInterceptor = defineInterceptor({
-  before() {
-    start = performance.now()
-  },
-  after() {
-    const ms = (performance.now() - start).toFixed(1)
-    console.log(`Completed in ${ms}ms`)
-  },
-}, TInterceptorPriority.BEFORE_ALL)
-```
-
-::: tip Why `BEFORE_ALL`?
-Priority defines an onion: `before` hooks run lowest-priority-first, while `after`/`error` hooks run in reverse. `BEFORE_ALL` makes the timing interceptor the outermost layer, so it measures the whole pipeline (other interceptors included). An `AFTER_ALL` timing interceptor would be the innermost layer and measure roughly just the handler.
+::: warning Set the exit code yourself
+`reply()` tells Moost that the error is solved. Without the line `process.exitCode = 1` the program ends with 0, and a CI server takes the failed command for a success.
 :::
 
-## Priority levels
+- `reply(null)` prints nothing. `reply('')` would print an empty line.
+- With the priority `BEFORE_ALL`, the interceptor also sees the refusals of guards, missing arguments and suggestions. With the default priority it sees only errors of the handler and its arguments.
+- To keep the red `ERROR:` and the exit code 1, and change only the text, reply with an error: `reply(new Error('…'))`.
+- The message `Unknown command: …` is not an error of a handler, so no interceptor sees it. You can change it with [`onUnknownCommand`](/cliapp/api#options-of-wooks).
 
-Priorities range from `BEFORE_ALL` (0, outermost) to `AFTER_ALL` (6, innermost) — see the canonical [priority table](/moost/interceptors#key-concepts) in the Moost interceptors guide. CLI-specific notes:
+## Close connections at the end
 
-- `cliHelpInterceptor` runs at `BEFORE_ALL`, so `--help` is handled before any guards run
-- use `GUARD` for env/permission checks and `CATCH_ERROR` for terminal error formatting
+A program ends when nothing is left to do. An open database connection keeps it running for ever. Put the closing into a [`@MoostDispose()` method](/moost/app-dispose) of the service, and shut the app down after each command:
 
-## Applying interceptors
+```ts
+import { Cli, CliApp, Controller } from '@moostjs/event-cli'
+import { defineInterceptor, Injectable, MoostDispose, TInterceptorPriority } from 'moost'
 
-| Scope | How |
-|-------|-----|
-| Single command | `@Intercept(fn)` on the method |
-| All commands in a controller | `@Intercept(fn)` on the class |
-| Every command in the app | `app.applyGlobalInterceptors(fn)` |
+@Injectable()
+class Database {
+  private connection = setInterval(() => {}, 1000) // stands for a real connection
 
-## What's next
+  async countOrders() {
+    return 3
+  }
 
-- [Advanced](./advanced) — manual adapter setup, composables, DI scopes, and multi-adapter patterns
-- [Interceptors guide](/moost/interceptors) — full lifecycle, class-based interceptors, and more
+  @MoostDispose()
+  close() {
+    clearInterval(this.connection)
+  }
+}
+
+@Controller('orders')
+class OrdersController {
+  constructor(private db: Database) {}
+
+  @Cli('count')
+  async count() {
+    return `${await this.db.countOrders()} orders`
+  }
+}
+
+const app = new CliApp()
+const shutdown = defineInterceptor(
+  { after: () => app.dispose(), error: () => app.dispose() },
+  TInterceptorPriority.BEFORE_ALL,
+)
+app.applyGlobalInterceptors(shutdown)
+app.controllers(OrdersController).useHelp({ name: 'my-cli' }).start()
+```
+
+## Next steps
+
+- [After and error hooks](/moost/interceptor-hooks): how several interceptors work together, how to measure time
+- [Test a command](/cliapp/testing): check output and exit code
+- [Validation](/cliapp/options#check-the-input): refuse wrong input

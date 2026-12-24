@@ -1,125 +1,69 @@
-# Spies & Observability
+# Watch Runs
 
-Spies are observer functions that monitor workflow execution in real time. Attach a spy to receive callbacks as steps execute, conditions evaluate, and workflows start or finish. This is useful for logging, timing, metrics, and audit trails.
-
-## Attaching a Spy
-
-Call `attachSpy` on the `MoostWf` instance. It returns a detach function:
+A spy is a function that Moost calls at each event of a run: a step is done, a condition was checked, a run stops. Use it to log, to measure time or to keep a record.
 
 ```ts
 import { MoostWf } from '@moostjs/event-wf'
 
 const wf = new MoostWf()
 
-const detach = wf.attachSpy((event, eventOutput, flowOutput, ms) => { // [!code focus]
-  console.log(`[${event}] step=${flowOutput.stepId} (${ms}ms)`)
+const stop = wf.attachSpy((event, output, flow, ms) => {
+  if (event === 'step') console.log(`${flow.stepId} took ${ms} ms`)
+  if (event === 'error') console.log(`${flow.stepId} failed: ${output}`)
 })
 
-// ... run workflows ...
-
-detach() // stop observing // [!code focus]
+// later, when you no longer need it
+stop()
 ```
 
-## Spy Callback Signature
+A spy sees all runs of this `MoostWf`. `wf.detachSpy(fn)` removes it too.
 
-The spy function receives four arguments:
+## The arguments
 
-```ts
-type TWorkflowSpy<T, I, IR> = (
-  event: string,
-  eventOutput: string | undefined | { fn: string | Function, result: boolean },
-  flowOutput: TFlowSpyData<T, IR>,
-  ms?: number,
-) => void
-```
+| Argument | What it is |
+|---|---|
+| `event` | The name of the event, see below. |
+| `output` | Depends on the event: an id, an error message, or `{ fn, result }` for a condition. |
+| `flow` | The run at this moment: `state` (with `schemaId` and `context`), `stepId`, `finished`, and `inputRequired`, `error`, `errorList`, `expires` if they are set. |
+| `ms` | How long the step or the condition took. Only for `step` and the `eval-…` events. |
 
-| Argument | Description |
-|----------|-------------|
-| `event` | Event name (e.g., `'step'`, `'workflow-start'`, `'eval-condition-fn'`) |
-| `eventOutput` | Event-specific data — step ID for steps, condition result for conditions, schema ID for workflow/resume lifecycle events |
-| `flowOutput` | Current workflow snapshot (`state`, `finished`, `stepId`, `inputRequired?`, `interrupt?`, `error?`) — unlike `TFlowOutput`, it has no `resume`/`retry` functions |
-| `ms` | Duration of the individual step execution or condition evaluation — present only on `'step'` and `'eval-*'` events |
+## The events
 
-## Spy Events
+| Event | When | `output` |
+|---|---|---|
+| `workflow-start` | `start()` begins | workflow id |
+| `workflow-end` | the run finished | workflow id |
+| `workflow-interrupt` | the run waits, or a step threw `StepRetriableError` | workflow id |
+| `resume-start`, `resume-end`, `resume-interrupt` | the same for `resume()` | workflow id |
+| `step` | a step returned, also when it asks for input | step id |
+| `error` | a step or a condition threw an ordinary error, and the run fails | error message |
+| `eval-condition-fn` | a `condition` was checked | `{ fn, result }` |
+| `eval-while-cond` | a `while` was checked | `{ fn, result }` |
+| `eval-break-fn`, `eval-continue-fn` | a `break` or `continue` was checked | `{ fn, result }` |
+| `subflow-start`, `subflow-end`, `subflow-interrupt` | a group of `steps` begins, ends or stops | empty string |
 
-| Event | When it fires | `eventOutput` |
-|-------|--------------|---------------|
-| `'workflow-start'` | Fresh workflow run begins (`start()`) | Schema ID (string) |
-| `'workflow-end'` | Fresh run completes normally | Schema ID (string) |
-| `'workflow-interrupt'` | Fresh run pauses (input required or retriable error) | Schema ID (string) |
-| `'resume-start'` | Resumed run begins (`resume()` / `result.resume()`) | Schema ID (string) |
-| `'resume-end'` | Resumed run completes normally | Schema ID (string) |
-| `'resume-interrupt'` | Resumed run pauses | Schema ID (string) |
-| `'subflow-start'` | Nested sub-workflow begins | `''` (empty string) |
-| `'subflow-end'` | Nested sub-workflow completes | `''` (empty string) |
-| `'subflow-interrupt'` | Nested sub-workflow pauses | `''` (empty string) |
-| `'step'` | A step finishes executing | Step ID (string) |
-| `'eval-condition-fn'` | A step condition is evaluated | `{ fn, result: boolean }` |
-| `'eval-while-cond'` | A `while` loop condition is evaluated | `{ fn, result: boolean }` |
-| `'eval-break-fn'` | A `break` condition is evaluated | `{ fn, result: boolean }` |
-| `'eval-continue-fn'` | A `continue` condition is evaluated | `{ fn, result: boolean }` |
-| `'error'` | A step throws a non-retriable error (the run then rejects) | Error message (string) |
+What is easy to miss:
 
-::: warning Resumed runs use the `resume-*` events
-A resumed workflow emits `resume-start` / `resume-end` / `resume-interrupt`, **not** `workflow-*`. Code that filters only on `'workflow-interrupt'` misses every pause that happens during a resume.
-:::
+- **A step that throws has no `step` event.** An ordinary error gives `error`. A `StepRetriableError` gives only `workflow-interrupt` or `resume-interrupt`, with `flow.error` set.
+- **`error` comes once per level.** An error in a step inside one group is reported twice: by the group and by the workflow.
+- **A resumed run has its own events.** If you count waiting runs by `workflow-interrupt` alone, you miss those that wait a second time.
 
-## Practical Examples
-
-### Step Timing Logger
+## Keep a record
 
 ```ts
-wf.attachSpy((event, eventOutput, flowOutput, ms) => {
-  if (event === 'step') {
-    console.log(`Step "${flowOutput.stepId}" completed in ${ms}ms`)
+const log: unknown[] = []
+const failedOrWaiting = new Set(['workflow-interrupt', 'resume-interrupt', 'error'])
+
+wf.attachSpy((event, output, flow) => {
+  if (event === 'step' || failedOrWaiting.has(event)) {
+    const error = event === 'error' ? output : flow.error?.message
+    log.push({ event, step: flow.stepId, error, at: Date.now() })
   }
 })
 ```
 
-### Audit Trail
+A spy is called in the middle of the run, and the run goes on when it returns. So keep it short. The run does not wait for a promise: writes to a database may still be open when the run is over. If a spy throws, the error is logged and the run goes on. An `async` spy has to catch its own errors.
 
-```ts
-const auditLog: Array<{ event: string, stepId: string, timestamp: number }> = []
+`flow.state.context` is the real context, not a copy. Do not change it, and do not log it whole if it holds personal data.
 
-wf.attachSpy((event, _output, flowOutput) => {
-  auditLog.push({
-    event,
-    stepId: flowOutput.stepId,
-    timestamp: Date.now(),
-  })
-})
-
-// After workflow completes:
-await saveAuditLog(auditLog)
-```
-
-### Condition Debugging
-
-```ts
-wf.attachSpy((event, eventOutput) => {
-  if (typeof eventOutput === 'object' && eventOutput && 'result' in eventOutput) {
-    const condStr = typeof eventOutput.fn === 'string'
-      ? eventOutput.fn
-      : eventOutput.fn.toString()
-    console.log(`${event}: ${condStr} => ${eventOutput.result}`)
-  }
-})
-```
-
-## Detaching Spies
-
-You can detach a spy in two ways:
-
-```ts
-// Option 1: Use the returned detach function
-const detach = wf.attachSpy(mySpy)
-detach()
-
-// Option 2: Pass the same function to detachSpy
-wf.attachSpy(mySpy)
-wf.detachSpy(mySpy)
-```
-
-::: info
-Spies are called synchronously during workflow execution. Keep spy callbacks lightweight to avoid slowing down your workflows. For heavy processing (database writes, API calls), buffer events and process them asynchronously.
-:::
+For traces and metrics, use [OpenTelemetry](/otel/).

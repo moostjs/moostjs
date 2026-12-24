@@ -1,183 +1,173 @@
-# Guards & Authorization
+# Guards and Roles
 
-Guards are interceptors that control access to handlers. While [Authentication](./auth) covers *who* the user is, guards decide *what* they're allowed to do.
+[Authentication](./auth) finds out who the user is. A guard decides what this user may do. It is an [interceptor](/moost/interceptors) that runs before the handler and throws to refuse the request.
 
-::: tip
-For credential extraction (bearer tokens, basic auth, API keys), use the dedicated [Authentication](./auth) system. The patterns below are for **authorization** — checking roles, permissions, and policies after the user is identified.
-:::
+The examples use `useUser()`, `signInWith()` and `tokenGuard` from the [authentication page](./auth#_1-check-the-token-remember-the-user).
 
-## Basic guard
-
-A guard is a before-interceptor with `GUARD` priority that throws on unauthorized access:
+## Require a role
 
 ```ts
-import { defineBeforeInterceptor, TInterceptorPriority } from 'moost'
+// src/require-role.ts
 import { HttpError } from '@moostjs/event-http'
+import { defineBeforeInterceptor, Intercept, TInterceptorPriority } from 'moost'
+import { useUser } from './auth'
 
-const adminGuard = defineBeforeInterceptor(() => {
-    const user = getCurrentUser() // your auth logic
-    if (!user?.isAdmin) {
-        throw new HttpError(403, 'Admin access required')
+export const RequireRole = (role: string) =>
+  Intercept(
+    defineBeforeInterceptor(() => {
+      if (!useUser().roles.includes(role)) {
+        throw new HttpError(403, `Role "${role}" required`)
+      }
+    }, TInterceptorPriority.AFTER_GUARD),
+  )
+```
+
+`Intercept(…)` turns the guard into a decorator for controllers and methods:
+
+```ts
+// src/articles.controller.ts
+import { Authenticate, Delete, Get } from '@moostjs/event-http'
+import { Controller, Param } from 'moost'
+import { tokenGuard } from './auth'
+import { RequireRole } from './require-role'
+
+@Authenticate(tokenGuard)
+@Controller('articles')
+export class ArticlesController {
+  @Get('')
+  list() {
+    return [{ id: 1 }] // every signed-in user
+  }
+
+  @RequireRole('admin')
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return { deleted: id } // admins only
+  }
+}
+```
+
+```bash
+curl -X DELETE http://localhost:3000/articles/1 -H 'authorization: Bearer token-ann'
+# 200 {"deleted":"1"}
+
+curl -X DELETE http://localhost:3000/articles/1 -H 'authorization: Bearer token-bob'
+# 403 {"statusCode":403,"message":"Role \"admin\" required","error":"Forbidden"}
+```
+
+::: tip Why `AFTER_GUARD`
+Authentication runs with the priority `GUARD`. With `AFTER_GUARD` the role is always checked after it, however you order the decorators. Two interceptors with the same priority run in the order in which they are written, the controller's first.
+:::
+
+Permissions instead of roles work the same way: compare with a list of permissions.
+
+## Guards add up
+
+Guards of the controller and of the method **all** run. `@RequireRole('editor')` on the controller and `@RequireRole('admin')` on a method ask for both roles. A method cannot loosen what its controller demands: move it to another controller instead.
+
+## Look at the request
+
+A guard can read what the route is about, for example who owns the order. `useRouteParams()` gives the route parameters:
+
+```ts
+import { HttpError } from '@moostjs/event-http'
+import { useRouteParams } from '@wooksjs/event-http'
+import { Before, Injectable, Interceptor, TInterceptorPriority } from 'moost'
+import { useUser } from './auth'
+
+@Injectable()
+export class Orders {
+  async ownerOf(id: string) {
+    return id === '1' ? 'u1' : 'u2'
+  }
+}
+
+@Interceptor(TInterceptorPriority.AFTER_GUARD)
+export class OwnOrderGuard {
+  constructor(private readonly orders: Orders) {}
+
+  @Before()
+  async check() {
+    const id = String(useRouteParams().get('id'))
+    if ((await this.orders.ownerOf(id)) !== useUser().id) {
+      throw new HttpError(404, 'No such order')
     }
+  }
+}
+```
+
+As a class, the guard gets its services injected. Put it on a route with `@Intercept(OwnOrderGuard)`.
+
+The guard runs before the parameters of the handler are read and validated. It sees the raw values.
+
+## Protect the whole app, with public routes
+
+A global interceptor runs for every route. Let it skip the routes that carry a mark of your own:
+
+```ts
+// src/global-auth.ts
+import { extractTransports } from '@moostjs/event-http'
+import {
+  defineBeforeInterceptor,
+  getMoostMate,
+  TInterceptorPriority,
+  useControllerContext,
+} from 'moost'
+import { signInWith } from './auth'
+
+interface PublicMark {
+  isPublic?: boolean
+}
+
+/** Marks a controller or a method that needs no sign-in. */
+export const Public = () => getMoostMate<PublicMark, PublicMark>().decorate('isPublic', true)
+
+export const globalAuth = defineBeforeInterceptor(() => {
+  const { getMethodMeta, getControllerMeta } = useControllerContext()
+  if (getMethodMeta<PublicMark>()?.isPublic || getControllerMeta<PublicMark>()?.isPublic) return
+  return signInWith(extractTransports({ bearer: {} }).bearer)
 }, TInterceptorPriority.GUARD)
 ```
 
-Apply with `@Intercept`:
-
 ```ts
-import { Intercept, Controller } from 'moost'
-import { Get } from '@moostjs/event-http'
+// src/main.ts
+import { Get, MoostHttp } from '@moostjs/event-http'
+import { Controller, Moost } from 'moost'
+import { CurrentUser } from './auth'
+import type { User } from './auth'
+import { globalAuth, Public } from './global-auth'
 
-@Intercept(adminGuard)
-@Controller('admin')
-export class AdminController {
-    @Get('dashboard')
-    dashboard() { return { stats: '...' } }
-}
-```
+@Controller()
+export class AppController {
+  @Public()
+  @Get('health')
+  health() {
+    return 'ok'
+  }
 
-## Guard decorator
-
-Turn the interceptor into a reusable decorator:
-
-```ts
-import { Intercept } from 'moost'
-
-const AdminOnly = Intercept(adminGuard)
-
-@AdminOnly
-@Controller('admin')
-export class AdminController { /* ... */ }
-```
-
-## Role-based guard
-
-Create a decorator factory that accepts a role:
-
-```ts
-import { Intercept, defineBeforeInterceptor, TInterceptorPriority } from 'moost'
-import { HttpError } from '@moostjs/event-http'
-
-const RequireRole = (role: string) => {
-    const fn = defineBeforeInterceptor(() => {
-        const user = getCurrentUser()
-        if (!user?.roles.includes(role)) {
-            throw new HttpError(403, `Role "${role}" required`)
-        }
-    }, TInterceptorPriority.GUARD)
-    return Intercept(fn)
-}
-```
-
-Usage:
-
-```ts
-@RequireRole('editor')
-@Controller('articles')
-export class ArticleController {
-    @Get('')
-    list() { /* editors only */ }
-
-    @RequireRole('admin')
-    @Delete(':id')
-    remove() { /* requires BOTH roles: editor AND admin */ }
-}
-```
-
-::: warning Guards are additive
-Controller-level and method-level guards are **merged, not overridden** — every guard in the chain runs. `remove()` above requires the `editor` role (from the controller) *and* the `admin` role (from the method). To make a route require a different role than its controller, move it to a controller without the class-level guard.
-
-The same applies across `extends`: an `@Inherit()` subclass that adds a guard runs it *together with* the base class's guards and interceptors ([details](/moost/meta/inherit#interceptors-and-pipes-add-up)).
-:::
-
-## Permission-based guard
-
-Check specific permissions instead of roles:
-
-```ts
-const RequirePermission = (...permissions: string[]) => {
-    const fn = defineBeforeInterceptor(() => {
-        const user = getCurrentUser()
-        const missing = permissions.filter(p => !user?.permissions.includes(p))
-        if (missing.length > 0) {
-            throw new HttpError(403, `Missing permissions: ${missing.join(', ')}`)
-        }
-    }, TInterceptorPriority.GUARD)
-    return Intercept(fn)
+  @Get('me')
+  me(@CurrentUser() user: User) {
+    return user.name
+  }
 }
 
-@Controller('users')
-export class UserController {
-    @RequirePermission('users:read')
-    @Get('')
-    list() { /* ... */ }
-
-    @RequirePermission('users:write')
-    @Post('')
-    create() { /* ... */ }
-
-    @RequirePermission('users:write', 'users:delete')
-    @Delete(':id')
-    remove() { /* ... */ }
-}
-```
-
-## Class-based guard with DI
-
-When your guard needs services from the DI container:
-
-```ts
-import { Interceptor, Before, TInterceptorPriority } from 'moost'
-import { HttpError } from '@moostjs/event-http'
-
-@Interceptor(TInterceptorPriority.GUARD)
-export class PermissionGuard {
-    constructor(private permissionService: PermissionService) {}
-
-    @Before()
-    check() {
-        if (!this.permissionService.check()) {
-            throw new HttpError(403)
-        }
-    }
-}
-```
-
-Apply it the same way:
-
-```ts
-@Intercept(PermissionGuard)
-@Controller('admin')
-export class AdminController { /* ... */ }
-```
-
-## Combining authentication + authorization
-
-A common pattern is to stack auth and guard decorators:
-
-```ts
-@Authenticate(jwtGuard)        // step 1: extract and verify credentials
-@RequireRole('admin')          // step 2: check authorization
-@Controller('admin')
-export class AdminController {
-    @Get('dashboard')
-    dashboard() { /* authenticated + admin role */ }
-
-    @RequirePermission('analytics:view')
-    @Get('analytics')
-    analytics() { /* authenticated + admin + analytics permission */ }
-}
-```
-
-Authentication runs at `GUARD` priority. Custom guards also run at `GUARD` priority. Within the same priority, interceptors run in the order they're declared (outermost decorator first).
-
-## Applying guards globally
-
-Protect the entire application:
-
-```ts
 const app = new Moost()
-app.applyGlobalInterceptors(adminGuard)
+const http = app.adapter(new MoostHttp())
+app.applyGlobalInterceptors(globalAuth)
+await app.registerControllers(AppController).init()
+await http.listen(3000)
 ```
 
-There is no built-in way to exempt individual routes from a global guard — guards stack, they never replace each other. For per-controller or per-handler exceptions, write the guard so it decides internally whether to enforce, e.g. by consulting route info (`useRequest().url`) or custom metadata set by a marker decorator.
+`/health` answers everybody, `/me` answers `401` without a token. A route that you forget to mark is protected, which is the safe way round.
+
+- `extractTransports` reads the credentials, with the [same declarations](./auth#where-the-credentials-come-from) as `defineAuthGuard`. If there are none, it throws the `401`.
+- An unknown address gets `401` too, unless the user is signed in. Then it is a `404`.
+- A preflight request of a browser carries no credentials. Answer it before this guard, as shown in [CORS](./headers#cors).
+- Global interceptors also run for the other events of the app: WebSocket messages, CLI commands, workflow steps. If you have them, let this guard return early when `current().get(eventTypeKey) !== httpKind.name` (`current` and `eventTypeKey` from `moost`, `httpKind` from `@moostjs/event-http`), and protect those events on their own.
+- [Swagger](/swagger/security#global-security) does not see a global guard. Declare it there.
+
+## Next steps
+
+- [Interceptors](/moost/interceptors): priorities and the order of everything
+- [Your own decorators](/moost/custom-decorators)
+- Roles and permissions with rules in the database: [Aooth](https://aooth.moost.org)

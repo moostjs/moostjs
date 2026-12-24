@@ -1,35 +1,77 @@
 # Circular Dependencies
 
-Circular dependencies occur when two classes depend on each other, creating a loop in the dependency graph. While refactoring to eliminate the cycle is preferred, Moost provides `@Circular()` to handle cases where it's unavoidable.
-
-## @Circular
-
-The `@Circular()` decorator takes a callback that returns the class constructor, deferring resolution until after both classes are defined:
+Two classes that ask for each other form a circle: Moost would need the first to create the second, and the second to create the first. `@Circular()` solves this. Put it on both arguments:
 
 ```ts
-import { Injectable, Circular } from 'moost'
+// orders.service.ts
+import { Circular, Injectable } from 'moost'
+import { CustomersService } from './customers.service'
 
 @Injectable()
-class ServiceA {
-  constructor(@Circular(() => ServiceB) private b: ServiceB) {}
-}
+export class OrdersService {
+  constructor(@Circular(() => CustomersService) private customers: CustomersService) {}
 
-@Injectable()
-class ServiceB {
-  constructor(@Circular(() => ServiceA) private a: ServiceA) {}
+  countFor(customer: string) {
+    return customer === 'ann' ? 2 : 0
+  }
+
+  label(customer: string) {
+    return `Order of ${this.customers.nameOf(customer)}`
+  }
 }
 ```
 
-The callback `() => ServiceB` breaks the reference cycle — at decoration time, `ServiceB` may not yet be defined, but by the time Moost resolves the dependency, the callback returns the actual class.
+```ts
+// customers.service.ts
+import { Circular, Injectable } from 'moost'
+import { OrdersService } from './orders.service'
 
-## Limitations
+@Injectable()
+export class CustomersService {
+  constructor(@Circular(() => OrdersService) private orders: OrdersService) {}
 
-Dependencies involved in a circular relationship are **not fully available inside constructors**. During construction Moost registers an empty placeholder object (sharing the class prototype) and fills in its properties only after both instances are built — until then the placeholder's properties are simply `undefined`. Access circular dependencies in handler methods or lifecycle hooks, not in `constructor` bodies.
+  nameOf(customer: string) {
+    return customer.toUpperCase()
+  }
 
-## When to Refactor Instead
+  summary(customer: string) {
+    return `${this.nameOf(customer)}: ${this.orders.countFor(customer)} orders`
+  }
+}
+```
 
-`@Circular` is an escape hatch. Prefer breaking cycles by:
+The function `() => CustomersService` is called later, when both files are loaded.
 
-- **Extracting shared logic** into a third service both depend on
-- **Depending on abstractions** rather than concrete classes
-- **Reorganizing responsibilities** so the dependency flows one way
+::: warning Do not use the other class in the constructor
+While the constructor runs, the other instance may not be ready: its properties are missing. Use it in methods.
+:::
+
+## The app does not start
+
+**`Cannot access 'CustomersService' before initialization`** comes from JavaScript, not from Moost. TypeScript writes the type of each argument into the compiled code, and at that moment the class does not exist yet. The files above work with Vite. You get the error when both classes are in one file, and with a build by plain `tsc` or Rolldown.
+
+Hide the type behind an alias, and it works everywhere:
+
+```ts
+import { Circular, Injectable } from 'moost'
+import { CustomersService } from './customers.service'
+
+type Later<T> = T
+
+@Injectable()
+export class OrdersService {
+  constructor(@Circular(() => CustomersService) private customers: Later<CustomersService>) {}
+}
+```
+
+**`has no emitted design type`, `has type Object` or `Class is not Injectable`** for a class that has `@Injectable()` usually means that there is a circle without `@Circular()`.
+
+## Better: remove the circle
+
+- Move what both classes need into a third class, and let both ask for that one. Here, `countFor()` could be in an `OrderCounts` class.
+- Let one class get what it needs as an argument of the method.
+
+## Next steps
+
+- [Dependency injection](/moost/di/)
+- [Error messages](/moost/di/#error-messages) and what they mean

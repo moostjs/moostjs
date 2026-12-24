@@ -1,209 +1,208 @@
 # Authentication
 
-Moost provides a declarative auth guard system that handles credential extraction from HTTP requests. Auth guards declare which **transports** they accept (bearer token, basic credentials, API key, cookie) and receive the extracted values in a handler function.
+An authentication guard takes the credentials out of the request, checks them, and remembers who the user is. Your handlers and services then ask for the user.
 
-Auth guards also integrate with `@moostjs/swagger` for automatic security scheme documentation.
+This page builds that in three steps. You need the finished thing instead, with sign-in, sessions, passwords, second factor, roles? See [Aooth](https://aooth.moost.org): it is built on the guards shown here.
 
-::: tip Need a batteries-included auth + authorization stack?
-This page covers the **primitives** for wiring custom auth into Moost. If you'd rather not assemble the stack yourself — passwords, MFA (TOTP, backup codes), JWT / session tokens with refresh rotation, magic links, password reset, invite workflows, and resource/action-level RBAC with row-level scopes — see [**aooth.moost.org**](https://aooth.moost.org). The `@aooth/*` packages ship as ready-to-mount Moost controllers, interceptors, and `.as`-driven workflows on top of the guard primitives below.
-:::
+## 1. Check the token, remember the user
 
-## Functional auth guards
+```ts
+// src/auth.ts
+import { defineAuthGuard, HttpError } from '@moostjs/event-http'
+import { current, key, Resolve } from 'moost'
 
-Use `defineAuthGuard()` for straightforward, standalone guards:
+export interface User {
+  id: string
+  name: string
+  roles: string[]
+}
+
+// Replace this with your own check: a session in the database, a JWT library, …
+const tokens: Record<string, User> = {
+  'token-ann': { id: 'u1', name: 'Ann', roles: ['admin'] },
+  'token-bob': { id: 'u2', name: 'Bob', roles: ['editor'] },
+}
+async function findUser(token: string): Promise<User | undefined> {
+  return tokens[token]
+}
+
+// A place in the current request that holds the user
+const userKey = key<User>('app.user')
+
+export async function signInWith(token: string) {
+  const user = await findUser(token)
+  if (!user) throw new HttpError(401, 'Invalid token')
+  current().set(userKey, user)
+}
+
+export const tokenGuard = defineAuthGuard({ bearer: {} }, ({ bearer }) => signInWith(bearer))
+
+/** The signed-in user. For handlers, services and other guards. */
+export function useUser(): User {
+  const request = current()
+  if (!request.has(userKey)) throw new HttpError(401, 'Not signed in')
+  return request.get(userKey)
+}
+
+/** The same as a parameter of a handler. */
+export const CurrentUser = () => Resolve(() => useUser(), 'user')
+```
+
+`current()` is the request that is being handled. Each request has its own values, so two users at the same time do not mix. `key<User>('app.user')` is the typed name of one such value.
+
+## 2. Protect routes
+
+`@Authenticate` on a controller protects all of its routes. On a single method, it protects only that one.
+
+```ts
+// src/orders.controller.ts
+import { Authenticate, Get } from '@moostjs/event-http'
+import { Controller } from 'moost'
+import { CurrentUser, tokenGuard } from './auth'
+import type { User } from './auth'
+import { OrdersService } from './orders.service'
+
+@Authenticate(tokenGuard)
+@Controller('orders')
+export class OrdersController {
+  constructor(private readonly orders: OrdersService) {}
+
+  @Get('')
+  list() {
+    return this.orders.listMine()
+  }
+
+  @Get('owner')
+  owner(@CurrentUser() user: User) {
+    return { id: user.id, name: user.name }
+  }
+}
+```
+
+## 3. Use the user anywhere
+
+A service does not need the user as an argument. `useUser()` works in everything that the request calls:
+
+```ts
+// src/orders.service.ts
+import { Injectable } from 'moost'
+import { useUser } from './auth'
+
+const orders = [
+  { id: 1, product: 'Desk lamp', owner: 'u1' },
+  { id: 2, product: 'Chair', owner: 'u2' },
+]
+
+@Injectable()
+export class OrdersService {
+  listMine() {
+    const user = useUser()
+    return orders.filter((order) => order.owner === user.id)
+  }
+}
+```
+
+Try it:
+
+```bash
+curl http://localhost:3000/orders
+# 401 {"statusCode":401,"message":"No authentication credentials provided","error":"Unauthorized"}
+
+curl http://localhost:3000/orders -H 'authorization: Bearer wrong'
+# 401 {"statusCode":401,"message":"Invalid token","error":"Unauthorized"}
+
+curl http://localhost:3000/orders -H 'authorization: Bearer token-ann'
+# 200 [{"id":1,"product":"Desk lamp","owner":"u1"}]
+
+curl http://localhost:3000/orders/owner -H 'authorization: Bearer token-bob'
+# 200 {"id":"u2","name":"Bob"}
+```
+
+What a user *may* do is the next question: [Guards and roles](./guards). There you also find how to protect the whole app and leave a few routes public.
+
+## Where the credentials come from
+
+The first argument of `defineAuthGuard` says where to look:
+
+| Declare | Reads | Your function gets |
+|---|---|---|
+| `{ bearer: {} }` | `Authorization: Bearer …` | `bearer`: the token, without `Bearer` |
+| `{ basic: {} }` | `Authorization: Basic …` | `basic`: `{ username, password }` |
+| `{ cookie: { name: 'session' } }` | that cookie | `cookie`: its value |
+| `{ apiKey: { name: 'x-api-key', in: 'header' } }` | that header | `apiKey`: its value |
+| `{ apiKey: { name: 'key', in: 'query' } }` | that query parameter | `apiKey`: its value |
+| `{ apiKey: { name: 'key', in: 'cookie' } }` | that cookie | `apiKey`: its value |
+
+If none of them is in the request, the answer is `401 No authentication credentials provided`, and your function does not run.
+
+You can declare several. One of them is enough, so each value may be `undefined`:
 
 ```ts
 import { defineAuthGuard, HttpError } from '@moostjs/event-http'
+import { signInWith } from './auth'
 
-const jwtGuard = defineAuthGuard(
-    { bearer: { format: 'JWT' } },
-    (transports) => {
-        const token = transports.bearer // raw token, no "Bearer " prefix
-        const user = verifyJwt(token)
-        if (!user) {
-            throw new HttpError(401, 'Invalid token')
-        }
-    },
+export const tokenOrCookieGuard = defineAuthGuard(
+  { bearer: {}, cookie: { name: 'session' } },
+  ({ bearer, cookie }) => {
+    const token = bearer ?? cookie
+    if (!token) throw new HttpError(401)
+    return signInWith(token)
+  },
 )
 ```
 
-The first argument declares the transports (what credentials to extract). The second is your verification logic.
+::: warning Cookies
+A browser sends a cookie by itself, also when another site starts the request. Set session cookies with `httpOnly`, `secure` and `sameSite: 'Lax'` (or `'Strict'`), and change data only in `POST`, `PUT`, `PATCH` and `DELETE` routes.
+:::
 
-### Applying auth guards
+A guard function returns nothing. If it returns a value, that value is sent as the response and the handler does not run.
 
-Use `@Authenticate` at the controller or handler level:
+## A guard with injected services
 
-```ts
-import { Authenticate, Get } from '@moostjs/event-http'
-import { Controller } from 'moost'
-
-@Authenticate(jwtGuard)
-@Controller('users')
-export class UsersController {
-    @Get('')
-    list() { /* all handlers require bearer auth */ }
-
-    @Get(':id')
-    find() { /* inherited from controller */ }
-}
-```
-
-Apply at the handler level for specific endpoints:
-
-```ts
-@Controller('products')
-export class ProductsController {
-    @Get('')
-    list() { /* public */ }
-
-    @Authenticate(jwtGuard)
-    @Post('')
-    create() { /* requires auth */ }
-}
-```
-
-## Transport types
-
-### Bearer token
-
-Extracts from `Authorization: Bearer <token>`:
-
-```ts
-defineAuthGuard(
-    { bearer: { format: 'JWT', description: 'JWT access token' } },
-    (transports) => {
-        transports.bearer // string — raw token without "Bearer " prefix
-    },
-)
-```
-
-### Basic authentication
-
-Extracts from `Authorization: Basic <base64>`:
-
-```ts
-defineAuthGuard(
-    { basic: { description: 'Admin credentials' } },
-    (transports) => {
-        transports.basic.username // string
-        transports.basic.password // string
-    },
-)
-```
-
-### API key
-
-Extracts a key from a header, query parameter, or cookie:
-
-```ts
-// From a header
-defineAuthGuard(
-    { apiKey: { name: 'X-API-Key', in: 'header' } },
-    (transports) => {
-        transports.apiKey // string
-    },
-)
-
-// From a query parameter
-defineAuthGuard(
-    { apiKey: { name: 'api_key', in: 'query' } },
-    (transports) => {
-        transports.apiKey // string
-    },
-)
-
-// From a cookie
-defineAuthGuard(
-    { apiKey: { name: 'api_key', in: 'cookie' } },
-    (transports) => {
-        transports.apiKey // string
-    },
-)
-```
-
-### Cookie
-
-Extracts a value from a named cookie:
-
-```ts
-defineAuthGuard(
-    { cookie: { name: 'session_token' } },
-    (transports) => {
-        transports.cookie // string
-    },
-)
-```
-
-## Class-based auth guards
-
-Use the `AuthGuard` base class when you need dependency injection:
+When the check needs a service, write the guard as a class:
 
 ```ts
 import { AuthGuard, HttpError } from '@moostjs/event-http'
 import { Inherit, Injectable } from 'moost'
 
+@Injectable()
+export class ApiKeys {
+  isValid(key: string) {
+    return key === 'k1'
+  }
+}
+
 @Inherit()
 @Injectable()
-export class JwtGuard extends AuthGuard<{ bearer: { format: 'JWT' } }> {
-    static transports = { bearer: { format: 'JWT' } } as const
+export class ApiKeyGuard extends AuthGuard<{ apiKey: { name: string; in: 'header' } }> {
+  static transports = { apiKey: { name: 'x-api-key', in: 'header' } } as const
 
-    constructor(private userService: UserService) {
-        super()
-    }
+  constructor(private readonly keys: ApiKeys) {
+    super()
+  }
 
-    handle(transports: { bearer: string }) {
-        const user = this.userService.verifyToken(transports.bearer)
-        if (!user) {
-            throw new HttpError(401, 'Invalid token')
-        }
-    }
+  handle({ apiKey }: { apiKey: string }) {
+    if (!this.keys.isValid(apiKey)) throw new HttpError(401, 'Unknown API key')
+  }
 }
 ```
 
-Key points:
-- Extend `AuthGuard<T>` with your transport declaration as the generic
-- Set `static transports` to match (read at runtime)
-- Implement `handle(transports)` with your verification logic
-- Add `@Inherit()`: the subclass takes over the hook and priority of `AuthGuard`; without it `init()` throws
-- Use `@Injectable()` for constructor injection
+- Use it the same way: `@Authenticate(ApiKeyGuard)`.
+- `static transports` is what the guard reads at runtime. The type argument only gives you the types.
+- `@Inherit()` is needed. Without it, the app does not start.
 
-Apply identically:
+## Several guards on one route
 
-```ts
-@Authenticate(JwtGuard)
-@Controller('users')
-export class UsersController { /* ... */ }
-```
+A guard on the controller and one on the method **both** run, and the request must pass both. A method cannot replace the guard of its controller. For another guard on one route, put guards on the methods only.
 
-## Stacking guards
+The same is true for a [base class](/moost/subclassing): with `@Inherit()`, its guards run together with your own.
 
-When `@Authenticate` is applied at both controller and handler level, **both guards run** — they are merged, not overridden. The request must satisfy every guard in the chain:
+## In Swagger
 
-```ts
-@Authenticate(apiKeyGuard)
-@Controller('products')
-export class ProductsController {
-    @Get('')
-    list() { /* requires API key */ }
+[Swagger](/swagger/security) reads the guards and documents them, with a `format` and a `description` if you give them: `{ bearer: { format: 'JWT', description: 'Access token' } }`. If both the controller and the method have a guard, the document says that a request needs both.
 
-    @Authenticate(basicGuard)
-    @Post('')
-    create() { /* requires API key AND basic credentials */ }
-}
-```
+## Next steps
 
-To use a *different* guard for one endpoint, don't apply `@Authenticate` at the controller level — apply the right guard on each handler instead.
-
-Guards also add up across `extends`: an `@Inherit()` subclass with its own `@Authenticate` runs it together with the base class's guards and interceptors, so a base controller's error mapping keeps working ([details](/moost/meta/inherit#interceptors-and-pipes-add-up)).
-
-::: info
-The generated OpenAPI spec is the one place where handler-level wins: when a handler declares its own `@Authenticate`, only its transports appear as the operation's security requirement. This affects documentation only, not runtime enforcement.
-:::
-
-## Credential extraction
-
-When the guard runs, it inspects the request for the declared transports. If **none** of the declared credentials are present, it throws `HttpError(401, 'No authentication credentials provided')` before your handler is called.
-
-## Swagger integration
-
-Auth guards are automatically documented in the OpenAPI spec. Transport declarations map directly to OpenAPI security schemes. See [Swagger Security](/swagger/security) for fine-grained control with `@SwaggerPublic()` and `@SwaggerSecurity()`.
+- [Guards and roles](./guards)
+- [CORS and security headers](./headers)
+- [Errors](./errors)

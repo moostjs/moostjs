@@ -1,153 +1,162 @@
 # Steps
 
-Steps are the building blocks of a workflow. Each step is a controller method decorated with `@Step` that handles one unit of work. Steps read and write to the shared context, can receive input, and can signal that the workflow should pause.
-
-## Defining a Step
-
-Decorate a controller method with `@Step('id')`. The string is the step ID used in workflow schemas:
+A step is one piece of work in a workflow: a controller method with `@Step`. The [schema](./schemas) says when it runs.
 
 ```ts
-import { Step, WorkflowParam } from '@moostjs/event-wf'
 import { Controller } from 'moost'
+import { Step, Workflow, WorkflowParam, WorkflowSchema } from '@moostjs/event-wf'
 
-@Controller()
-export class ApprovalController {
-  @Step('review') // [!code focus]
-  review(@WorkflowParam('context') ctx: TApprovalContext) {
-    ctx.reviewedAt = new Date().toISOString()
-    ctx.status = 'reviewed'
+interface OrderContext {
+  orderId: string
+  reserved?: boolean
+}
+
+@Controller('orders')
+export class OrderFlow {
+  @Workflow('checkout')
+  @WorkflowSchema<OrderContext>(['reserve'])
+  checkout() {}
+
+  @Step('reserve')
+  reserve(@WorkflowParam('context') order: OrderContext) {
+    order.reserved = true
   }
 }
 ```
 
-If you omit the path, the method name is used as the step ID.
+Without a name, `@Step()` and `@Workflow()` use the name of the method. A step may be `async`.
 
-## Accessing Workflow Data
+## Read the context and the input
 
-Use `@WorkflowParam` to inject workflow data into step methods:
+`@WorkflowParam` gives a parameter its value:
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `'context'` | `T` | Shared workflow context — read and mutate it freely |
-| `'input'` | `I \| undefined` | Input passed to `start()` or `resume()` |
-| `'stepId'` | `string \| null` | Current step identifier |
-| `'schemaId'` | `string` | Workflow schema identifier |
-| `'indexes'` | `number[] \| undefined` | Position in nested schemas |
-| `'resume'` | `boolean` | `true` when the workflow is being resumed, `false` on first run |
-| `'state'` | `object` | The full [`useWfState()`](/wf/api#usewfstate) accessor: `{ ctx(), input(), schemaId, stepId(), indexes(), resume }` |
+- `@WorkflowParam('context')` is the object that belongs to the run. All steps share it: what one step changes, the next one sees. You pass the first version to [`wf.start()`](./http), and find the last one in `result.state.context`.
+- `@WorkflowParam('input')` is the answer the run was started or resumed with.
 
-```ts
-@Step('process')
-process(
-  @WorkflowParam('context') ctx: TMyContext,
-  @WorkflowParam('input') input: TMyInput | undefined,
-  @WorkflowParam('resume') isResume: boolean,
-) {
-  if (isResume) {
-    console.log('Resuming with new input:', input)
-  }
-  ctx.processed = true
-}
-```
-
-## Class Property Injection
-
-When using `@Injectable('FOR_EVENT')`, the controller is instantiated fresh for each workflow run — each `start()` or `resume()` call — and shared by all steps within that run. This lets you inject context as a class property instead of a method parameter (the property stays consistent across steps of the same run):
-
-```ts
-@Injectable('FOR_EVENT') // [!code focus]
-@Controller()
-export class ApprovalController {
-  @WorkflowParam('context') // [!code focus]
-  ctx!: TApprovalContext // [!code focus]
-
-  @Step('review')
-  review() {
-    this.ctx.status = 'reviewed' // access via this.ctx
-  }
-
-  @Step('approve')
-  approve() {
-    this.ctx.status = 'approved' // same property, different step
-  }
-}
-```
-
-::: info
-Without `@Injectable('FOR_EVENT')`, the controller is a singleton shared across events. In that case, use method parameters instead of class properties to avoid state leaking between concurrent workflows.
+::: warning The input goes to one step only
+Only the first step that runs after a `start()` or `resume()` gets the input. For the steps after it, `input` is `undefined`. Copy what later steps need into the context.
 :::
 
-## Parametric Steps
+The input often comes from a client. Check it before you use it, by hand or with a [validation pipe](/validation/).
 
-Steps can have parametric paths, just like HTTP routes. Use `@Param` from `moost` to extract values:
+The other values (`'resume'`, `'stepId'`, `'schemaId'`, `'indexes'`, `'state'`) are in the [API](./api#workflowparam-name).
+
+::: tip Keep the context plain
+While a run waits, its state is stored as JSON. A `Date` comes back as a string, and a `Map` or an instance of a class loses its content. Store strings, numbers, booleans, arrays and plain objects.
+:::
+
+## Put the context in a property
+
+When every step of a class needs the context, inject it once. The class must then be created anew for each run, with `@Injectable('FOR_EVENT')`:
 
 ```ts
-import { Param } from 'moost'
+import { Controller, Injectable } from 'moost'
+import { Step, WorkflowParam } from '@moostjs/event-wf'
 
-@Step('notify/:channel(email|sms)') // [!code focus]
-notify(
-  @Param('channel') channel: 'email' | 'sms', // [!code focus]
-  @WorkflowParam('context') ctx: TApprovalContext,
-) {
-  if (channel === 'email') {
-    sendEmail(ctx.userId, 'Your document was approved')
-  } else {
-    sendSms(ctx.userId, 'Your document was approved')
+@Injectable('FOR_EVENT') // [!code focus]
+@Controller('orders')
+export class OrderFlow {
+  @WorkflowParam('context') // [!code focus]
+  order!: OrderContext // [!code focus]
+
+  @Step('reserve')
+  reserve() {
+    this.order.reserved = true
+  }
+
+  @Step('charge')
+  charge() {
+    this.order.paid = true
   }
 }
 ```
 
-Reference parametric steps in schemas with concrete values:
+One instance serves all steps of one `start()` or `resume()`.
 
-```ts
-@WorkflowSchema<TApprovalContext>([
-  'review',
-  'approve',
-  { id: 'notify/email' },
-])
-```
+- Without `FOR_EVENT` the app does not start: `Could not inject prop "order" … Key "WF.schemaId" is not set`.
+- Keep HTTP routes out of such a class. A request is not a workflow run, so each route answers 500, with the same `Key "WF.schemaId" is not set` in the log.
 
-## What Steps Can Return
+## Step ids and the controller prefix
 
-A step method can:
+The prefix of the controller belongs to the id of a step and of a workflow. In `@Controller('orders')`, `@Step('reserve')` has the id `/orders/reserve`, and `@Workflow('checkout')` is started as `orders/checkout`.
 
-- **Return nothing** (`void`) — execution continues to the next step
-- **Return `{ inputRequired }`** — pauses the workflow until input is provided (see [Pause & Resume](/wf/pause-resume))
-- **Throw `StepRetriableError`** — pauses with an error that can be retried (see [Error Handling](/wf/errors))
-- **Throw a regular error** — fails the workflow immediately
-
-```ts
-@Step('collect-data')
-collectData(@WorkflowParam('input') input?: TFormData) {
-  if (!input) {
-    return { inputRequired: { fields: ['name', 'email'] } } // [!code focus]
-  }
-  // process input...
-}
-```
-
-The `inputRequired` value can be anything your application understands — a boolean, a form schema object, or a string. Moost passes it through without interpretation.
-
-## Reusing Steps Across Workflows
-
-Steps are just methods on a controller. Multiple workflows can reference the same step by its ID:
+In a schema, an id **without** a leading `/` gets the prefix of the workflow's own controller. So `'reserve'` above means `/orders/reserve`. For a step of another controller, write the full id **with** the `/`:
 
 ```ts
 @Controller()
 export class SharedSteps {
-  @Step('send-notification')
-  sendNotification(@WorkflowParam('context') ctx: { email: string, message: string }) {
-    sendEmail(ctx.email, ctx.message)
+  @Step('notify')
+  notify(@WorkflowParam('context') order: { orderId: string }) {
+    console.log(`Order ${order.orderId} is on its way`)
   }
 }
 
-// In another controller:
-@WorkflowSchema(['validate', 'process', 'send-notification'])
+@Controller('orders')
+export class ShippingFlow {
+  @Workflow('ship')
+  @WorkflowSchema(['pack', '/notify']) // [!code focus]
+  ship() {}
 
-// In yet another controller:
-@WorkflowSchema(['review', 'approve', 'send-notification'])
+  @Step('pack')
+  pack() {}
+}
 ```
 
-::: info
-Steps are resolved by their path (ID) through the Wooks router. As long as the step is registered (its controller is imported), any workflow schema can reference it.
-:::
+Any number of workflows can use the same step. Both controllers must be registered. An id that no step has stops the app at the start: `Step "/orders/notify" not found.`
+
+Step ids must be unique in the app. If two steps have the same id, the first one wins and the log has a warning. `new MoostWf({ strictStepIds: true })` turns the warning into an error, which is a good setting for CI.
+
+## Steps and workflows with parameters
+
+An id may hold parameters, written as in a [route](/webapp/routing). Read those of a step with `@Param`:
+
+```ts
+import { Param } from 'moost'
+
+@Step('notify/:channel(email|sms)')
+notify(@Param('channel') channel: 'email' | 'sms') {
+  console.log(`Sending an ${channel}`)
+}
+```
+
+In the schema you write the real value: `'notify/email'`.
+
+A workflow can have parameters too. Its steps read them with `useWfState().flowParams()`, because `@Param` in a step gives the parameters of that step:
+
+```ts
+import { Step, useWfState, Workflow, WorkflowSchema } from '@moostjs/event-wf'
+
+@Workflow('export/:format')
+@WorkflowSchema(['write'])
+export() {}
+
+@Step('write')
+write() {
+  const { format } = useWfState().flowParams<{ format: string }>()
+  console.log(`Writing ${format}`)
+}
+```
+
+Start it with `wf.start('orders/export/csv', {})`. The parameters are still there after a pause.
+
+## What a step can return
+
+| A step | The run |
+|---|---|
+| returns nothing | goes on with the next step |
+| returns `{ inputRequired: … }` | [waits for input](./pause-resume) |
+| returns `outletHttp(…)` or `outletEmail(…)` | waits for the answer to a [form](./forms) or an [email](./email-links) |
+| throws `StepRetriableError` | [stops at this step](./errors), which can run again |
+| throws any other error | fails: `start()` or `resume()` rejects |
+
+An `Error` that a step returns counts as thrown. Any other value is ignored. To pass data on, write it into the context.
+
+## The workflow method
+
+The method with `@Workflow` can stay empty. If it has a body, it runs before the steps, at every start and every resume. An [interceptor](/moost/interceptors) on it works in the same way, so a guard there protects the whole workflow.
+
+## Next
+
+- [Schemas](./schemas): conditions and loops.
+- [Pause and resume](./pause-resume): wait for an answer.
+- [Dependency injection](/moost/di/): use services in your steps.

@@ -1,135 +1,109 @@
 # Routing
 
+A message is handled by the handler whose **event** and **path** both fit. The event is like the method of an HTTP request, the path like its address.
 
-WebSocket message routing in Moost uses a two-dimensional scheme: messages are matched by both **event type** and **path**. This is powered by the same router that handles HTTP routes in Wooks.
-
-[[toc]]
-
-## Event + Path Routing
-
-Every client message carries two routing fields:
+A client sends this:
 
 ```json
-{ "event": "message", "path": "/chat/general", "data": { "text": "Hello!" } }
+{ "event": "say", "path": "/chat/general", "data": { "text": "Hello" } }
 ```
 
-The `@Message` decorator matches both:
-
-```ts
-@Message('message', '/chat/general')
-onMessage(@MessageData() data: { text: string }) {
-  // handles event="message" at path="/chat/general"
-}
-```
-
-This allows you to use the same path with different event types:
+This handler gets it:
 
 ```ts
 @Controller('chat')
 export class ChatController {
-  @Message('join', ':room')      // event="join", path="/chat/:room"
-  join() { /* ... */ }
-
-  @Message('leave', ':room')     // event="leave", path="/chat/:room"
-  leave() { /* ... */ }
-
-  @Message('message', ':room')   // event="message", path="/chat/:room"
-  message() { /* ... */ }
+  @Message('say', ':room') // event "say", path "/chat/<room>"
+  say(@Param('room') room: string, @MessageData() data: { text: string }) {}
 }
 ```
 
-## Controller Prefixes
+`Param` and `Controller` come from `moost`, `Message` and `MessageData` from `@moostjs/event-ws`.
 
-The `@Controller` prefix is prepended to message handler paths, just like with HTTP routes:
+## Events
 
-```ts
-@Controller('game')
-export class GameController {
-  @Message('move', 'board/:id')
-  // effective path: /game/board/:id
-  onMove(@Param('id') id: string) { /* ... */ }
-}
-```
-
-Nested controllers with `@ImportController` (a class decorator) also compose prefixes:
-
-```ts
-@Controller('v2')
-@ImportController(() => GameController)
-export class V2Controller {}
-// GameController routes become /v2/game/board/:id
-```
-
-## Parametric Routes
-
-Route parameters use the colon (`:`) syntax, identical to HTTP routing:
+One path can have a handler for each event:
 
 ```ts
 @Controller('chat')
 export class ChatController {
-  // Single parameter
   @Message('join', ':room')
-  join(@Param('room') room: string) { /* ... */ }
+  join() {}
 
-  // Multiple parameters
-  @Message('dm', ':sender/:receiver')
-  directMessage(
-    @Param('sender') sender: string,
-    @Param('receiver') receiver: string,
-  ) { /* ... */ }
+  @Message('leave', ':room')
+  leave() {}
+
+  @Message('say', ':room')
+  say() {}
 }
 ```
 
-Parameters are extracted from the concrete path in the client message:
+You choose the names. An event must fit exactly: there are no patterns for events.
 
-```json
-{ "event": "dm", "path": "/chat/alice/bob", "data": { "text": "Hi!" } }
-```
+## Paths
 
-### All Route Parameters
-
-Use `@Params()` to get all parameters as an object:
+The prefix of the controller comes first, also that of a controller around it:
 
 ```ts
-import { Params } from 'moost'
-
-@Message('action', ':type/:id')
-handle(@Params() params: { type: string; id: string }) {
-  console.log(params) // { type: 'move', id: '42' }
+@Controller('board')
+export class BoardController {
+  @Message('move', ':id') // /games/board/:id
+  move(@Param('id') id: string) {}
 }
+
+@Controller('games')
+@ImportController(() => BoardController)
+export class GamesController {}
 ```
 
-## Wildcards
-
-Wildcards (`*`) match zero or more characters:
+Without a path, the name of the method is the path:
 
 ```ts
-@Message('log', '/events/*')
-handleAllEvents(@Param('*') subPath: string) {
-  // matches /events/user/login, /events/system/error, etc.
-}
-```
-
-## Path Omission
-
-When `path` is omitted from `@Message`, the handler method name is used as the path:
-
-```ts
-@Controller('api')
-export class ApiController {
+@Controller('chat')
+export class ChatController {
   @Message('query')
-  status() {
-    // effective path: /api/status (method name "status" becomes the path)
-    return { ok: true }
-  }
+  status() {} // /chat/status
 }
 ```
 
-## Gotchas
+For an empty path, write `''`: `@Message('query', '')` is `/chat`.
 
-- **Unmatched fire-and-forget messages are dropped silently.** When no handler matches the `event` + `path` pair and the message carries no `id`, there is no log and no reply — a typo in `event` or a missing controller prefix in `path` produces zero feedback.
-- **Unmatched RPC messages get a 404 error reply.** When the message carries a correlation `id`, the server replies with `{ "id": ..., "error": { "code": 404, "message": "Not found" } }`.
-- **Only `@Message` events are reachable.** HTTP, CLI and workflow routes of the same application answer like an unmatched event.
-- **Two handlers on one event and path form a chain.** When the first one throws or its guard refuses, the next one runs and answers: put the guard on each of them, or use one handler.
-- **The `event` field must match the registered event exactly.** There is no wildcard matching on the event dimension — only paths support `:param` and `*` patterns.
-- **Paths are matched against the full prefixed route.** Clients must send the path including the `@Controller` prefix (e.g. `/chat/general`, not `general`).
+## Parameters
+
+```ts
+@Message('direct', ':from/:to')
+direct(@Param('from') from: string, @Param('to') to: string) {}
+```
+
+`@Params()` gives all of them as one object: `{ from: 'ann', to: 'bob' }`. A parameter is always a string.
+
+`*` stands for any rest of a path, also with slashes in it:
+
+```ts
+@Message('log', 'logs/*')
+log(@Param('*') rest: string) {} // /chat/logs/user/login → "user/login"
+```
+
+The patterns are those of HTTP routes. See [Routing](/webapp/routing).
+
+## When nothing fits
+
+- **The client waits for a reply** (`call()`): it gets the error `404 Not found`.
+- **The client does not wait** (`send()`): the message is dropped, without a reply and without a log entry. If a message seems to vanish, check the event, the prefix and the leading `/` of the path.
+
+Clients must send the whole path: `/chat/general`, not `chat/general` or `general`.
+
+A client reaches only handlers with `@Message`. HTTP routes, commands and workflows of the same app answer a WebSocket message with 404.
+
+## Two handlers for one message
+
+If two handlers have the same event and path, they are a chain: when the first one fails, the second one runs and answers.
+
+::: warning A guard on the first handler is not enough
+If a guard refuses the first handler, the second one still runs. Put the guard on both, or have only one handler.
+:::
+
+## Next
+
+- [Message data](./request): read the payload and the connection.
+- [Errors](./errors): the replies for a failed message.

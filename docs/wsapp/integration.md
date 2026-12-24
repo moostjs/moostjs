@@ -1,222 +1,82 @@
 # HTTP Integration
 
+HTTP and WebSocket can share one server and one port. You choose the address that takes WebSockets, and you see the request with its cookies and headers before you accept.
 
-The recommended way to run WebSocket in production is HTTP-integrated mode, where the WS server shares the HTTP port. This gives you control over which paths accept WebSocket connections, enables authentication during the upgrade handshake, and keeps everything on a single port.
-
-[[toc]]
-
-## Setup
-
-Pass the HTTP app instance when creating the WS adapter:
+## Set it up
 
 ```ts
+import { Moost } from 'moost'
 import { MoostHttp } from '@moostjs/event-http'
 import { MoostWs } from '@moostjs/event-ws'
-import { Moost } from 'moost'
+import { ChatController } from './controllers/chat.controller'
 
 const app = new Moost()
-const http = new MoostHttp()
-const ws = new MoostWs({ httpApp: http.getHttpApp() }) // [!code focus]
+const http = app.adapter(new MoostHttp())
+app.adapter(new MoostWs({ httpApp: http })) // [!code focus]
 
-app.adapter(http)
-app.adapter(ws)
-app.registerControllers(/* ... */)
-
-await http.listen(3000)
+app.registerControllers(ChatController)
 await app.init()
+await http.listen(3000)
 ```
 
-Create the `MoostWs` adapter before calling `http.listen()`: the server accepts WebSocket upgrades only when the adapter exists by then.
+Create `MoostWs` before `http.listen()`. A server that already listens does not take WebSockets.
 
-The `MoostWs` constructor accepts either a `WooksHttp` instance directly or any object with a `getHttpApp()` method (like `MoostHttp`).
+## The address for WebSockets
 
-## Upgrade Routes
-
-In HTTP-integrated mode, WebSocket connections require an explicit upgrade route. Use the `@Upgrade` decorator from `@moostjs/event-http`:
+A connection starts as an HTTP request that asks for an upgrade. `@Upgrade()` is the route for it:
 
 ```ts
 import { Upgrade } from '@moostjs/event-http'
-import type { WooksWs } from '@moostjs/event-ws'
-import { Controller, Inject } from 'moost'
+import { WooksWs } from '@moostjs/event-ws'
+import { Controller } from 'moost'
 
-@Controller()
-export class AppController {
-  constructor(@Inject('WooksWs') private ws: WooksWs) {} // [!code focus]
+@Controller('chat')
+export class ChatController {
+  constructor(private ws: WooksWs) {}
 
-  @Upgrade('ws') // [!code focus]
-  upgrade() { // [!code focus]
-    return this.ws.upgrade() // [!code focus]
-  } // [!code focus]
-}
-```
-
-Clients connect to `ws://localhost:3000/ws`. The `@Upgrade('ws')` route handles the HTTP 101 upgrade handshake, and `this.ws.upgrade()` completes the WebSocket connection.
-
-::: tip DI with string keys
-Use `@Inject('WooksWs')` (string key) rather than `@Inject(WooksWs)` (class reference) for the constructor parameter. This avoids module initialization order issues when running with tsx/esbuild, which doesn't emit `design:paramtypes` metadata.
-:::
-
-### Multiple Upgrade Paths
-
-You can define multiple upgrade routes for different purposes:
-
-```ts
-@Controller()
-export class AppController {
-  constructor(@Inject('WooksWs') private ws: WooksWs) {}
-
-  @Upgrade('ws')
-  publicUpgrade() {
-    return this.ws.upgrade()
-  }
-
-  @Upgrade('ws/admin')
-  adminUpgrade() {
-    // authenticate before upgrading
-    const headers = useHeaders()
-    if (headers.authorization !== 'Bearer admin-secret') {
-      throw new WsError(401, 'Unauthorized')
-    }
-    return this.ws.upgrade()
+  @Upgrade('') // ws://localhost:3000/chat
+  connect() {
+    return this.ws.upgrade() // accept
   }
 }
 ```
 
-## Authentication
+Import `WooksWs` as a value, not with `import type`: Moost needs the class to inject it. If your build does not write the types of parameters into the code, use its name: `@Inject('WooksWs') private ws: WooksWs`, with `Inject` from `moost`.
 
-The upgrade route runs in a full HTTP context, so you can authenticate using HTTP headers, cookies, or query parameters before accepting the WebSocket connection:
+Once the app has one `@Upgrade` route, every other address refuses a WebSocket with a 404. **Without any such route, every address accepts one**, so always write one.
 
-### Header-Based Auth
-
-```ts
-import { Upgrade } from '@moostjs/event-http'
-import type { WooksWs } from '@moostjs/event-ws'
-import { WsError } from '@moostjs/event-ws'
-import { useHeaders } from '@wooksjs/event-http'
-import { Controller, Inject } from 'moost'
-
-@Controller()
-export class SecureController {
-  constructor(@Inject('WooksWs') private ws: WooksWs) {}
-
-  @Upgrade('ws/secure')
-  secureUpgrade() {
-    const headers = useHeaders()
-    const token = headers.authorization
-
-    if (!token || !verifyToken(token)) {
-      throw new WsError(401, 'Invalid or missing token')
-    }
-
-    return this.ws.upgrade()
-  }
-}
-```
-
-### Cookie-Based Auth
+There can be several, for example one with stricter checks:
 
 ```ts
-import { useCookies } from '@wooksjs/event-http'
-
-@Upgrade('ws/session')
-sessionUpgrade() {
-  const { getCookie } = useCookies()
-  const sessionId = getCookie('session_id')
-
-  if (!sessionId || !isValidSession(sessionId)) {
-    throw new WsError(401, 'Invalid session')
-  }
-
+@Upgrade('admin')
+@Intercept(adminOnly)
+connectAdmin() {
   return this.ws.upgrade()
 }
 ```
 
-### Using Moost Interceptors
+All of them lead to the same handlers. A client that came in at `/chat` can send every message, also `announce` to `/admin/all`. So put a guard on the handlers too, not only on the route.
 
-You can also protect upgrade routes with standard Moost interceptors:
+## Before you accept
 
-```ts
-import { Upgrade } from '@moostjs/event-http'
-import { Controller, Inject, Intercept } from 'moost'
-import { AuthGuard } from './auth.guard'
+The route is an HTTP handler: guards, `@Query()`, cookies and headers work as usual. If it throws, the connection fails. Check there who the client is and from which page it comes. See [Authentication](./auth), with a complete guard.
 
-@Controller()
-export class SecureController {
-  constructor(@Inject('WooksWs') private ws: WooksWs) {}
+## The request in later handlers
 
-  @Upgrade('ws/protected')
-  @Intercept(AuthGuard) // [!code focus]
-  protectedUpgrade() {
-    return this.ws.upgrade()
-  }
-}
-```
+`@Connect`, `@Message` and `@Disconnect` can read the request that opened the connection. See [Message data](./request#the-request-behind-the-connection).
 
-The guard refuses by throwing or by replying with an `Error`; either way the socket is closed and the upgrade does not happen.
+## Dead connections
 
-## HTTP Context in WS Handlers
+If a client loses its network, the server may not notice for a long time. With `WsApp` the server sends a ping every 30 seconds and closes a connection that does not answer. With HTTP integration there is **no ping**. If you need it, let the clients send a small message at intervals, and close connections that were silent for too long.
 
-After the upgrade, WebSocket handlers can access the original HTTP upgrade request through the parent context chain:
+A proxy in front of the server often closes a silent connection after a minute. A message at intervals prevents that too. The proxy must also pass on upgrades: see [Production](/webapp/production).
 
-```ts
-import { Connect, ConnectionId } from '@moostjs/event-ws'
-import { useHeaders, useRequest, useCookies } from '@wooksjs/event-http'
+## Stop the server
 
-@Connect()
-onConnect(@ConnectionId() id: string) {
-  const { url } = useRequest()       // upgrade URL
-  const headers = useHeaders()        // upgrade request headers
-  const cookies = useCookies()        // cookies from upgrade request
+`app.dispose()` closes all connections with the code `1001`, and a client with `reconnect` connects again to the new process. Clients that do not answer within 2 seconds are cut off. See [Shutdown](/moost/app-dispose).
 
-  console.log('Upgrade URL:', url)
-  console.log('User-Agent:', headers['user-agent'])
-}
-```
+## Next
 
-This works in all handler types (`@Connect`, `@Disconnect`, `@Message`) because the connection context carries a reference to the parent HTTP context.
-
-## DI: Injecting Adapter Instances
-
-The `MoostWs` adapter registers both class reference and string keys in the DI container:
-
-| Key | Resolves To |
-|-----|-------------|
-| `MoostWs` / `'MoostWs'` | The `MoostWs` adapter instance |
-| `WooksWs` / `'WooksWs'` | The underlying `WooksWs` instance |
-
-Use string keys for reliability:
-
-```ts
-@Controller()
-export class MyController {
-  constructor(
-    @Inject('MoostWs') private wsAdapter: MoostWs,
-    @Inject('WooksWs') private wsApp: WooksWs,
-  ) {}
-}
-```
-
-## Mixing HTTP and WS Handlers
-
-A single application can serve both HTTP and WebSocket handlers. Controllers are registered once, and each adapter picks up only the decorators it understands:
-
-```ts
-import { Get } from '@moostjs/event-http'
-import { Message, MessageData } from '@moostjs/event-ws'
-import { Controller } from 'moost'
-
-@Controller('api')
-export class ApiController {
-  // HTTP handler — picked up by MoostHttp
-  @Get('status')
-  getStatus() {
-    return { online: true }
-  }
-
-  // WS handler — picked up by MoostWs
-  @Message('query', '/status')
-  wsStatus() {
-    return { online: true }
-  }
-}
-```
+- [Authentication](./auth): do this before you go live.
+- [Rooms and broadcasts](./rooms#send-to-everybody): send to clients from an HTTP route.
+- [Options](./api#options): message size, transport and more.
