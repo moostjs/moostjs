@@ -27,7 +27,8 @@ import { getMoostMetrics } from './metrics'
 import type { TOtelMate } from './otel.mate'
 import { withSpan } from './utils'
 
-const tracer = trace.getTracer('moost-tracer')
+/** Asked for each span: a tracer taken before the app registered its provider may never record. */
+const getTracer = () => trace.getTracer('moost-tracer')
 
 type TAttributes = Record<string, string | number | boolean>
 
@@ -143,7 +144,7 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
       if (this.getIgnoreSpan()) {
         return fn()
       }
-      const span = tracer.startSpan(name, {
+      const span = getTracer().startSpan(name, {
         kind: SpanKind.INTERNAL,
         attributes: attrs,
       })
@@ -186,7 +187,7 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
     const active = trace.getActiveSpan()
     const span =
       host?.span ??
-      tracer.startSpan(
+      getTracer().startSpan(
         isHttp ? req?.method || 'HTTP' : `${eventType} Event`,
         isHttp && !active ? { kind: SpanKind.SERVER } : undefined,
       )

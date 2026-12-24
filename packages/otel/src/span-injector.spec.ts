@@ -1,4 +1,5 @@
 import type { Span } from '@opentelemetry/api'
+import { trace } from '@opentelemetry/api'
 import {
   createEventContext,
   current,
@@ -55,6 +56,17 @@ describe('SpanInjector — nested invocations', () => {
       expect(span.setAttributes).toHaveBeenCalledTimes(1)
       expect(span.updateName).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('takes its tracer when a span starts, so a provider registered after the import records it', () => {
+    const startSpan = vi.fn(() => Object.assign(fakeSpan(), { end() {} }))
+    const getTracer = vi.spyOn(trace, 'getTracer').mockReturnValue({ startSpan } as never)
+    try {
+      createEventContext({ logger }, () => new SpanInjector().with('Handler:test', () => undefined))
+      expect(startSpan).toHaveBeenCalledTimes(1)
+    } finally {
+      getTracer.mockRestore()
+    }
   })
 
   it('registerSpan keeps the span on the registering context — a child event never overwrites its parent span', () => {

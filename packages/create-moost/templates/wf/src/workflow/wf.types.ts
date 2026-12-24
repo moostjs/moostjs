@@ -22,7 +22,7 @@
  * For more information on Moost Workflows, visit: https://moost.org/wf/
  */
 
-import { TFlowOutput } from "@moostjs/event-wf";
+import type { TFlowOutput } from "@moostjs/event-wf";
 
 /**
  * Defines the structure of the workflow's context.

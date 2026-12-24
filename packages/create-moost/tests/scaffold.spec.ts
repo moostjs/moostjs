@@ -58,6 +58,39 @@ describe('create-moost scaffold', () => {
     expect((await project('plain', {}))('src/main.ts')).toContain('.listen(3000')
   })
 
+  it('imports only what the moost packages export', async () => {
+    const packages = join(import.meta.dirname, '../..')
+    const templates = join(import.meta.dirname, '../templates')
+    const files = readdirSync(templates, { recursive: true }).map(String)
+    const seen = new Set<string>()
+    const missing: string[] = []
+    for (const file of files.filter((f) => f.endsWith('.ts'))) {
+      const source = readFileSync(join(templates, file), 'utf8')
+      // (a type-only import leaves no trace at run time)
+      for (const [, names, name] of source.matchAll(
+        /^import \{([^}]*)\} from ["'](moost|@moostjs\/[\w-]+)["']/gm,
+      )) {
+        const folder = name.replace('@moostjs/', '')
+        const module: object = await import(join(packages, folder, 'dist/index.mjs'))
+        seen.add(folder)
+        for (const item of names.split(',').map((n) => n.trim())) {
+          if (item && !item.startsWith('type ') && !(item.split(' as ')[0] in module)) {
+            missing.push(`${file}: ${item}`)
+          }
+        }
+      }
+    }
+    expect(missing).toEqual([])
+    expect([...seen].sort()).toEqual([
+      'event-cli',
+      'event-http',
+      'event-wf',
+      'event-ws',
+      'moost',
+      'vite',
+    ])
+  })
+
   it('has an SSR entry only with SSR', async () => {
     await project('spa', { type: 'ssr', ssr: false })
     await project('ssr', { type: 'ssr', ssr: true })

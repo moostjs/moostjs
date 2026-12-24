@@ -19,7 +19,8 @@ import {
   WorkflowParam,
   WorkflowSchema,
 } from "@moostjs/event-wf";
-import { Controller, EventLogger, Injectable, InjectEventLogger } from "moost";
+import type { Logger } from "moost";
+import { Controller, Injectable, InjectEventLogger } from "moost";
 
 import type {
   TWfExampleContext,
@@ -131,13 +132,13 @@ export class WfController {
    * This step generates a one-time code (OTC) and logs its dispatch. In a real-world
    * scenario, the OTC would be sent to the user's email address.
    *
-   * @param {EventLogger} logger - The event logger instance for logging purposes.
+   * @param {Logger} logger - The event logger instance for logging purposes.
    */
   @Step("send_otc")
-  sendOtc(@InjectEventLogger() logger: EventLogger) {
+  sendOtc(@InjectEventLogger() logger: Logger) {
     // Generate a simple 4-digit one-time code (OTC)
     this.ctx.otcSent = `0000${String(Math.random() * 9999)}`.slice(-4);
-    logger.log(`OTC sent: ${this.ctx.otcSent}`);
+    logger.info(`OTC sent: ${this.ctx.otcSent}`);
     // **Note:** In production, send the OTC via a secure channel (e.g., email or SMS)
   }
 
