@@ -24,6 +24,7 @@ const LOG = [
     <section class="band">
         <div class="inner">
             <SectionHead
+                decorator="@Intercept(audit)"
                 title="One interceptor for all."
                 line="Logging, timing, error handling: write it once, for every event."
                 more="/moost/interceptors"

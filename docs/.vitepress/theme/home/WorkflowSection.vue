@@ -20,6 +20,7 @@ await wf.resume(state, { input: 'Robin' })
     <section>
         <div class="inner">
             <SectionHead
+                decorator="@Step('sign')"
                 title="Workflows that can wait."
                 line="A step asks for input. Store the state, go on days later."
                 more="/wf/pause-resume"

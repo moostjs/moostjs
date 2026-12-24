@@ -16,6 +16,7 @@ async upload(
     <section>
         <div class="inner split">
             <SectionHead
+                decorator="@UploadedFile()"
                 title="Files stream to disk."
                 line="Saved as they arrive, never held whole in memory."
                 more="/webapp/request#file-uploads"

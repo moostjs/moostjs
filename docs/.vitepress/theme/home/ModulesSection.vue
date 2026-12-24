@@ -25,6 +25,7 @@ await app.init()`
     <section>
         <div class="inner">
             <SectionHead
+                decorator="@Injectable()"
                 title="No modules to wire."
                 line="Register the controller. Its services come from the constructor."
                 more="/moost/why"

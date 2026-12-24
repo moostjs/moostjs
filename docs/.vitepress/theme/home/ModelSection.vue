@@ -33,6 +33,7 @@ const FIELDS = [
     <section class="band">
         <div class="inner">
             <SectionHead
+                decorator="@Body()"
                 title="One model, checked and documented."
                 line="An .as type validates the request and fills your OpenAPI page."
                 more="/validation/"

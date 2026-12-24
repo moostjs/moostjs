@@ -84,6 +84,7 @@ const EVENTS = [
     <section class="band">
         <div class="inner">
             <SectionHead
+                decorator="@Controller('orders')"
                 title="Pick an event."
                 line="One method answers three of them. The workflow step lives next to it."
                 more="/moost/what"

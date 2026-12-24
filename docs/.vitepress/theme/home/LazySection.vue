@@ -16,6 +16,7 @@ theme(
     <section>
         <div class="inner split">
             <SectionHead
+                decorator="@Cookie('theme')"
                 title="Read only what you need."
                 line="Cookies and the body are parsed when a handler asks for them."
                 more="/webapp/request"
