@@ -1,5 +1,6 @@
 import { useCliOption } from '@wooksjs/event-cli'
 import { Resolve } from 'moost'
+import type { TFunction } from 'moost'
 
 import { getCliMate } from '../meta-types'
 import { formatParams } from '../utils'
@@ -42,6 +43,8 @@ export function CliGlobalOption(option: {
   keys: string[]
   description?: string
   value?: string
+  /** `Boolean` makes it a flag that takes no value: `my-cli --verbose deploy` */
+  type?: TFunction
 }): ClassDecorator {
   const mate = getCliMate()
   return mate.decorate('cliOptions', option, true)

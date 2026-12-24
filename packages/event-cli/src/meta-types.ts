@@ -1,11 +1,11 @@
 import { getMoostMate } from 'moost'
-import type { TMoostMetadata, Mate, TMateParamMeta } from 'moost'
+import type { TFunction, TMoostMetadata, Mate, TMateParamMeta } from 'moost'
 
 export interface TCliClassMeta {
   cliOptionsKeys?: string[]
   cliAliases?: string[]
   cliExamples?: { cmd: string; description?: string }[]
-  cliOptions?: { keys: string[]; description?: string; value?: string }[]
+  cliOptions?: { keys: string[]; description?: string; value?: string; type?: TFunction }[]
   params?: TCliClassMeta[]
   // cliHelpUsed?: boolean
 }

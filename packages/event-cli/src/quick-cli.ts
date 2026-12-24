@@ -11,6 +11,8 @@ interface THelpOptions {
   mark?: string
   colors?: boolean
   lookupLevel?: number
+  /** Options that invoke help, default `['help']` */
+  helpOptions?: string[]
 }
 
 /**
@@ -57,6 +59,7 @@ export class CliApp extends Moost {
    * @param {THelpOptions} helpOpts - Help options configuration.
    * @param {boolean} helpOpts.colors - Enable colored output.
    * @param {number} helpOpts.lookupLevel - Level for help lookup.
+   * @param {string[]} helpOpts.helpOptions - Options that invoke help, `['help']` by default.
    * @returns {this} The CliApp instance for method chaining.
    */
   useHelp(helpOpts: THelpOptions) {
@@ -111,6 +114,7 @@ export class CliApp extends Moost {
         cliHelpInterceptor({
           colors: this._helpOpts.colors,
           lookupLevel: this._helpOpts.lookupLevel,
+          helpOptions: this._helpOpts.helpOptions,
         }),
       )
     }

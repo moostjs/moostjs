@@ -1,5 +1,5 @@
 import type { TWooksCliOptions } from '@wooksjs/event-cli'
-import { cliKind, createCliApp, WooksCli } from '@wooksjs/event-cli'
+import { cliKind, createCliApp, useCliOptions, WooksCli } from '@wooksjs/event-cli'
 import { current } from '@wooksjs/event-core'
 import type {
   Moost,
@@ -14,6 +14,7 @@ import {
   MOOST_ADAPTER_BRAND,
   setInfactLoggingOptions,
 } from 'moost'
+import { helpOptionKeys } from './interceptors/help.interceptor'
 import type { TCliClassMeta } from './meta-types'
 import { getCliMate } from './meta-types'
 
@@ -25,9 +26,10 @@ export interface TCliHandlerMeta {
 /** Configuration options for the MoostCli adapter. */
 export interface TMoostCliOpts {
   /**
-   * WooksCli options or instance
+   * WooksCli options or instance. The options have no `onNotFound`: an unmatched command runs the
+   * global interceptors (root help), then `onUnknownCommand`.
    */
-  wooksCli?: WooksCli | TWooksCliOptions
+  wooksCli?: WooksCli | Omit<TWooksCliOptions, 'onNotFound'>
   /**
    * more internal logs are printed when true
    */
@@ -39,6 +41,18 @@ export interface TMoostCliOpts {
 }
 
 const LOGGER_TITLE = 'moost-cli'
+
+/** `String` / `Boolean` for an Atscript type of such values (duck-typed), else the type itself. */
+function primitiveOf(type?: TFunction): TFunction | undefined {
+  const annotated = type as
+    | { __is_atscript_annotated_type?: boolean; type?: { designType?: string } }
+    | undefined
+  if (annotated?.__is_atscript_annotated_type) {
+    const designType = annotated.type?.designType
+    return designType === 'string' ? String : designType === 'boolean' ? Boolean : type
+  }
+  return type
+}
 
 /**
  * ## Moost Cli Adapter
@@ -83,11 +97,19 @@ export class MoostCli implements TMoostAdapter<TCliHandlerMeta> {
 
   protected optionTypes: Record<string, TFunction[]> = {}
 
+  /** Every key of the declared options that ask for help: `h` of `{ keys: ['help', 'h'] }` */
+  private readonly helpKeys = new Set<string>()
+
   constructor(protected opts?: TMoostCliOpts) {
     const cliAppOpts = opts?.wooksCli
     this.createdApp = !(cliAppOpts instanceof WooksCli)
     if (cliAppOpts && cliAppOpts instanceof WooksCli) {
       this.cliApp = cliAppOpts
+      // root help and command suggestions run in it
+      cliAppOpts['opts'] = {
+        ...cliAppOpts['opts'],
+        onNotFound: cliAppOpts['opts']?.onNotFound ?? this.onNotFound.bind(this),
+      }
     } else if (cliAppOpts) {
       this.cliApp = createCliApp({
         ...cliAppOpts,
@@ -109,6 +131,13 @@ export class MoostCli implements TMoostAdapter<TCliHandlerMeta> {
 
   async onNotFound() {
     const pathParams = current().get(cliKind.keys.pathParams) || []
+    // no command here, whose options would tell that `-h` stands for `--help`
+    const flags = useCliOptions()
+    if ([...this.helpKeys].some((key) => flags[key] === true)) {
+      for (const key of helpOptionKeys) {
+        flags[key] = true
+      }
+    }
     const response = await defineMoostEventHandler({
       loggerTitle: LOGGER_TITLE,
       getIterceptorHandler: () => this.moost?.getGlobalInterceptorHandler(),
@@ -134,11 +163,20 @@ export class MoostCli implements TMoostAdapter<TCliHandlerMeta> {
 
   /** Runs the command: after every adapter's `onInit`, so a command can use any of them. */
   onReady() {
-    const boolean = Object.entries(this.optionTypes)
-      .filter(([_key, val]) => val.length === 1 && val[0] === Boolean)
-      .map(([key, _val]) => key)
+    // a help flag takes no value: `--help deploy` is the help of `deploy`
+    for (const key of helpOptionKeys) {
+      if (!this.optionTypes[key]?.length) {
+        this.optionTypes[key] = [Boolean]
+      }
+    }
+    const keysOfType = (type: TFunction) =>
+      Object.entries(this.optionTypes)
+        .filter(([_key, val]) => val.length === 1 && val[0] === type)
+        .map(([key, _val]) => key)
     void this.cliApp.run(undefined, {
-      boolean,
+      boolean: keysOfType(Boolean),
+      // stays as typed by the user: `007`, `1e5`
+      string: keysOfType(String),
     })
   }
 
@@ -208,12 +246,17 @@ export class MoostCli implements TMoostAdapter<TCliHandlerMeta> {
 
       const cliOptionsArray = Array.from(cliOptions.values())
       cliOptionsArray.forEach((o) => {
+        const asksHelp = o.keys.some((key) => helpOptionKeys.has(key))
+        const type = primitiveOf(o.type) ?? (asksHelp ? Boolean : undefined)
         for (const key of o.keys) {
+          if (asksHelp) {
+            this.helpKeys.add(key)
+          }
           if (!this.optionTypes[key]) {
             this.optionTypes[key] = []
           }
-          if (o.type && !this.optionTypes[key].includes(o.type)) {
-            this.optionTypes[key].push(o.type)
+          if (type && !this.optionTypes[key].includes(type)) {
+            this.optionTypes[key].push(type)
           }
         }
       })

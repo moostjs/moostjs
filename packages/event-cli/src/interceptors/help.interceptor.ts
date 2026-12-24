@@ -1,11 +1,20 @@
-import { useAutoHelp, useCommandLookupHelp } from '@wooksjs/event-cli'
-import { defineBeforeInterceptor, Intercept, TInterceptorPriority, useControllerContext } from 'moost'
+import { cliKind, useAutoHelp, useCommandLookupHelp } from '@wooksjs/event-cli'
+import { current, eventTypeKey } from '@wooksjs/event-core'
+import {
+  defineBeforeInterceptor,
+  Intercept,
+  TInterceptorPriority,
+  useControllerContext,
+} from 'moost'
+
+/** Options that ask for help in this process; the adapter parses them as flags. */
+export const helpOptionKeys = new Set<string>()
 
 /**
  * ### Interceptor Factory for CliHelpRenderer
  *
  * By default intercepts cli calls with flag --help
- * and prints help.
+ * and prints help. Events of other adapters pass through.
  *
  * ```js
  * new Moost().applyGlobalInterceptors(cliHelpInterceptor({ colors: true }))
@@ -29,8 +38,15 @@ export const cliHelpInterceptor = (opts?: {
    * Enable lookup for a command
    */
   lookupLevel?: number
-}) =>
-  defineBeforeInterceptor((reply) => {
+}) => {
+  for (const key of opts?.helpOptions ?? ['help']) {
+    helpOptionKeys.add(key)
+  }
+  return defineBeforeInterceptor(function cliHelp(reply) {
+    const ctx = current()
+    if (!ctx.has(eventTypeKey) || ctx.get(eventTypeKey) !== cliKind.name) {
+      return // an event of another adapter
+    }
     try {
       if (useAutoHelp(opts?.helpOptions, opts?.colors)) {
         reply('')
@@ -46,6 +62,7 @@ export const cliHelpInterceptor = (opts?: {
       }
     }
   }, TInterceptorPriority.BEFORE_ALL)
+}
 
 /**
  * ## @Decorator
