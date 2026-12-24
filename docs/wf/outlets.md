@@ -125,7 +125,7 @@ The trigger **throws** its refusals as `HttpError`s with a `code` and an English
 
 | `code` | Status | When |
 |---|---|---|
-| `WF_MISSING` | 400 | neither `wfs` nor `wfid` was sent |
+| `WF_MISSING` | 400 | neither `wfs` nor `wfid` was sent (a cookie token of a flow refused on this trigger counts as absent) |
 | `WF_INVALID` | 400 | `wfid` is not a valid workflow ID |
 | `WF_INVALID_TOKEN` | 410 | the token is malformed or names no configured strategy |
 | `WF_EXPIRED` | 410 | the token's state is gone: expired, already used, or never existed |
@@ -184,10 +184,10 @@ The full `WfOutletTriggerConfig` interface:
 | `onFinished` | `(ctx) => unknown` | Override the completion response |
 | `restoreOnError` | `boolean \| ((error) => boolean)` | Opt-in: when a resume fails after the token was consumed, re-persist the pre-step state under the same token so it can be retried (at most `maxRestores` times). Rolls back what the step wrote to the context |
 | `maxRestores` | `number` | Limit for `restoreOnError` restores of one token |
-| `around` | `(run) => Promise<unknown>` | Wraps the access checks, `beforeResume`, start/resume, persist and delivery — e.g. `(run) => db.transaction(run)` to put the state row and the steps' writes in one transaction. `run()` may be called again (retrying transactions) |
+| `around` | `(run) => Promise<unknown>` | Wraps the access checks, `beforeResume`, start/resume, persist and delivery — e.g. `(run) => db.transaction(run)` to put the state row and the steps' writes in one transaction. `run()` may be called again (retrying transactions). A failed request puts the consumed token back and undoes an attempt it counted in that database: pause again for a failed attempt that must count |
 | `beforeResume` | `(state, { strategy }) => void \| Promise<void>` | Called on a resume after the access lists admitted it, before the token is consumed; throw to refuse (the token stays usable) — see [Refusing a resume](#refusing-a-resume-with-beforeresume) |
 | `beforePersist` | `(state, pause) => void \| Promise<void>` | Called with a paused state right before it is persisted; throw to abort |
-| `renderEnvelope` | `(envelope, info) => unknown` | Maps every body the trigger answers with (pause envelope, finished value), per request — the hook for translating workflow forms (read the locale with `useLocale()`) |
+| `renderEnvelope` | `(envelope, info) => unknown` | Maps every body the trigger answers with (pause envelope, finished value), per request — the hook for translating workflow forms (read the locale with `useLocale()`). Return a changed copy: parts of the envelope, such as a cached form schema, may be shared by all requests |
 
 ### Token Configuration
 
@@ -208,7 +208,7 @@ this.wf.handleOutlet({
 
 The `wfs` token is a **workflow session credential**, not a per-step single-use token. With `HandleStateStrategy` it is minted on start and reused on every resume (the engine re-persists under the same handle), so a single `wfs` survives browser refresh, bookmark-and-resume, magic-link reopen on a different device, and lost-connection retry across the entire workflow run. A pause gets a **new** token instead after a strategy swap, when it is delivered [out of band](#out-of-band-outlets), and after a step called [`renewStateToken()`](#renewing-the-token).
 
-Each pause gets its own lifetime (the step's `expires`, else the strategy's `defaultTtl`), counted from that pause, so a slow multi-step flow does not expire midway. A token from [`wf.mint()`](/wf/api#mint-options) is the exception: it is a link with a fixed expiry, and every pause under it keeps the `expiresAt` it was minted with (a step's `expires`, such as `@StepTTL`, can only shorten it).
+Each pause gets its own lifetime (the step's `expires`, else the strategy's `defaultTtl`), counted from that pause, so a slow multi-step flow does not expire midway. A link is the exception: a token delivered out of band (an emailed recovery link or invitation) or one from [`wf.mint()`](/wf/api#mint-options) has a fixed expiry. Every pause under it keeps the expiry it was issued with, whatever `defaultTtl` is, and a step's `expires`, such as `@StepTTL`, can only shorten it. An email sent again carries a new token with its own lifetime. To give the pages behind the link more time than the link itself, call [`renewStateToken()`](#renewing-the-token) in the step that accepted it.
 
 Every resume still calls `strategy.consume(token)` atomically **before** the step runs — but only as a brief mutex against concurrent resumes. Two tabs racing the same `wfs`: one wins, the other gets HTTP **410 Gone** (`code: 'WF_EXPIRED'`, `message: 'Invalid or expired workflow state'`). After the winner re-persists under the same handle, the loser's next attempt succeeds.
 
@@ -233,7 +233,7 @@ For example, an admin fills an invitation form and submits it with their own `wf
 
 - With `HandleStateStrategy`, the admin's token stops working (410 `WF_EXPIRED`).
 - With `EncapsulatedStateStrategy`, the admin's token cannot be invalidated. It still replays the state from before the submit, so it can send more emails, but it never reaches the invitee's state.
-- With `token.write: 'cookie'`, the trigger also expires the admin's token cookie (when it holds exactly the resumed token), so that browser can start a new run. It does the same when a resume finishes the run. A start (`wfid`) whose only token is a dead cookie ignores that token and starts. A resume with a dead cookie still gets 410, and its cookie is left alone. Send `wfid` only to start. A client that resumes through the cookie by sending `wfid` forks a **new** run if another request of the same run is in flight, because that request has consumed the token. `@atscript/vue-wf` `start()` does this with cookie transport to resume after a reload. It is the same browser and principal, so nothing is bypassed, but clients should not start while a request of the run is in flight. Give each cookie trigger that does not share `state` its own `token.name`. The full rules are in the wooks guide: [Token Configuration](https://wooks.moost.org/wf/outlets.html#token-configuration).
+- With `token.write: 'cookie'`, the trigger also expires the admin's token cookie (when it holds exactly the resumed token), so that browser can start a new run. It does the same when a resume finishes the run. A token that came only from the cookie counts as absent when the access lists refuse its flow on this trigger, and, on a request with `wfid`, when it is dead or belongs to another registered flow than `wfid` runs: `{ wfid: 'recover' }` starts `recover` while the browser still holds the cookie of a paused `login`. The run behind an ignored token is not consumed. A resume with a dead cookie gets 410, and its cookie is left alone. Send `wfid` only to start. A client that resumes through the cookie by sending `wfid` forks a **new** run if another request of the same run is in flight, because that request has consumed the token. `@atscript/vue-wf` `start()` does this with cookie transport to resume after a reload. It is the same browser and principal, so nothing is bypassed, but clients should not start while a request of the run is in flight. Give each cookie trigger that does not share `state` its own `token.name`. The full rules are in the wooks guide: [Token Configuration](https://wooks.moost.org/wf/outlets.html#token-configuration).
 
 #### What the waiting page cannot do
 
@@ -316,12 +316,13 @@ class RedisStateStore implements WfStateStore {
   }
 
   async getAndDelete(handle: string) {
-    const data = await this.get(handle)
-    if (data) await this.delete(handle)
-    return data
+    const data = await this.redis.getDel(`wf:${handle}`) // one atomic command
+    return data ? { state: JSON.parse(data) } : null
   }
 }
 ```
+
+`getAndDelete()` must read and delete in one atomic operation (`GETDEL` in Redis, `DELETE … RETURNING` in SQL, `findOneAndDelete` in MongoDB). With a read and a separate delete, two requests can resume the same state, or one of them deletes the state the other has just stored under the same handle.
 
 #### Hashing Handles
 
