@@ -1,3 +1,12 @@
+## [0.7.31](https://github.com/moostjs/moostjs/compare/v0.7.30...v0.7.31) (2026-12-24)
+
+
+### Bug Fixes
+
+* **create-moost,otel:** the workflow starter runs; spans are recorded with @opentelemetry/api 1.10 ([b7665e5](https://github.com/moostjs/moostjs/commit/b7665e57f9177bf929130dc1143e8b10240df0bc))
+
+
+
 ## [0.7.30](https://github.com/moostjs/moostjs/compare/v0.7.29...v0.7.30) (2026-12-24)
 
 
