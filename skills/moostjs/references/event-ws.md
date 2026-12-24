@@ -86,7 +86,6 @@ Type importable from `@moostjs/event-ws`. Pass via `new MoostWs({ wooksWs: { ...
 | Key | Default | Effect |
 |---|---|---|
 | `heartbeatInterval` | 30000 ms | ping cadence; `0` disables. Standalone `listen()` only — inert in HTTP-integrated mode |
-| `heartbeatTimeout` | — | declared in the type but a **no-op** in 0.7.x; effective pong deadline = `heartbeatInterval` (closed at next tick) |
 | `messageParser` | `JSON.parse` | `(raw) => WsClientMessage` — custom decode (e.g. MessagePack) |
 | `messageSerializer` | `JSON.stringify` | `(msg) => string \| Buffer` — custom encode for replies/pushes |
 | `maxMessageSize` | 1 MB | largest inbound message in bytes; a larger one closes the connection with code 1009 |

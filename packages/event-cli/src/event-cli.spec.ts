@@ -77,4 +77,17 @@ describe('MoostCli', () => {
     expect(onUnknownCommand).not.toHaveBeenCalled()
     expect(greeted).toEqual(['Bob'])
   })
+
+  it('an error thrown in an async onUnknownCommand reaches onError', async () => {
+    process.argv = ['node', 'app', 'nothing']
+    const error = new Error('did you mean …')
+    const onError = vi.fn()
+    const onUnknownCommand = async () => {
+      throw error
+    }
+    const app = new Moost({ logger })
+    app.adapter(new MoostCli({ wooksCli: { logger, onError, onUnknownCommand } }))
+    await app.init()
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledExactlyOnceWith(error))
+  })
 })

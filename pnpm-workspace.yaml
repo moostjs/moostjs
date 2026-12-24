@@ -3,11 +3,11 @@ packages:
   - explorations/*
 
 catalog:
-  '@wooksjs/event-core': ^0.8.24
-  '@wooksjs/event-http': ^0.8.24
-  '@wooksjs/event-cli': ^0.8.24
-  '@wooksjs/event-wf': ^0.8.24
-  '@wooksjs/event-ws': ^0.8.24
-  '@wooksjs/http-body': ^0.8.24
-  '@wooksjs/http-static': ^0.8.24
-  wooks: ^0.8.24
+  '@wooksjs/event-core': ^0.8.26
+  '@wooksjs/event-http': ^0.8.26
+  '@wooksjs/event-cli': ^0.8.26
+  '@wooksjs/event-wf': ^0.8.26
+  '@wooksjs/event-ws': ^0.8.26
+  '@wooksjs/http-body': ^0.8.26
+  '@wooksjs/http-static': ^0.8.26
+  wooks: ^0.8.26

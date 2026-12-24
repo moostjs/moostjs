@@ -148,7 +148,7 @@ export class MoostCli implements TMoostAdapter<TCliHandlerMeta> {
       handlerType: '__SYSTEM__',
     })()
     if (response === undefined) {
-      this.cliApp.onUnknownCommand(pathParams)
+      await this.cliApp.onUnknownCommand(pathParams)
     }
     return response
   }
