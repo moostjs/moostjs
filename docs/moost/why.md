@@ -18,7 +18,7 @@ NestJS asks you to wrap everything in modules — imports, exports, providers, c
 
 ### Data on demand
 
-Traditional middleware parses headers, cookies, and request bodies upfront — whether your handler needs them or not. Moost inherits Wooks' composable model: call `useRequest()`, `useCookies()`, or `useBody()` inside your handler and get typed data only when you ask for it. This also means better performance — nothing is computed until it's needed.
+With parsing middleware, cookies and request bodies are parsed before your handler runs, whether it needs them or not. Moost inherits Wooks' composable model: call `useRequest()`, `useCookies()`, or `useBody()` inside your handler and get typed data only when you ask for it. This also means better performance — nothing is computed until it's needed.
 
 ### Easy custom decorators
 
@@ -26,7 +26,7 @@ Moost's metadata layer ([`@prostojs/mate`](https://github.com/prostojs/mate)) ma
 
 ### Beyond HTTP
 
-HTTP, CLI, WebSocket, and workflows all share the same core: controllers, DI, interceptors, pipes. Write an auth guard once, use it everywhere. Adapters handle the transport differences so your business logic doesn't have to.
+HTTP, CLI, WebSocket, and workflows all share the same core: controllers, DI, interceptors, pipes. An interceptor for logging, timing or errors works for every event type. Authentication guards read HTTP credentials. Adapters handle the transport differences so your business logic doesn't have to.
 
 ### A small DI layer
 

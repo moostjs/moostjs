@@ -1,9 +1,9 @@
 # Validation
 
-Moost uses [Atscript](https://atscript.moost.org/) for request validation. Atscript extends TypeScript with annotations that produce runtime validators from your types — no `class-validator`, no duplicate schemas, one source of truth for types and validation rules.
+Moost uses [Atscript](https://atscript.dev/) for request validation. Atscript extends TypeScript with annotations that produce runtime validators from your types — no `class-validator`, no duplicate schemas, one source of truth for types and validation rules.
 
 ::: tip Atscript documentation
-For installation, compiler setup, annotation syntax, and all available options see the [Atscript docs](https://atscript.moost.org/) and the [`@atscript/moost-validator` package reference](https://atscript.moost.org/packages/moost-validator/).
+For installation, compiler setup, annotation syntax, and all available options see the [Atscript docs](https://atscript.dev/) and the [`@atscript/moost-validator` package reference](https://atscript.dev/packages/moost-validator/).
 :::
 
 ## Quick example
@@ -115,7 +115,7 @@ Atscript eliminates the gap between the type you write and the validation that r
 
 ## Further reading
 
-- [Atscript documentation](https://atscript.moost.org/) — language reference, CLI, IDE support
-- [`@atscript/moost-validator`](https://atscript.moost.org/packages/moost-validator/) — pipe and interceptor API
+- [Atscript documentation](https://atscript.dev/) — language reference, CLI, IDE support
+- [`@atscript/moost-validator`](https://atscript.dev/packages/moost-validator/) — pipe and interceptor API
 - [Validation pipe deep dive](/moost/pipes/validate) — priority ordering, validator configuration, non-HTTP usage
 - [Custom resolvers & pipes](/webapp/resolvers) — writing your own transform and validation pipes

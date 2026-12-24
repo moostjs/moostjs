@@ -1,6 +1,6 @@
 # @atscript/moost-validator – API Reference
 
-`@atscript/moost-validator` bridges Atscript-annotated types with the Moost pipeline system. It exposes a handful of helpers; everything else (advanced options, CLI usage, custom plugins) lives in the [Atscript documentation](https://atscript.moost.org/).
+`@atscript/moost-validator` bridges Atscript-annotated types with the Moost pipeline system. It exposes a handful of helpers; everything else (advanced options, CLI usage, custom plugins) lives in the [Atscript documentation](https://atscript.dev/).
 
 ## Exports
 
@@ -81,4 +81,4 @@ Apply alongside `UseValidatorPipe()` when you want handler-level configuration i
 
 ---
 
-Need more? See the [validation overview](./) for workflow guidance and the [Atscript docs](https://atscript.moost.org/) for DTO authoring, CLI usage, and plugin recipes.
+Need more? See the [validation overview](./) for workflow guidance and the [Atscript docs](https://atscript.dev/) for DTO authoring, CLI usage, and plugin recipes.

@@ -25,7 +25,7 @@ The string literals `'string'`, `'number'`, `'boolean'`, `'integer'`, `'object'`
 
 ## Atscript types
 
-The recommended approach is to use [Atscript](https://atscript.moost.org/) `.as` files. The TypeScript plugin generates classes with `static toJsonSchema()`, so the swagger generator picks them up automatically:
+The recommended approach is to use [Atscript](https://atscript.dev/) `.as` files. The TypeScript plugin generates classes with `static toJsonSchema()`, so the swagger generator picks them up automatically:
 
 ```as
 // types/User.as
@@ -172,7 +172,7 @@ export default defineConfig({
 })
 ```
 
-With this enabled, every `.as` type with `@meta.example` annotations exposes `toExampleData()`, and the generator picks it up automatically. See the [Atscript docs](https://atscript.moost.org/packages/typescript/configuration#exampledata) for details.
+With this enabled, every `.as` type with `@meta.example` annotations exposes `toExampleData()`, and the generator picks it up automatically. See the [Atscript docs](https://atscript.dev/packages/typescript/configuration#exampledata) for details.
 
 ### Example priority
 

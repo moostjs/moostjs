@@ -88,7 +88,7 @@ export interface UserDto {
 
 Types are registered as named components in `#/components/schemas/` and reused via `$ref` throughout the spec. Types that expose `toExampleData()` have their examples populated automatically.
 
-> Visit [atscript.moost.org](https://atscript.moost.org/) for full Atscript syntax, CLI usage, and IDE tooling.
+> Visit [atscript.dev](https://atscript.dev/) for full Atscript syntax, CLI usage, and IDE tooling.
 
 ## How it works
 
