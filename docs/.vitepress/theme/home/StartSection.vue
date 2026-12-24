@@ -3,7 +3,7 @@ import StartLinks from './StartLinks.vue'
 </script>
 
 <template>
-    <section class="slant night">
+    <section class="band night">
         <div class="inner">
             <h2>Start with one controller.</h2>
             <StartLinks also="GitHub" href="https://github.com/moostjs/moostjs" />
@@ -13,12 +13,8 @@ import StartLinks from './StartLinks.vue'
 
 <style scoped>
 .landing .night {
-    padding-block: 112px 96px;
-}
-/* Down to the footer. */
-.landing .night::before {
+    padding-block: 96px;
     background: #2c50ad;
-    clip-path: polygon(0 40px, 100% 0, 100% 100%, 0 100%);
 }
 .start-links :deep(a) {
     box-shadow: none;

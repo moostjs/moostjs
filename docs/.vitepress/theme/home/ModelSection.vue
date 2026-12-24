@@ -30,7 +30,7 @@ const FIELDS = [
 </script>
 
 <template>
-    <section class="slant">
+    <section class="band">
         <div class="inner">
             <SectionHead
                 title="One model, checked and documented."

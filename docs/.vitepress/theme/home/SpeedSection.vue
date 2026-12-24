@@ -14,7 +14,7 @@ const format = (value: number) => value.toLocaleString('en-US')
 </script>
 
 <template>
-    <section class="slant">
+    <section class="band">
         <div class="inner split">
             <SectionHead
                 title="Structure that stays light."

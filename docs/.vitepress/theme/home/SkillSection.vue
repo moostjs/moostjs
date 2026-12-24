@@ -24,7 +24,7 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-    <section id="ai-agent-skill" class="slant">
+    <section id="ai-agent-skill" class="band">
         <div id="for-llms" class="inner split">
             <SectionHead
                 title="Your AI already speaks it."

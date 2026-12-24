@@ -81,7 +81,7 @@ const EVENTS = [
 </script>
 
 <template>
-    <section class="slant">
+    <section class="band">
         <div class="inner">
             <SectionHead
                 title="Pick an event."

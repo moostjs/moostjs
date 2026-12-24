@@ -3,7 +3,7 @@ import SectionHead from './SectionHead.vue'
 </script>
 
 <template>
-    <section class="slant">
+    <section class="band">
         <div class="inner split">
             <SectionHead
                 title="Traced, phase by phase."

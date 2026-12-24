@@ -21,7 +21,7 @@ const LOG = [
 </script>
 
 <template>
-    <section class="slant">
+    <section class="band">
         <div class="inner">
             <SectionHead
                 title="One interceptor for all."
