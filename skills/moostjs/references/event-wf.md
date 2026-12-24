@@ -105,8 +105,8 @@ Set TTL for paused state when this step pauses — on BOTH pause paths: returnin
 | `'context'`  | `T` — shared context                                 |
 | `'input'`    | `I \| undefined` — from `start()`/`resume()`, over the item's inline `input` |
 | `'stepId'`   | `string \| null` (null in entry)                     |
-| `'schemaId'` | `string`                                             |
-| `'indexes'`  | `number[] \| undefined` — position in nested schemas |
+| `'schemaId'` | `string`, begins with `/`: `normalizeWfId()`     |
+| `'indexes'`  | `number[]` — live position in nested schemas   |
 | `'resume'`   | `boolean` (true when resuming)                       |
 | `'state'`    | full `useWfState()` accessor object                  |
 

@@ -220,9 +220,8 @@ describe('MoostWf adapter — @WorkflowParam resolvers', () => {
     const wf = await buildMoost(WfIndexes)
     const paused = await wf.start('/flow-indexes', {})
 
-    // fresh start: indexes is undefined (not the accessor function)
-    expect(typeof seenIndexes).not.toBe('function')
-    expect(seenIndexes).toBeUndefined()
+    // the live position from the first step on
+    expect(seenIndexes).toEqual([0])
 
     expect(paused.state).toBeDefined()
     await wf.resume(paused.state as { schemaId: string; context: object; indexes: number[] }, {})

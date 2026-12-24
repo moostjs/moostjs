@@ -26,8 +26,8 @@ Gives a parameter or a property a value of the run. On a property, the class nee
 | `'input'` | `I \| undefined` | The input of `start()` or `resume()`, for the first step that runs, merged over the `input` in the schema. |
 | `'resume'` | `boolean` | `true` while the run is resumed. |
 | `'stepId'` | `string \| null` | The id of the step, `null` in the workflow method. |
-| `'schemaId'` | `string` | The id of the workflow. |
-| `'indexes'` | `number[] \| undefined` | The place in the schema. |
+| `'schemaId'` | `string` | The id of the workflow. It begins with a `/`: compare it through [`normalizeWfId()`](./outlets-api#normalizewfid-id). |
+| `'indexes'` | `number[]` | The place in the schema. |
 | `'state'` | object | All of it, as [`useWfState()`](#usewfstate) returns it. |
 
 ### `@StepTTL(ms)`
@@ -189,7 +189,7 @@ run.input<AddressInput>() // the input, or undefined
 run.stepId() // the id of the step, or null
 run.indexes() // the place in the schema
 run.flowParams<{ format: string }>() // the parameters of the workflow
-run.schemaId // the id of the workflow
+run.schemaId // the id of the workflow: '/orders/checkout'
 run.resume // true while the run is resumed
 ```
 
