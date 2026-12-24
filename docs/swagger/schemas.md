@@ -21,7 +21,7 @@ export default defineConfig({
 If `jsonSchema` is off, the request body disappears from the document, and answers have no type. The terminal shows one warning that starts with `[moost-swagger] toJsonSchema()`.
 :::
 
-`'bundle'` prepares the schemas when you build, `'lazy'` when they are first needed. See the [Atscript options](https://atscript.dev/packages/typescript/configuration#jsonschema).
+`'bundle'` prepares the schemas when you build, `'lazy'` when they are first needed. See the [Atscript options](https://atscript.dev/packages/typescript/plugin-options#jsonschema).
 
 ```atscript
 // src/order.as
@@ -202,7 +202,7 @@ export interface Customer {
 }
 ```
 
-With this option **every** type gets an example. Fields without `@meta.example` are filled with empty values such as `""`, which can break your own rules, so annotate all of them. See [`exampleData`](https://atscript.dev/packages/typescript/configuration#exampledata).
+With this option **every** type gets an example. Fields without `@meta.example` are filled with empty values such as `""`, which can break your own rules, so annotate all of them. See [`exampleData`](https://atscript.dev/packages/typescript/plugin-options#exampledata).
 
 For an example of one answer only, use [`@SwaggerResponse()`](/swagger/responses#examples).
 
