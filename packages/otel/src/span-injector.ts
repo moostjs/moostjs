@@ -168,6 +168,25 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
     }
   }
 
+  /**
+   * Returns a getter of the error the HTTP response was last asked to send: the only trace of a
+   * synchronous failure, which the HTTP app answers itself.
+   */
+  protected watchSentError(): () => Error | undefined {
+    const ctx = current()
+    const response = ctx.has(httpKind.keys.response) ? ctx.get(httpKind.keys.response) : undefined
+    let sent: Error | undefined
+    if (response) {
+      const sendError = response.sendError
+      response.sendError = (error, errorCtx) => {
+        // an unexpected error is sent as a neutral 500, with the original as its `cause`
+        sent = error.cause instanceof Error ? error.cause : error
+        return sendError.call(response, error, errorCtx)
+      }
+    }
+    return () => sent
+  }
+
   protected startEvent<T>(eventType: string, cb: () => T): T {
     if (eventType === 'init') {
       return cb()
@@ -197,7 +216,8 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
     if (host) {
       ctx.set(otelHostSpanKey, host)
     }
-    const opts = { withMetrics: true, endSpan: !host }
+    const sentError = isHttp ? this.watchSentError() : undefined
+    const opts = { withMetrics: true, endSpan: !host, sentError }
     if (host && active && active !== host.span) {
       // The server span is an ancestor (a host app's middleware span is active): keep the
       // active span, so Moost's spans nest under the host middleware that runs Moost.
@@ -313,17 +333,21 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
     opts: {
       withMetrics: boolean
       endSpan: boolean
+      /** The error the event answered with, when neither thrown nor returned by `cb` */
+      sentError?: () => Error | undefined
     },
   ): T {
     return withSpan(span, cb, (_span, exception, result) => {
-      if (result instanceof Error) {
-        _span.recordException(result)
-        _span.setStatus({ code: SpanStatusCode.ERROR, message: result.message || 'Unknown Error' })
+      // (`withSpan` recorded an exception already)
+      const error = exception ? undefined : result instanceof Error ? result : opts.sentError?.()
+      if (error) {
+        _span.recordException(error)
+        _span.setStatus({ code: SpanStatusCode.ERROR, message: error.message || 'Unknown Error' })
       }
       if (opts.withMetrics) {
         const chm = this.getControllerHandlerMeta()
         if (!chm.ignoreMeter) {
-          this.endEventMetrics(chm.attrs, result instanceof Error ? result : exception)
+          this.endEventMetrics(chm.attrs, error ?? exception)
         }
       }
       if (opts.endSpan) {

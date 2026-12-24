@@ -2,18 +2,20 @@ import { createServer } from 'node:http'
 import type { Server } from 'node:http'
 
 import type { Span } from '@opentelemetry/api'
-import { context, ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api'
+import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api'
 import {
   BasicTracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base'
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base'
-import { Get, MoostHttp } from '@moostjs/event-http'
+import { Get, HttpError, MoostHttp } from '@moostjs/event-http'
 import { defineEventKind } from '@wooksjs/event-core'
 import {
   Controller,
   createEventContext,
+  defineErrorInterceptor,
+  Intercept,
   Moost,
   replaceContextInjector,
   resetContextInjector,
@@ -34,6 +36,35 @@ const logger = { info() {}, warn() {}, error() {}, debug() {}, log() {} }
 let injector: SpanInjector
 let recordMetric: ReturnType<typeof vi.spyOn>
 let httpAdapter: MoostHttp
+
+@Controller('fail')
+class FailController {
+  @Get('sync')
+  sync() {
+    throw new Error('boom')
+  }
+
+  @Get('async')
+  async async() {
+    throw new Error('boom')
+  }
+
+  @Get('returned')
+  returned() {
+    return new Error('boom')
+  }
+
+  @Get('refused')
+  refused() {
+    throw new HttpError(403, 'no')
+  }
+
+  @Get('recovered')
+  @Intercept(defineErrorInterceptor((_error, reply) => reply('fine')))
+  recovered() {
+    throw new Error('boom')
+  }
+}
 
 @Controller('users')
 class UsersController {
@@ -90,7 +121,7 @@ describe('SpanInjector — HTTP events', () => {
     const http = new MoostHttp()
     httpAdapter = http
     app.adapter(http)
-    app.registerControllers(UsersController)
+    app.registerControllers(UsersController, FailController)
     await app.init()
     const cb = http.getServerCb()
 
@@ -181,6 +212,37 @@ describe('SpanInjector — HTTP events', () => {
     expect(root).toBeDefined()
     expect(root!.instrumentationScope.name).toBe('moost-tracer')
     expect(root!.kind).toBe(SpanKind.SERVER)
+  })
+
+  it.each([
+    ['sync', 500, 'boom'],
+    ['async', 500, 'boom'],
+    ['returned', 500, 'boom'],
+    ['refused', 403, 'no'],
+  ])('a failed request (%s) marks its span, once', async (path, status, message) => {
+    for (const base of [bareBase, instrumentedBase]) {
+      exporter.reset()
+      const res = await fetch(`${base}/fail/${path}`)
+      expect(res.status).toBe(status)
+      const root = await waitForSpan(`GET /fail/${path}`)
+      expect(root!.status).toEqual({ code: SpanStatusCode.ERROR, message })
+      expect(root!.events.map((e) => e.attributes!['exception.message'])).toEqual([message])
+    }
+  })
+
+  it.each(['sync', 'async'])('a failed in-process request (%s) marks its span', async (path) => {
+    const res = await httpAdapter.request(`/fail/${path}`)
+    expect(res!.status).toBe(500)
+    const root = await waitForSpan(`GET /fail/${path}`)
+    expect(root!.status).toEqual({ code: SpanStatusCode.ERROR, message: 'boom' })
+  })
+
+  it('an error an interceptor recovered from leaves the request span alone', async () => {
+    const res = await fetch(`${bareBase}/fail/recovered`)
+    expect(await res.text()).toBe('fine')
+    const root = await waitForSpan('GET /fail/recovered')
+    expect(root!.status.code).toBe(SpanStatusCode.UNSET)
+    expect(root!.events).toEqual([])
   })
 
   it('creates its own SERVER root span when no http instrumentation span is active', async () => {

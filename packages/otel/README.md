@@ -36,7 +36,7 @@ enableOtelForMoost()
 - `MoostBatchSpanProcessor` — Batch processor that respects `@OtelIgnoreSpan()`.
 - `MoostSimpleSpanProcessor` — Simple processor that respects `@OtelIgnoreSpan()`.
 
-## [Official Documentation](https://moost.org/moost/otel)
+## [Official Documentation](https://moost.org/otel/)
 
 ## License
 
