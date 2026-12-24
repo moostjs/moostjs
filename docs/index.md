@@ -1,48 +1,13 @@
 ---
 layout: home
-
-title: 'Moost: TypeScript framework for HTTP, WebSocket, CLI and workflows'
+markdownStyles: false
+title: 'Moost: one controller for HTTP, WebSocket, CLI and workflows'
 titleTemplate: false
-hero2:
-  name: Moost
-  text: A TypeScript framework for HTTP, WebSocket, CLI, and workflows.
-  tl1: NestJS-style structure.
-  tlhl: No modules.
-  tl2: No ceremony.
-# image:
-#   src: /Moost.png
-#   alt: MoostJS
-actions:
-  - theme: brand
-    text: Get Started
-    link: /moost/
-  - theme: alt
-    text: Why Switch from NestJS
-    link: /moost/why
-  - theme: alt
-    text: Benchmarks
-    link: /webapp/benchmarks
+description: TypeScript framework for HTTP, WebSocket, CLI and workflows. Controllers, dependency injection and interceptors without module classes.
 ---
 
-## For LLMs
+<script setup>
+import HomePage from './.vitepress/theme/home/HomePage.vue'
+</script>
 
-This documentation is available in LLM-friendly format at [llms.txt](https://moost.org/llms.txt) and [llms-full.txt](https://moost.org/llms-full.txt).
-
-## AI Agent Skill
-
-Moost provides a unified skill for AI coding agents (Claude Code, Cursor, Windsurf, Codex, etc.) that covers all packages with progressive-disclosure reference docs.
-
-```bash
-npx skills add moostjs/moostjs
-```
-
-Learn more about AI agent skills at [skills.sh](https://skills.sh).
-
-## Auth + Authorization
-
-Building user accounts, sessions, and role-based access control on top of Moost? The [**aooth.moost.org**](https://aooth.moost.org) stack ships ready-to-mount controllers, interceptors, and `.as`-driven workflows — password + MFA, JWT / session tokens with refresh rotation, magic links, password reset, invites, and resource/action RBAC with row-level scopes.
-
-```bash
-pnpm add @aooth/auth-moost @aooth/arbac-moost
-npx skills add moostjs/aoothjs
-```
+<HomePage />

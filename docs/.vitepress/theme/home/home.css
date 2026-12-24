@@ -1,0 +1,194 @@
+/* What the sections of the home page share. */
+.landing {
+    /* The blue and the pink of the logo, dark enough for text. */
+    --vp-c-brand-1: #2c50ad;
+    --vp-c-brand-soft: #e4ebfd;
+    --pink: #c4126c;
+    --band: #e8eefd;
+    --line: rgba(44, 80, 173, 0.22);
+    --vp-c-text-1: #14203f;
+    --vp-c-text-2: #4b5879;
+
+    overflow: clip;
+    color: var(--vp-c-text-1);
+}
+.dark .landing {
+    --vp-c-brand-1: #9db8ff;
+    --vp-c-brand-soft: #22315f;
+    --pink: #ff84c6;
+    --band: #1f2d5a;
+    --line: rgba(157, 184, 255, 0.24);
+    --vp-c-text-1: #f3f6ff;
+    --vp-c-text-2: #b4c0df;
+}
+.landing section {
+    position: relative;
+    padding: 54px 24px;
+}
+.landing .inner {
+    max-width: 1200px;
+    margin: 0 auto;
+}
+/* No edge between two plain sections: one padding less than where a band begins. */
+.landing section:not(.slant) + section:not(.slant) {
+    padding-top: 24px;
+}
+.landing .slant {
+    isolation: isolate;
+    /* The heading starts on the left, where the slant is 40px down. */
+    padding-top: 78px;
+}
+.landing .slant::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--band);
+    clip-path: polygon(0 40px, 100% 0, 100% 100%, 0 calc(100% - 40px));
+}
+@media (min-width: 640px) {
+    .landing section {
+        padding: 60px 40px;
+    }
+    .landing .slant {
+        padding-top: 92px;
+    }
+}
+.landing :is(h1, h2, h3) {
+    margin: 0;
+    font-family: var(--font-display);
+    font-stretch: 110%;
+    text-wrap: balance;
+}
+.landing h2 {
+    font-size: 28px;
+    font-weight: 780;
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+}
+@media (min-width: 640px) {
+    .landing h2 {
+        font-size: 34px;
+    }
+}
+/* What a section shows, below its head. */
+.landing .show {
+    margin-top: 32px;
+}
+.landing .links a {
+    color: var(--vp-c-brand-1);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: 4px;
+}
+.landing .links a::after {
+    content: " →";
+    content: " →" / "";
+}
+.landing .links a:hover {
+    text-decoration-color: currentColor;
+}
+.landing :is(a, button):focus-visible {
+    outline: 2px solid var(--vp-c-brand-1);
+    outline-offset: 3px;
+    border-radius: 4px;
+}
+/* Text on the left, what it is about on the right. */
+.landing .split {
+    display: grid;
+    gap: 36px;
+}
+.landing .split > * {
+    min-width: 0;
+}
+.landing .split .links {
+    margin-top: 4px;
+}
+@media (min-width: 1080px) {
+    .landing .split {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        align-items: center;
+        gap: 56px;
+    }
+}
+
+/* Dark in both modes, with the code in it. */
+.landing .night {
+    --vp-c-brand-1: #9db8ff;
+    --vp-c-brand-soft: rgba(157, 184, 255, 0.16);
+    --pink: #ff84c6;
+    --line: rgba(157, 184, 255, 0.24);
+    --vp-c-text-1: #fff;
+    --vp-c-text-2: #bcc9ec;
+    --vp-c-bg: #0f1a3a;
+    --vp-c-bg-soft: #1a2a57;
+    --vp-c-divider: #30437c;
+
+    color: var(--vp-c-text-1);
+}
+
+.dark .landing .night {
+    --vp-c-bg: #0a1128;
+}
+
+/* Code */
+.landing pre {
+    margin: 0;
+    padding: 16px 0;
+    overflow-x: auto;
+}
+.landing pre code {
+    display: block;
+    width: fit-content;
+    min-width: 100%;
+    padding: 0 18px;
+    font-family: var(--vp-font-family-mono);
+    font-size: 13.5px;
+    line-height: 1.65;
+}
+@media (max-width: 1159px) {
+    .landing pre code {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+}
+@media (max-width: 639px) {
+    .landing pre code {
+        font-size: 12px;
+    }
+}
+/* A dark sheet for code, with the name of what is on it. */
+.landing .sheet {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--vp-c-bg);
+}
+.landing .sheet > .file {
+    margin: 0;
+    padding: 12px 18px 0;
+    color: var(--vp-c-text-2);
+    font-family: var(--vp-font-family-mono);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+/* Words in the code that count: one colour each, on a dark ground. */
+.landing .part {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--part) 17%, transparent);
+    color: var(--part);
+    font-weight: 600;
+    box-decoration-break: clone;
+}
+/* A word in the colour of the annotations, without a ground. */
+.landing .part.anno {
+    --part: #9db8ff;
+
+    background: none;
+}
+.landing .part.own {
+    --part: #ff93cd;
+}

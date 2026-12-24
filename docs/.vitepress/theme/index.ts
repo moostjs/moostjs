@@ -1,6 +1,5 @@
 import DefaultTheme from 'vitepress/theme'
 import { defineAsyncComponent, nextTick } from 'vue'
-import HomeLayout from './HomeLayout.vue'
 import './custom.css'
 
 function colorizeAtscriptAnnotations() {
@@ -18,7 +17,6 @@ function colorizeAtscriptAnnotations() {
 
 export default {
     extends: DefaultTheme,
-    Layout: HomeLayout,
     enhanceApp({ app }) {
         app.component('BenchmarkBars', defineAsyncComponent(() => import('./BenchmarkBars.vue')))
         app.component('BenchmarkChart', defineAsyncComponent(() => import('./BenchmarkChart.vue')))

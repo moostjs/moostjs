@@ -7,7 +7,6 @@ const ogDescription = 'Moost — TypeScript framework with NestJS-style controll
 const ogImage = 'https://moost.org/og-moost.png'
 const twitterImage = 'https://moost.org/moostjs-small.png'
 const ogTitle = 'Moost'
-const ogUrl = 'https://moost.org'
 
 // netlify envs
 // const deployURL = process.env.DEPLOY_PRIME_URL || ''
@@ -20,7 +19,13 @@ export default defineConfig({
     transformHead: ({ pageData }) => {
         if (pageData.isNotFound) return []
         const path = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
-        return [['link', { rel: 'canonical', href: `https://moost.org/${path}` }]]
+        const url = `https://moost.org/${path}`
+        return [
+            ['link', { rel: 'canonical', href: url }],
+            ['meta', { property: 'og:url', content: url }],
+            ['meta', { property: 'og:title', content: pageData.title || ogTitle }],
+            ['meta', { property: 'og:description', content: pageData.description || ogDescription }],
+        ]
     },
 
     lang: 'en-US',
@@ -54,10 +59,7 @@ export default defineConfig({
     head: [
         ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
         ['meta', { property: 'og:type', content: 'website' }],
-        ['meta', { property: 'og:title', content: ogTitle }],
         ['meta', { property: 'og:image', content: ogImage }],
-        ['meta', { property: 'og:url', content: ogUrl }],
-        ['meta', { property: 'og:description', content: ogDescription }],
         ['meta', { name: 'twitter:card', content: 'summary' }],
         ['meta', { name: 'twitter:site', content: '@MAVrik7' }],
         ['meta', { name: 'twitter:image', content: twitterImage }],
@@ -115,9 +117,11 @@ export default defineConfig({
                 text: 'Ecosystem',
                 items: [
                     { text: 'Aooth (Auth + RBAC)', link: 'https://aooth.moost.org' },
+                    { text: 'Wooks', link: 'https://wooks.moost.org' },
                     { text: 'Atscript', link: 'https://atscript.dev' },
                     { text: 'Atscript DB', link: 'https://db.atscript.dev' },
                     { text: 'Atscript UI', link: 'https://ui.atscript.dev' },
+                    { text: 'Atscript Java', link: 'https://java.atscript.dev' },
                     { text: 'Atscript OData', link: 'https://odata.atscript.dev' },
                 ],
             },
