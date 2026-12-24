@@ -1,3 +1,12 @@
+## [0.7.29](https://github.com/moostjs/moostjs/compare/v0.7.28...v0.7.29) (2026-12-24)
+
+
+### Bug Fixes
+
+* **moost:** logs, spans and getRoute() show the path the router answers ([f678cfa](https://github.com/moostjs/moostjs/commit/f678cfab94824b383c96571db85a7845a2120d76))
+
+
+
 ## [0.7.28](https://github.com/moostjs/moostjs/compare/v0.7.27...v0.7.28) (2026-12-24)
 
 
