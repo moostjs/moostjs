@@ -13,5 +13,7 @@ export default defineConfig({
   plugins: [swc.vite()],
   test: {
     globals: true,
+    // explorations/ is private to each checkout and has its own dependencies
+    include: ['packages/**/*.spec.ts'],
   },
 })
