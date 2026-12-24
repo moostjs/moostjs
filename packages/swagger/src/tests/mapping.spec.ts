@@ -993,7 +993,7 @@ describe('discriminator ($defs hoisting)', () => {
 
   it('must preserve hoisted schema content', () => {
     const dog = spec.components.schemas['Dog']
-    expect(dog.properties!.petType).toEqual({ const: 'dog', type: 'string' })
+    expect(dog.properties!.petType).toEqual({ enum: ['dog'], type: 'string' })
     expect(dog.properties!.name).toEqual({ type: 'string' })
     expect(dog.properties!.isHunt).toEqual({ type: 'boolean' })
     expect(dog.required).toEqual(['petType', 'name', 'isHunt'])

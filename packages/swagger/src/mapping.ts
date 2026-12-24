@@ -268,49 +268,49 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
             code === '0'
               ? getDefaultStatusCode(
                   handlerMethod,
-                  contents.some((c) => c.schema),
+                  // a type without a schema and an unknown `Promise` result are bodies too
+                  !!hmeta.returnType ||
+                    contents.some((c) => c.schema) ||
+                    Object.values(responseEntry.content).some(
+                      (conf) => typeof conf.response === 'function',
+                    ),
                 )
               : code
+          const resolvedHeaders = responseEntry.headers
+            ? resolveResponseHeaders(responseEntry.headers)
+            : undefined
+          if (!responseEntry.description && !resolvedHeaders && !contents.some((c) => c.schema)) {
+            continue
+          }
+          responses ??= {}
+          const response = (responses[newCode] ??= {
+            description: responseEntry.description || defaultStatusDescription(Number(newCode)),
+            content: {},
+          })
           for (const { contentType, example, schema } of contents) {
             if (schema) {
-              responses = responses || {}
-              if (!responses[newCode]) {
-                responses[newCode] = {
-                  description:
-                    responseEntry.description || defaultStatusDescription(Number(newCode)),
-                  content: {},
-                }
-              }
               // beside the schema: nothing may stand next to its `$ref`
-              responses[newCode].content[contentType] =
+              response.content[contentType] =
                 example === undefined ? { schema } : { schema, example }
             }
           }
-          if (responseEntry.headers) {
-            const resolvedHeaders = resolveResponseHeaders(responseEntry.headers)
-            if (resolvedHeaders) {
-              responses = responses || {}
-              if (!responses[newCode]) {
-                responses[newCode] = {
-                  description: defaultStatusDescription(Number(newCode)),
-                  content: {},
-                }
-              }
-              responses[newCode].headers = resolvedHeaders
-            }
+          if (resolvedHeaders) {
+            response.headers = resolvedHeaders
           }
         }
       }
 
-      // Fall back to return type for success response when no explicit success code is declared
+      // Fall back to return type for the success response that has no explicit schema
       const defaultCode = getDefaultStatusCode(handlerMethod)
-      if (!responses?.[defaultCode] && hmeta?.returnType) {
+      const documented = Object.keys(responses?.[defaultCode]?.content ?? {}).length > 0
+      if (!documented && hmeta?.returnType) {
         const ensured = ensureSchema(hmeta.returnType)
         const schema = toSchemaOrRef(ensured)
         if (schema) {
           responses = responses || {}
           responses[defaultCode] = {
             description: defaultStatusDescription(Number(defaultCode)),
+            ...responses[defaultCode],
             content: {
               '*/*': {
                 schema,
@@ -427,17 +427,21 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
         }
       }
 
-      for (const param of cmeta?.swaggerParams || []) {
-        addParam({
-          name: param.name,
-          in: param.in,
-          description: param.description,
-          required: !!param.required,
-          schema: resolveSwaggerSchemaFromConfig(param.type) || { type: 'string' },
-        })
+      const describedParams = [...(cmeta?.swaggerParams || []), ...(hmeta?.swaggerParams || [])]
+
+      /** A parameter the handler takes: `@SwaggerParam` wins, what it leaves out is inferred. */
+      function addHandlerParam(param: TEndpointSpec['parameters'][number]) {
+        for (const described of describedParams) {
+          if (described.in === param.in && described.name === param.name) {
+            param.description = described.description ?? param.description
+            param.required = described.required ?? param.required
+            param.schema = resolveSwaggerSchemaFromConfig(described.type) ?? param.schema
+          }
+        }
+        addParam(param)
       }
 
-      for (const param of hmeta?.swaggerParams || []) {
+      for (const param of describedParams) {
         addParam({
           name: param.name,
           in: param.in,
@@ -455,7 +459,7 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
         const ensured = ensureSchema(paramMeta?.type)
         const schema = toSchemaOrRef(ensured) || { type: 'string' }
 
-        addParam({
+        addHandlerParam({
           name: paramName,
           in: 'path',
           description: paramMeta ? paramMeta.description : undefined,
@@ -470,7 +474,7 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
           if (paramMeta.paramSource === 'QUERY_ITEM') {
             const schema = toSchemaOrRef(ensured)
             const normalized = schema ? normalizeQueryParamSchema(schema) : undefined
-            endpointSpec.parameters.push({
+            addHandlerParam({
               name: paramMeta.paramName || '',
               in: 'query',
               description: paramMeta.description,
@@ -485,7 +489,7 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
                 const propertySchema = cloneSchema(value)
                 const normalizedProperty = normalizeQueryParamSchema(propertySchema)
                 if (normalizedProperty) {
-                  endpointSpec.parameters.push({
+                  addHandlerParam({
                     name: key,
                     in: 'query',
                     description: (normalizedProperty as { description?: string }).description,
@@ -497,7 +501,7 @@ export function mapToSwaggerSpec(metadata: TControllerOverview[], options?: TSwa
             } else if (ensured) {
               const schema = toSchemaOrRef(ensured)
               const normalized = schema ? normalizeQueryParamSchema(schema) : undefined
-              endpointSpec.parameters.push({
+              addHandlerParam({
                 name: paramMeta.paramName || '',
                 in: 'query',
                 description: paramMeta.description,
@@ -743,15 +747,41 @@ function inferBodyContentType(schema: TSwaggerSchema, resolved?: TSwaggerSchema)
 
 const SIMPLE_QUERY_TYPES = new Set(['string', 'number', 'integer', 'boolean'])
 
+/** The schema of a query parameter, `undefined` when it is not a simple one. */
 function normalizeQueryParamSchema(schema: TSwaggerSchema) {
   const target = resolveSchemaFromRef(schema) || schema
-  if (!target) {
+  const value = withoutNull(target)
+  const simple = value.type === 'array' ? isArrayOfSimpleItems(value.items) : isSimpleSchema(value)
+  if (!simple) {
     return undefined
   }
-  if (target.type === 'array') {
-    return isArrayOfSimpleItems(target.items) ? schema : undefined
+  return value === target ? schema : value
+}
+
+/** The schema less its `null` part, which a query parameter cannot be; itself without one. */
+function withoutNull(schema: TSwaggerSchema): TSwaggerSchema {
+  const members = (schema.anyOf ?? schema.oneOf)?.filter((member) => member.type !== 'null')
+  if (members?.length === 1) {
+    const own = { ...schema }
+    delete own.anyOf
+    delete own.oneOf
+    delete own.nullable
+    const [only] = members
+    return { ...withoutNull(resolveSchemaFromRef(only) ?? only), ...own }
   }
-  return isSimpleSchema(schema) ? schema : undefined
+  if (!schema.nullable && !Array.isArray(schema.type) && !schema.enum?.includes(null)) {
+    return schema
+  }
+  const value = { ...schema }
+  delete value.nullable
+  if (Array.isArray(value.type)) {
+    const types = value.type.filter((type) => type !== 'null')
+    value.type = types.length === 1 ? types[0] : types
+  }
+  if (value.enum) {
+    value.enum = value.enum.filter((item) => item !== null)
+  }
+  return value
 }
 
 function isArrayOfSimpleItems(items: TSwaggerSchema | TSwaggerSchema[] | undefined) {
@@ -1358,8 +1388,19 @@ function convertSpecSchemas(
   }
 }
 
-/** 3.0 has no `null` type and no list of types, and an array must say what its items are. */
+/**
+ * 3.0 has no `null` type, no list of types and no `const`, and an array must say what its items
+ * are.
+ */
 function convertSchemaTo30(schema: TSwaggerSchema) {
+  if (schema.const !== undefined) {
+    schema.enum = [schema.const as string]
+    if (schema.const === null) {
+      schema.nullable = true
+    }
+    delete schema.const
+  }
+
   for (const union of ['anyOf', 'oneOf'] as const) {
     const members = schema[union]
     const rest = members?.filter((member) => member.type !== 'null')
@@ -1529,7 +1570,10 @@ function resolveOperationSecurity(
     return hmeta.swaggerSecurity
   }
   if (hmeta?.authTransports) {
-    return applyAuthTransports(hmeta.authTransports, schemes)
+    // the controller's guards run too, unless a @Swagger* decorator states its security
+    const stated = cmeta?.swaggerPublic || cmeta?.swaggerSecurity?.length
+    const inherited = (!stated && cmeta?.authTransports) || []
+    return applyAuthTransports([inherited, hmeta.authTransports].flat(), schemes)
   }
 
   // Controller-level

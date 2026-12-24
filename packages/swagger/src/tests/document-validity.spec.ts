@@ -20,8 +20,11 @@ import {
   SwaggerExclude,
   SwaggerLink,
   SwaggerOperationId,
+  SwaggerParam,
+  SwaggerPublic,
   SwaggerRequestBody,
   SwaggerResponse,
+  SwaggerSecurity,
   SwaggerTag,
 } from '../decorators'
 import { mapToSwaggerSpec } from '../mapping'
@@ -490,5 +493,300 @@ describe('null and unknown array items per OpenAPI version', () => {
       ref: { anyOf: [{ $ref: '#/components/schemas/Leaf' }, NULL] },
       nothing: NULL,
     })
+  })
+})
+
+describe('responses without a schema', () => {
+  const User = dto('User', obj({ name: STRING }))
+  /** An Atscript type of a project that emits no schemas. */
+  const NoSchema = Object.assign(class {}, {
+    __is_atscript_annotated_type: true,
+    toJsonSchema() {
+      throw new Error('off')
+    },
+  })
+
+  @Controller('bare')
+  class BareController {
+    @Get('taken')
+    @SwaggerResponse(User)
+    @SwaggerResponse(409, { description: 'Name is taken' })
+    taken() {}
+
+    @Get('done')
+    @SwaggerResponse({ description: 'Done' })
+    done() {}
+
+    @Get('typed')
+    @SwaggerResponse(200, { description: 'The names' })
+    typed(): string {
+      return ''
+    }
+
+    @Get('typed-default')
+    @SwaggerResponse({ description: 'The names' })
+    typedDefault(): string {
+      return ''
+    }
+
+    @Get('later')
+    @SwaggerResponse({ description: 'The user' })
+    async later() {}
+
+    @Get('unknown')
+    @SwaggerResponse({ description: 'The user', response: NoSchema })
+    unknown() {}
+  }
+
+  it('documents a response that has only a description', async () => {
+    const { paths } = await specOf([BareController])
+    expect(paths['/bare/taken'].get.responses).toEqual({
+      200: { description: 'OK', content: { '*/*': { schema: expect.anything() } } },
+      409: { description: 'Name is taken', content: {} },
+    })
+    expect(paths['/bare/done'].get.responses).toEqual({
+      204: { description: 'Done', content: {} },
+    })
+  })
+
+  it('keeps the body and status that the handler or the response type tell', async () => {
+    const { paths } = await specOf([BareController])
+    const names = { description: 'The names', content: { '*/*': { schema: STRING } } }
+    expect(paths['/bare/typed'].get.responses).toEqual({ 200: names })
+    expect(paths['/bare/typed-default'].get.responses).toEqual({ 200: names })
+    for (const path of ['/bare/later', '/bare/unknown']) {
+      expect(paths[path].get.responses).toEqual({ 200: { description: 'The user', content: {} } })
+    }
+  })
+})
+
+describe('falsy examples', () => {
+  @Controller('falsy')
+  class FalsyController {
+    @Get('zero')
+    @SwaggerResponse(200, Number, 0)
+    zero() {}
+
+    @Get('no')
+    @SwaggerResponse(Boolean, false)
+    no() {}
+
+    @Get('empty')
+    @SwaggerResponse(200, { response: String, example: '' })
+    empty() {}
+
+    @Get('none')
+    @SwaggerResponse(200, String)
+    none() {}
+  }
+
+  it('keeps 0, false and an empty string', async () => {
+    const { paths } = await specOf([FalsyController])
+    const media = (path: string) => paths[`/falsy/${path}`].get.responses![200].content['*/*']
+    expect(media('zero').example).toBe(0)
+    expect(media('no').example).toBe(false)
+    expect(media('empty').example).toBe('')
+    expect(media('none')).not.toHaveProperty('example')
+  })
+})
+
+describe('@SwaggerParam for a parameter the handler takes', () => {
+  const TAGS: TSwaggerSchema = { type: 'array', items: STRING }
+
+  @Controller('described')
+  class DescribedController {
+    @Get('query')
+    @SwaggerParam({ name: 'tag', in: 'query', type: TAGS, description: 'Tags', required: false })
+    query(@Query('tag') _tags: string[], @Query('q') _q: string) {}
+
+    @Get('partly')
+    @SwaggerParam({ name: 'page', in: 'query', description: 'Page number' })
+    partly(@Query('page') _page: number) {}
+
+    @Get('path/:id')
+    @SwaggerParam({ name: 'id', in: 'path', type: { type: 'integer' }, description: 'User id' })
+    path(@Param('id') _id: string) {}
+  }
+
+  it('is one parameter, described by @SwaggerParam', async () => {
+    const { paths } = await specOf([DescribedController])
+    expect(paths['/described/query'].get.parameters).toEqual([
+      { name: 'tag', in: 'query', description: 'Tags', required: false, schema: TAGS },
+      { name: 'q', in: 'query', required: true, schema: STRING },
+    ])
+    expect(paths['/described/path/{id}'].get.parameters).toEqual([
+      {
+        name: 'id',
+        in: 'path',
+        description: 'User id',
+        required: true,
+        schema: { type: 'integer' },
+      },
+    ])
+  })
+
+  it('takes from the handler what @SwaggerParam leaves out', async () => {
+    const { paths } = await specOf([DescribedController])
+    expect(paths['/described/partly'].get.parameters).toEqual([
+      {
+        name: 'page',
+        in: 'query',
+        description: 'Page number',
+        required: true,
+        schema: { type: 'number' },
+      },
+    ])
+  })
+})
+
+describe('const per OpenAPI version', () => {
+  const Cat = dto('Cat', obj({ petType: { type: 'string', const: 'cat' }, none: { const: null } }))
+
+  @Controller('pets')
+  class PetsController {
+    @Get('it')
+    @SwaggerResponse(Cat)
+    it() {}
+  }
+
+  it('3.0 (default): an enum of one value; 3.1: const', async () => {
+    const v30 = await specOf([PetsController])
+    expect(v30.components.schemas.Cat.properties).toEqual({
+      petType: { type: 'string', enum: ['cat'] },
+      none: { enum: [null], nullable: true },
+    })
+    const v31 = await specOf([PetsController], { openapiVersion: '3.1' })
+    expect(v31.components.schemas.Cat.properties).toEqual({
+      petType: { type: 'string', const: 'cat' },
+      none: { const: null },
+    })
+  })
+})
+
+describe('optional fields of a whole-query object', () => {
+  class OrdersQuery {
+    static toJsonSchema(): TSwaggerSchema {
+      return {
+        type: 'object',
+        properties: {
+          q: { type: 'string' },
+          page: { type: ['number', 'null'], minimum: 1 },
+          status: {
+            anyOf: [{ type: 'string', enum: ['open', 'paid'] }, { type: 'null' }],
+            description: 'Order status',
+          },
+          sort: { type: ['string', 'null'], enum: ['asc', 'desc', null] },
+          kind: { anyOf: [{ $ref: '#/$defs/Kind' }, { type: 'null' }] },
+          tags: { type: ['array', 'null'], items: STRING },
+          flag: { type: 'boolean', nullable: true },
+          nested: { anyOf: [obj({ a: STRING }), { type: 'null' }] },
+        },
+        required: ['q'],
+        $defs: { Kind: { type: 'string', enum: ['a', 'b'] } },
+      }
+    }
+  }
+
+  @Controller('orders')
+  class OrdersController {
+    @Get('list')
+    list(@Query() _q: OrdersQuery) {}
+  }
+
+  it.each(['3.0', '3.1'] as const)('%s: not required, without null', async (openapiVersion) => {
+    const { paths } = await specOf([OrdersController], { openapiVersion })
+    const optional = (name: string, schema: TSwaggerSchema) => ({
+      name,
+      in: 'query',
+      required: false,
+      schema,
+    })
+    expect(paths['/orders/list'].get.parameters).toEqual([
+      { name: 'q', in: 'query', required: true, schema: STRING },
+      optional('page', { type: 'number', minimum: 1 }),
+      {
+        ...optional('status', {
+          type: 'string',
+          enum: ['open', 'paid'],
+          description: 'Order status',
+        }),
+        description: 'Order status',
+      },
+      optional('sort', { type: 'string', enum: ['asc', 'desc'] }),
+      optional('kind', { type: 'string', enum: ['a', 'b'] }),
+      optional('tags', { type: 'array', items: STRING }),
+      optional('flag', { type: 'boolean' }),
+    ])
+  })
+})
+
+describe('guards on the controller and on the method', () => {
+  const bearer = defineAuthGuard({ bearer: {} }, () => undefined)
+  const apiKey = defineAuthGuard({ apiKey: { name: 'x-key', in: 'header' } }, () => undefined)
+  const basicOrCookie = defineAuthGuard({ basic: {}, cookie: { name: 'sid' } }, () => undefined)
+
+  @Authenticate(bearer)
+  @Controller('both')
+  class BothController {
+    @Get('one')
+    @Authenticate(apiKey)
+    one() {}
+
+    @Get('either')
+    @Authenticate(basicOrCookie)
+    either() {}
+
+    @Get('inherited')
+    inherited() {}
+
+    @Get('public')
+    @SwaggerPublic()
+    @Authenticate(apiKey)
+    public() {}
+
+    @Get('stated')
+    @SwaggerSecurity('custom')
+    @Authenticate(apiKey)
+    stated() {}
+  }
+
+  @Authenticate(bearer)
+  @SwaggerPublic()
+  @Controller('open')
+  class OpenController {
+    @Get('one')
+    @Authenticate(apiKey)
+    one() {}
+  }
+
+  @Authenticate(bearer)
+  @SwaggerSecurity('custom')
+  @Controller('stated')
+  class StatedController {
+    @Get('one')
+    @Authenticate(apiKey)
+    one() {}
+  }
+
+  it('are needed together', async () => {
+    const { paths, components } = await specOf([BothController])
+    const security = (name: string) => paths[`/both/${name}`].get.security
+    expect(security('one')).toEqual([{ bearerAuth: [], apiKeyAuth: [] }])
+    expect(security('either')).toEqual([
+      { bearerAuth: [], basicAuth: [] },
+      { bearerAuth: [], cookieAuth: [] },
+    ])
+    expect(security('inherited')).toEqual([{ bearerAuth: [] }])
+    expect(Object.keys(components.securitySchemes!)).toEqual(
+      expect.arrayContaining(['bearerAuth', 'apiKeyAuth', 'basicAuth', 'cookieAuth']),
+    )
+  })
+
+  it('give way to @SwaggerPublic and @SwaggerSecurity of their own level', async () => {
+    const { paths } = await specOf([BothController, OpenController, StatedController])
+    expect(paths['/both/public'].get.security).toEqual([])
+    expect(paths['/both/stated'].get.security).toEqual([{ custom: [] }])
+    expect(paths['/open/one'].get.security).toEqual([{ apiKeyAuth: [] }])
+    expect(paths['/stated/one'].get.security).toEqual([{ apiKeyAuth: [] }])
   })
 })

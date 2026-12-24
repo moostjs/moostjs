@@ -113,6 +113,7 @@ export class SwaggerController {
   @Get('swagger-ui-standalone-preset.*(js|js\\.map)')
   @Get('swagger-ui.*(css|css\\.map)')
   @Get('index.*(css|css\\.map)')
+  @Get('favicon-*(16x16|32x32).png')
   files(@Url() url: string) {
     this.processCors()
     return this.serve(url.split('/').pop()!)

@@ -23,11 +23,13 @@ export const SwaggerDescription = (descr: string) =>
 /**
  * Defines a response schema in the OpenAPI spec.
  * Can be called with just options (uses status 200) or with an explicit status code.
+ * Without a schema (only `description` or `headers`) the response is documented as having no body.
  *
  * @example
  * ```ts
  * @SwaggerResponse({ response: MyDto })
  * @SwaggerResponse(404, { response: ErrorDto })
+ * @SwaggerResponse(409, { description: 'Name is taken' })
  * ```
  */
 export function SwaggerResponse(opts: TSwaggerResponseOpts, example?: unknown): MethodDecorator
@@ -43,10 +45,10 @@ export function SwaggerResponse(
 ): MethodDecorator {
   return getSwaggerMate().decorate((meta) => {
     let ex: unknown
-    if (example) {
+    if (example !== undefined) {
       ex = example
     }
-    if (typeof code !== 'number' && opts) {
+    if (typeof code !== 'number' && opts !== undefined) {
       ex = opts
     }
     if (ex === undefined) {
