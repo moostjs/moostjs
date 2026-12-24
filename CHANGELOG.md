@@ -1,3 +1,19 @@
+## [0.7.32](https://github.com/moostjs/moostjs/compare/v0.7.31...v0.7.32) (2026-12-24)
+
+
+### Bug Fixes
+
+* @Circular with a typed parameter, @Inject on handler arguments, signals as process 1, NODE_ENV in builds ([4b34dee](https://github.com/moostjs/moostjs/commit/4b34deea70172198b36b9a3f5a7296823364f0fe))
+* **cli:** text options stay text, help before a command, -h, no help for other events ([126b560](https://github.com/moostjs/moostjs/commit/126b5606c1069c84b39eeed7064f4b84cf1b1024))
+* **create-moost:** bundled templates, failed renders answer 500, a page without SSR is not hydrated ([1c7aeb1](https://github.com/moostjs/moostjs/commit/1c7aeb1a677e79295dd3a828fa9a601a32556e15))
+* **http:** response refs keep cookie attributes, @SetHeader sees the status that is sent, guard types ([f3d0e54](https://github.com/moostjs/moostjs/commit/f3d0e542d241b7a06a815eae1c096b1368b59c43))
+* **otel:** a request span gets the error the request is answered with ([5e4c36e](https://github.com/moostjs/moostjs/commit/5e4c36e724b122c0f0c6bfa48f3db5fe15a8b63a))
+* **swagger:** optional query fields, guards of controller and method, responses without a schema ([c1f3f73](https://github.com/moostjs/moostjs/commit/c1f3f73a1d6857017b6985d4fb96c74015d2df12))
+* **vite:** prefix and ssrFetch act in dev and production, vitest can use the app's config ([b33fc02](https://github.com/moostjs/moostjs/commit/b33fc021c3d5521e8c92198836ae262c02b5012c))
+* **wf:** the input of a schema step reaches @WorkflowParam('input') ([489d0d7](https://github.com/moostjs/moostjs/commit/489d0d711a659c89e58cdfb91468d8ccf36ad261))
+
+
+
 ## [0.7.31](https://github.com/moostjs/moostjs/compare/v0.7.30...v0.7.31) (2026-12-24)
 
 
