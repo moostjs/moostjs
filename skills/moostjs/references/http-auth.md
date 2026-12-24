@@ -97,6 +97,8 @@ Guards stack — they never replace each other. For a different guard per endpoi
 // → string
 ```
 
+Several transports in one guard: the request may bring any one of them, so each value is typed `… | undefined` — check which one is there.
+
 ## Patterns
 
 ### API key guard

@@ -54,7 +54,8 @@ function dropSignalsRecord(record: TDisposeSignalsRecord): void {
  * unhook every listener first, dispose the newest app, then re-raise `signal`
  * so the process exits with Node's default status for it. Because the listeners
  * are already gone, a second signal while disposal runs gets Node's default
- * handling (exit `128 + n`) — an impatient Ctrl-C is never stuck.
+ * handling (exit `128 + n`) — an impatient Ctrl-C is never stuck. Process 1 of a container has
+ * no default handling: it exits with `128 + n` itself, and a second signal waits for that.
  */
 async function onSignal(signal: NodeJS.Signals): Promise<void> {
   const record = (globalThis as TSignalsGlobal)[DISPOSE_SIGNALS_KEY]
@@ -68,7 +69,12 @@ async function onSignal(signal: NodeJS.Signals): Promise<void> {
   } catch (error) {
     app.getLogger().warn(`[moost] dispose on ${signal} failed: ${errorMessage(error)}`)
   }
-  process.kill(process.pid, signal)
+  if (process.pid === 1 && process.listenerCount(signal) === 0) {
+    // a container's process 1: the kernel drops a signal that has no handler there
+    process.exit(128 + process.getBuiltinModule('node:os').constants.signals[signal])
+  } else {
+    process.kill(process.pid, signal)
+  }
 }
 
 /**

@@ -80,7 +80,7 @@ app.applyGlobalInterceptors(errorHandler, authGuard, cliHelpInterceptor())
 
 ## Functional API
 
-A `TInterceptorDef` (`import type { TInterceptorDef } from 'moost'`) is a plain object with up to three hooks plus an optional `priority` and `_name`. Hook signatures: `before(reply)`, `after(response, reply, original)`, `error(error, reply, original)` — each `void | Promise<void>`; `reply(value)` short-circuits or replaces the response; `response`/`error` is the chain's current value, `original` the value that entered it (see [After/error chain](#after-error-chain)).
+A `TInterceptorDef` (`import type { TInterceptorDef } from 'moost'`) is a plain object with up to three hooks plus an optional `priority` and `_name` (for tracing: the `define…Interceptor()` helpers take it from a named hook function, `defineBeforeInterceptor(function adminGuard(reply) {…})`; `@Intercept(def, priority, name)` sets it per use; an arrow function has none → `<anonymous>`). Hook signatures: `before(reply)`, `after(response, reply, original)`, `error(error, reply, original)` — each `void | Promise<void>`; `reply(value)` short-circuits or replaces the response; `response`/`error` is the chain's current value, `original` the value that entered it (see [After/error chain](#after-error-chain)).
 
 ### Helper factories (from `moost`)
 

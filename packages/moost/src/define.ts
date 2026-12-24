@@ -9,6 +9,10 @@ import { TInterceptorPriority } from './decorators'
 import type { TPipeFn } from './pipes'
 import { TPipePriority } from './pipes'
 
+/** The name of a hook function for tracing; `before() {}` of a def has only the name of its key. */
+const hookName = (fn: { name: string } | undefined) =>
+  fn && !['before', 'after', 'error'].includes(fn.name) && fn.name ? fn.name : undefined
+
 /**
  * Define a before-phase interceptor.
  *
@@ -26,7 +30,7 @@ export function defineBeforeInterceptor(
   fn: TInterceptorBeforeFn,
   priority: TInterceptorPriority = TInterceptorPriority.INTERCEPTOR,
 ): TInterceptorDef {
-  return { before: fn, priority }
+  return { before: fn, priority, _name: hookName(fn) }
 }
 
 /**
@@ -46,7 +50,7 @@ export function defineAfterInterceptor(
   fn: TInterceptorAfterFn,
   priority: TInterceptorPriority = TInterceptorPriority.AFTER_ALL,
 ): TInterceptorDef {
-  return { after: fn, priority }
+  return { after: fn, priority, _name: hookName(fn) }
 }
 
 /**
@@ -66,7 +70,7 @@ export function defineErrorInterceptor(
   fn: TInterceptorErrorFn,
   priority: TInterceptorPriority = TInterceptorPriority.CATCH_ERROR,
 ): TInterceptorDef {
-  return { error: fn, priority }
+  return { error: fn, priority, _name: hookName(fn) }
 }
 
 /**
@@ -86,6 +90,7 @@ export function defineInterceptor(
   priority: TInterceptorPriority = TInterceptorPriority.INTERCEPTOR,
 ): TInterceptorDef {
   def.priority = priority
+  def._name ??= hookName(def.before) ?? hookName(def.after) ?? hookName(def.error)
   return def
 }
 

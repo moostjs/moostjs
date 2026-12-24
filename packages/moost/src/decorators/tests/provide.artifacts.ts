@@ -34,3 +34,10 @@ export class TwinTokenConsumer {
     @Inject(ReplicaDbToken) public replica: string,
   ) {}
 }
+
+/** A property is not injected by token: compiled by every build. */
+export class NoTokenProperty {
+  // @ts-expect-error -- constructor and method parameters only
+  @Inject('to-inject')
+  prop?: ToInjectTestClass
+}

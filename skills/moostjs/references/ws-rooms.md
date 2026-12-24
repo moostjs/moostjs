@@ -91,15 +91,19 @@ Channel format: `ws:room:{roomName}`. Payload = JSON-stringified `{ event, path,
 
 ```ts
 import Redis from 'ioredis'
+const id = randomUUID() // names this process: Redis also delivers its own messages back
 const pub = new Redis(); const sub = new Redis()
 const handlers = new Map<string, (p: string) => void>()
 
 const redisTransport: WsBroadcastTransport = {
-  publish(ch, payload) { pub.publish(ch, payload) },
-  subscribe(ch, h)     { handlers.set(ch, h); sub.subscribe(ch) },
-  unsubscribe(ch)      { handlers.delete(ch); sub.unsubscribe(ch) },
+  async publish(ch, payload) { await pub.publish(ch, `${id} ${payload}`) },
+  async subscribe(ch, h)     { handlers.set(ch, h); await sub.subscribe(ch) },
+  async unsubscribe(ch)      { handlers.delete(ch); await sub.unsubscribe(ch) },
 }
-sub.on('message', (ch, p) => handlers.get(ch)?.(p))
+sub.on('message', (ch, m) => {
+  const end = m.indexOf(' ')
+  if (m.slice(0, end) !== id) handlers.get(ch)?.(m.slice(end + 1))
+})
 
 new MoostWs({ wooksWs: { broadcastTransport: redisTransport } })
 // WsApp: .useWsOptions({ ws: { broadcastTransport: redisTransport } })
@@ -149,7 +153,7 @@ for (const c of conns) c.send('notification', '/chat/rooms/lobby', { text: 'New 
 - Default `excludeSelf: true` — sender doesn't get their own broadcast.
 - Transport channel is `ws:room:{roomName}` — don't collide in your Redis key space.
 - `excludeId` only excludes by connection ID — a user with multiple connections will still see their other sockets receive the broadcast.
-- **Loopback transports cause duplicate delivery**: the origin instance is subscribed to its own room channels, and only the sender connection is filtered. If your transport delivers published messages back to the publisher (Redis pub/sub does), every other local room member receives the broadcast twice. Include an instance id in the payload and filter it in the transport, or skip self-published messages.
+- **Loopback transports cause duplicate delivery**: the origin instance is subscribed to its own room channels, and only the sender connection is filtered. If your transport delivers published messages back to the publisher (Redis pub/sub does), every other local room member receives the broadcast twice. Send an instance id with the payload and filter it in the transport (as in the example), or skip self-published messages.
 - Connections are removed from all rooms on disconnect (`leaveAll` is automatic).
 - Empty rooms are auto-cleaned from the Map.
 - `useWsServer()` reads module-level adapter state — works anywhere, but requires adapter init first.

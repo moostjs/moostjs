@@ -146,7 +146,7 @@ Whatever the handler returns becomes the response:
 | Node `Readable` (e.g. `fs.createReadStream(...)`) | streamed |
 | fetch `Response` | forwarded as-is |
 
-Web `ReadableStream` is NOT supported — it falls into the object branch and gets JSON.stringify'd to `{}`. Wrap with `Readable.fromWeb()` or return inside a fetch `Response`. Async works. Uncaught errors → HTTP 500 (JSON or HTML based on `Accept`).
+Web `ReadableStream` is NOT supported — it falls into the object branch and gets JSON.stringify'd to `{}`. Wrap with `Readable.fromWeb()` or return inside a fetch `Response`. Async works. Uncaught errors that are no `HttpError` → HTTP 500 `Internal Server Error` (JSON or HTML based on `Accept`), the full error is logged; `new MoostHttp({ exposeErrors: true })` sends their own text.
 
 ## DI-exposed services
 
@@ -209,7 +209,7 @@ From `@moostjs/event-http`: `httpKind`, `HttpError`, `useHttpContext`, `DEFAULT_
 3. Route params are always strings; use pipes to coerce.
 4. Trailing `//` in a path forces a trailing slash in the URL.
 5. Decorator import sources (`moost` vs `@moostjs/event-http`): see [http-request.md](http-request.md#table).
-6. Default 404 handler runs through the global interceptor chain — but only when `MoostHttp` creates its own Wooks app; when you pass a pre-built `WooksHttp` instance, configure `onNotFound` on it yourself.
+6. Default 404 handler runs through the global interceptor chain (`MoostHttp` options take no `onNotFound`: answer a miss in a global interceptor) — but only when `MoostHttp` creates its own Wooks app; when you pass a pre-built `WooksHttp` instance, configure `onNotFound` on it yourself.
 7. `forwardHeaders: ['x']` replaces the default identity set (silent loss of `authorization`/`cookie` forwarding) — spread `DEFAULT_FORWARD_HEADERS` to extend.
 8. In-process calls with **no** caller HTTP context (and no `peer`) arrive anonymous with an UNKNOWN client — `@Ip()` = `''` — per-IP rate limiting then buckets every such call (e.g. all SSR renders fleet-wide) under one subject. Wrap the caller in `withHttpContext` (`@moostjs/vite` does it for SSR renders).
 9. `invoke()`: the route sees ITS body (`body` → `@Body`/`useBody`/`@RawBody`/`rawBody()`; none given → empty, never the caller's), own route params / controller context / `FOR_EVENT` scope (released when the handler settles), but the CALLER's request, headers, URL, query. Status/headers/cookies it sets are discarded (detached response); `getRawRes()` writes still hit the caller's socket. `prepare(ctx)` gets the route's child context (seed slots / read what the route left after it settled). Get the adapter with `useControllerContext().instantiate(MoostHttp)`.

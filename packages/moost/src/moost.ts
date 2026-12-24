@@ -32,7 +32,7 @@ import { getInfactSingletonInstances, getMoostInfact } from './metadata/infact'
 import { sharedPipes } from './pipes/shared-pipes'
 import type { TPipeData, TPipeFn } from './pipes/types'
 import { TPipePriority } from './pipes/types'
-import { mergeSorted } from './shared-utils'
+import { joinPrefix, mergeSorted } from './shared-utils'
 import type { TContextInjectorHook, TControllerOverview, THandlerOverview } from './types'
 import { getIterceptorHandlerFactory } from './utils'
 
@@ -645,7 +645,8 @@ export class Moost extends Hookable {
    * ### disposeOnSignals
    * Disposes this app when the process receives one of `signals` (default
    * `['SIGTERM', 'SIGINT']`), then re-raises the signal with no listener left,
-   * so the process exits with Node's default status for it.
+   * so the process exits with Node's default status for it (as process 1 of a
+   * container, where that signal has no effect, it exits with `128 + n`).
    *
    * Registers each process listener **once per process**: calling it again —
    * e.g. the entry re-executing under the `@moostjs/vite` dev server — re-targets
@@ -769,7 +770,7 @@ export class Moost extends Hookable {
         controller,
         provide,
         replace,
-        prependPrefix ? `${globalPrefix}/${prependPrefix}` : globalPrefix,
+        prependPrefix ? joinPrefix(globalPrefix, prependPrefix) : globalPrefix,
         replaceOwnPrefix,
       )
     }
@@ -790,11 +791,12 @@ export class Moost extends Hookable {
 
     const ownPrefix =
       typeof replaceOwnPrefix === 'string' ? replaceOwnPrefix : classMeta?.controller?.prefix || ''
-    const computedPrefix = `${globalPrefix}/${ownPrefix}`
+    const computedPrefix = joinPrefix(globalPrefix, ownPrefix)
 
     const pipes = mergeSorted(this.pipes, classMeta?.pipes)
     let instance: TObject | undefined
-    const infactOpts = { provide, replace, customData: { pipes } }
+    const customData = { pipes, provide, replace }
+    const infactOpts = { provide, replace, customData }
     const skipInstantiation =
       isControllerConsructor &&
       this.collectConstructorAudit((controller as TFunction).name, classMeta)
@@ -823,7 +825,7 @@ export class Moost extends Hookable {
       })
     } else if (!isControllerConsructor) {
       instance = controller
-      infact.setInstanceRegistries(instance, provide, replace, { pipes })
+      infact.setInstanceRegistries(instance, provide, replace, customData)
     }
     if (instance) {
       // Remember the singleton so `dispose()` reaches it even when it never
@@ -885,7 +887,7 @@ export class Moost extends Hookable {
                 : ic.typeResolver,
             ic.provide ? { ...mergedProvide, ...ic.provide } : mergedProvide,
             mergedReplace,
-            `${globalPrefix}/${prefix || ''}`,
+            joinPrefix(globalPrefix, prefix || ''),
             ic.prefix,
           )
         }

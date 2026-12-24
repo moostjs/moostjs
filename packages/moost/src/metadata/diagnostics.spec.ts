@@ -15,7 +15,7 @@ import {
   registerDiagnosticsSourceRef,
   resetDiagnosticsSources,
 } from './diagnostics'
-import { onInfactEvent } from './infact'
+import { onInfactEvent, setInfactLoggingOptions } from './infact'
 
 /**
  * Testing strategy: the pure formatting/scanning functions are unit-tested
@@ -179,6 +179,33 @@ describe("on('error') wire formats", () => {
     expect(joined).toContain('Hierarchy: BrokenController → NotInjectable')
     // a real class (value import) must not trigger the import-type hint
     expect(joined).not.toContain('import type')
+  })
+
+  it('the thrown error names the class too: the log may be off (as the CLI adapter sets it)', async () => {
+    class Db {}
+
+    @Controller()
+    class Commands {
+      constructor(private db: Db) {}
+    }
+
+    const { logger, errors } = createCaptureLogger()
+    setInfactLoggingOptions({ error: false })
+    try {
+      const app = new Moost({ logger })
+      app.registerControllers(Commands)
+      const error = await app.init().then(
+        () => undefined,
+        (error_: Error) => error_,
+      )
+      const message =
+        'Failed to instantiate Db — Class is not Injectable and not Optional.\n  Hierarchy: Commands → Db'
+      expect(error!.message).toBe(message)
+      expect(error!.stack).toContain(message)
+      expect(errors).toEqual([])
+    } finally {
+      setInfactLoggingOptions({ error: true })
+    }
   })
 
   it('invoking the exported handler with 4 args produces exactly the legacy format', () => {

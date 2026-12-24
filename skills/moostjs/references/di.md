@@ -51,9 +51,9 @@ await run(forkEventContext({ isolate: [useMyState] }), fn) // bare copy-on-write
 @Injectable('FOR_EVENT') // per-event
 ```
 
-### `@Inject(key)` — constructor params only
+### `@Inject(key)` — params only
 
-Resolve a **string key or class** from the provide registry — on **constructor parameters only**.
+Resolve a **string key or class** from the provide registry — on parameters of a constructor, a handler or a `@MoostInit` method.
 
 ```ts
 constructor(
@@ -65,8 +65,8 @@ constructor(
 | #   | Invariant                                                                                                                                                                                                                                                          |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1   | `@Inject(SomeClass)` matches class-keyed provide entries (the key is normalized to the registry's key, `getClassKey(SomeClass)`). It is usually redundant: class-typed constructor params resolve automatically by type, consulting the provide registry.          |
-| 2   | `@Inject` on handler/`@MoostInit` method params or on properties is a no-op — yields `undefined` regardless of registration (only Infact's constructor path consumes `inject` meta). Use constructor injection or `@Resolve`-based decorators instead.             |
-| 3   | A missing key on a non-`@Optional()` constructor param throws `Could not inject ...` at instantiation.                                                                                                                                                             |
+| 2   | On a property it is a compile error: inject through the constructor. A method param reads the registry of the current controller (its own `@Provide` included).                                                                                                     |
+| 3   | A missing key on a non-`@Optional()` param throws: `Could not inject ...` at instantiation, for a method param when it is called (`init()` rejects, the event fails).                                                                                                |
 | 4   | Subclassing: a decorated subclass with no own constructor inherits the parent's ctor params automatically; an entirely undecorated subclass inherits NOTHING (not injectable). Rules + bind-time warnings: [decorators.md#inheritance](decorators.md#inheritance). |
 
 ### `@Provide(type, factory)` — class / param / prop
@@ -86,7 +86,7 @@ Substitute one class with another. Scope is narrow: `@Replace` on a controller a
 
 ### `@Circular(() => Type)` — param only
 
-Break constructor-parameter cycles by deferring resolution. Not supported on properties.
+Break constructor-parameter cycles by deferring resolution: `constructor(@Circular(() => ServiceB) private b: ServiceB) {}`. The resolver decides, not the parameter's type. One class per file (two classes of a cycle in one file fail to load). The injected object may be unfinished inside the constructor — use it later. Not supported on properties.
 
 ## Registries
 
@@ -109,7 +109,7 @@ Class keys are by **constructor identity** (`getClassKey(Class)` → a per-class
 
 ## Scoped injection
 
-`defineInfactScope(name, vars)` defines a named scope with variables. `@InjectFromScope(scopeName)` pulls an instance from that scope. `@InjectScopeVars(varName?)` injects **one variable by key** from the _current_ scope's vars (no arg = the full vars object) — the argument is a variable name like `'tenantId'`, NOT a scope name. It only resolves on instances created within a registered scope (e.g. via `@InjectFromScope`); otherwise it yields `undefined`.
+`defineInfactScope(name, vars)` defines a named scope with variables. `@InjectFromScope(scopeName)` (constructor param or property) pulls an instance from that scope. `@InjectScopeVars(varName?)` injects **one variable by key** from the _current_ scope's vars (no arg = the full vars object) — the argument is a variable name like `'tenantId'`, NOT a scope name. It only resolves on instances created within a registered scope (e.g. via `@InjectFromScope`); otherwise it yields `undefined`.
 
 ```ts
 defineInfactScope('tenant', { tenantId: 'abc', region: 'us-east' })
@@ -197,6 +197,7 @@ In an HTTP event, a direct registration of the event's scope after its response 
 - `@Injectable()` with no arg = SINGLETON, not FOR_EVENT.
 - SINGLETON constructors run in a synthetic context during `init()` — composables reading event data (`useRequest`, etc.) don't work there.
 - FOR_EVENT requires an active event context — cannot be instantiated outside one.
+- A SINGLETON with a FOR_EVENT constructor dependency: a controller fails `init()`; a class first created during an event (`instantiate()`) keeps that event's instance for all later ones — a warning names both classes. Make it FOR_EVENT, or `instantiate()` the dependency per event.
 - `@Circular` works on params only, not properties.
 - Provide registries merge down the `@ImportController` chain; a controller's `@Replace` reaches only direct children; `app.setReplaceRegistry()` or `@Replace` on the app subclass is the app-wide mechanism.
 - The DI container runs pipes when resolving constructor params/properties, so the resolve pipe must be in the pipeline (it is, by default via `sharedPipes`).

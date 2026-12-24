@@ -49,6 +49,7 @@ export interface TInterceptorDef {
   after?: TInterceptorAfterFn
   error?: TInterceptorErrorFn
   priority?: TInterceptorPriority
+  /** Name for tracing; the `define*Interceptor()` helpers take it from a named hook function. */
   _name?: string
 }
 

@@ -3,9 +3,10 @@ import { getConstructor } from '@prostojs/mate'
 import { useLogger } from '@wooksjs/event-core'
 
 import { resolveEventScopeId } from '../event-scope'
-import type { TFunction } from '../common-types'
+import type { TClassConstructor, TFunction, TObject } from '../common-types'
 import { getDefaultLogger } from '../logger'
 import { runPipes } from '../pipes/run-pipes'
+import { mergeSorted } from '../shared-utils'
 import type { TInfactErrorDetail } from './diagnostics'
 import { findTokenProviders, formatInfactErrorContext, formatScopeHint } from './diagnostics'
 import type { TMoostMetadata, TMoostParamsMetadata } from './moost-metadata'
@@ -167,6 +168,27 @@ function renderInfactError(
 }
 
 /**
+ * A SINGLETON first created during an event can take a `FOR_EVENT` dependency (at startup that
+ * fails): it then holds the instance of this event for good. Told once, as it is created once.
+ */
+function warnOnKeptEventInstance(targetClass: TFunction, args?: unknown[]) {
+  const mate = getMoostMate()
+  if (mate.read(targetClass)?.injectable === 'FOR_EVENT') {
+    return
+  }
+  for (const arg of args ?? []) {
+    const type = arg && typeof arg === 'object' ? getConstructor(arg) : undefined
+    if (type && mate.read(type)?.injectable === 'FOR_EVENT') {
+      onInfactEvent(
+        'warn',
+        targetClass,
+        `This SINGLETON was created during an event and takes the FOR_EVENT "${type.name}": it keeps the "${type.name}" of this event for all later ones. Make ${targetClass.name} FOR_EVENT, or get "${type.name}" per event with useControllerContext().instantiate().`,
+      )
+    }
+  }
+}
+
+/**
  * Infact event sink. @prostojs/infact passes a `detail` payload as the 5th
  * argument on `'error'` events, which drives the rich D2/D4 rendering (see
  * `renderInfactError`). Exported for tests, which invoke it directly.
@@ -179,6 +201,9 @@ export function onInfactEvent(
   args?: unknown[],
   detail?: TInfactErrorDetail,
 ) {
+  if (event === 'new-instance') {
+    warnOnKeptEventInstance(targetClass, args)
+  }
   if (!shouldLogInfactEvent(event, targetClass)) {
     return
   }
@@ -204,9 +229,15 @@ export function onInfactEvent(
  * Get Infact instance (used for Dependency Injections)
  */
 export function getNewMoostInfact() {
-  const infactInstance = new MoostInfact({
+  const infactInstance: MoostInfact = new MoostInfact({
     describeClass(classConstructor) {
       const meta = getMoostMate().read(classConstructor)
+      for (const param of meta?.params ?? []) {
+        if (param?.circular) {
+          // the emitted type of a class still loading is `Object` or `undefined`
+          param.type = param.circular() as TFunction
+        }
+      }
       return {
         injectable: !!meta?.injectable,
         global: false,
@@ -220,7 +251,7 @@ export function getNewMoostInfact() {
     resolveParam({ paramMeta, customData, classConstructor, index, scopeId, instantiate }) {
       if (paramMeta && customData?.pipes) {
         return runPipes(
-          customData.pipes,
+          paramMeta.pipes ? mergeSorted(customData.pipes, paramMeta.pipes) : customData.pipes,
           undefined,
           {
             paramMeta,
@@ -253,6 +284,14 @@ export function getNewMoostInfact() {
       classConstructor,
       instantiate,
     }) {
+      if (propMeta?.fromScope !== undefined) {
+        return infactInstance.get(propMeta.type as TClassConstructor<TObject>, {
+          provide: { ...customData?.provide, ...classMeta.provide },
+          replace: customData?.replace,
+          customData,
+          fromScope: propMeta.fromScope,
+        })
+      }
       if (propMeta && customData?.pipes) {
         return runPipes(
           customData.pipes,

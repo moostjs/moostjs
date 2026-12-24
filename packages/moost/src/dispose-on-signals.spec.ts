@@ -127,6 +127,29 @@ describe('Moost.disposeOnSignals', () => {
     expect(env.exit).not.toHaveBeenCalled()
   })
 
+  it('ends process 1 with the status of the signal: the kernel ignores it there', async () => {
+    const pid = Object.getOwnPropertyDescriptor(process, 'pid')!
+    Object.defineProperty(process, 'pid', { ...pid, value: 1 })
+    const other = () => {}
+    try {
+      const { app } = appWith(() => Promise.resolve())
+      unregister = app.disposeOnSignals(['SIGTERM'])
+      env.fire('SIGTERM')
+      await vi.waitFor(() => expect(env.exit).toHaveBeenCalledWith(143))
+      expect(env.kill).not.toHaveBeenCalled()
+
+      // another listener of the process gets the signal, in process 1 too
+      process.addListener('SIGINT', other) // the real one: only `on` is stubbed
+      unregister = app.disposeOnSignals(['SIGINT'])
+      env.fire('SIGINT')
+      await vi.waitFor(() => expect(env.kill).toHaveBeenCalledWith(1, 'SIGINT'))
+      expect(env.exit).toHaveBeenCalledTimes(1)
+    } finally {
+      process.removeListener('SIGINT', other)
+      Object.defineProperty(process, 'pid', pid)
+    }
+  })
+
   it('removes every listener BEFORE dispose() settles, and re-raises only after', async () => {
     let release: () => void = () => undefined
     const { app, spy } = appWith(

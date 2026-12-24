@@ -36,3 +36,8 @@ export function mergeSorted<T extends { priority: number }>(
   }
   return merged.toSorted((a, b) => a.priority - b.priority)
 }
+
+/** Joins controller prefixes: a leading slash and single ones between (`/` for two empty ones). */
+export function joinPrefix(parent: string, own: string): string {
+  return `/${parent}/${own}`.replaceAll(/\/\/+/g, '/')
+}

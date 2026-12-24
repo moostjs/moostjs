@@ -63,7 +63,7 @@ The options object type is `TSwaggerOptions` (exported). Other fields: `contact`
 | `@SwaggerDescription(text)` | class/method | Operation `description` (overrides core `@Description`) |
 | `@SwaggerResponse(opts)` / `(code, opts, example?)` | method | Response schema/headers/examples per status + contentType |
 | `@SwaggerRequestBody(opts)` | method | Request body schema, keyed by `contentType` (default `application/json`); `{ response: Dto }` = `Dto` |
-| `@SwaggerParam({ name, in, type?, required?, description? })` | method | Manual parameter; `in: 'query'\|'header'\|'path'\|'formData'\|'body'` (no `'cookie'`) |
+| `@SwaggerParam({ name, in, type?, required?, description? })` | method | Manual parameter, or the description of one the handler takes (`@Query('x')`, `@Param('x')`): what it states wins, the rest is inferred; `in: 'query'\|'header'\|'path'\|'formData'\|'body'` (no `'cookie'`) |
 | `@SwaggerExample(value)` | **DTO class** | `example` on the component schema (no-op on handlers) |
 | `@SwaggerPublic()` | class/method | `security: []` — opt out of inherited security (spec only, not runtime) |
 | `@SwaggerDeprecated()` | class/method | Mark operation(s) deprecated |
@@ -78,20 +78,21 @@ Moost core decorators feed the spec too: `@Label` → `summary`/schema `title`, 
 
 ## Auto-inference rules
 
-- Path params from route pattern + `@Param('name')`; query params from `@Query('name')`; whole-`@Query()` object schemas expand each simple property into its own query param.
+- Path params from route pattern + `@Param('name')`; query params from `@Query('name')`; whole-`@Query()` object schemas expand each simple property into its own query param: an optional field is `required: false`, and `null` is left out of its schema (`page?: number` → `{ type: 'number' }`).
 - Request body from `@Body()` param type — objects/arrays → `application/json`, primitives → `text/plain`.
 - `@UploadedFile()` → `multipart/form-data` with a binary field (its `field`, else `file`) + `application/octet-stream`; `@BodyStream()` → `application/octet-stream`; `@FormParts()` → `multipart/form-data` object, describe its fields with `@SwaggerRequestBody`.
-- Response schema falls back to the TS return type when no `@SwaggerResponse` covers the success code; with no response at all, the default success status is documented without a schema.
+- Response schema falls back to the TS return type when no `@SwaggerResponse` gives the success code one; with no response at all, the default success status is documented without a schema.
 - `@All()` → `get`/`post`/`put`/`patch`/`delete` operations, minus the methods that have their own route on that path (declaration order irrelevant); `@Upgrade()` routes are left out.
 - Schema resolution: class/instance with `toJsonSchema()` (Atscript DTOs) → named `#/components/schemas/` ref; `[Type]` → array; `String`/`Number`/`Boolean`/`Date` → primitive schemas; plain object → inline schema; zero-arg function → lazy resolution (circular imports); `$defs` hoisted into components, refs rewritten everywhere (also inside hoisted defs). Same name + different definition → `Address`, `Address_1`, …; equal definitions share one component.
 
 ## Responses
 
-Default success status (no explicit code) = the runtime's own rule, `getDefaultHttpStatus(method, hasBody)` from `@wooksjs/event-http`: POST with a body → 201, any other method with a body → 200, no body/schema → 204. Links with no status attach to that default. Forms:
+Default success status (no explicit code) = the runtime's own rule, `getDefaultHttpStatus(method, hasBody)` from `@wooksjs/event-http`: POST with a body → 201, any other method with a body → 200, no body → 204 (no schema in the decorator and no return type). Links with no status attach to that default. Forms:
 
 ```ts
 @SwaggerResponse(UserDto)                       // default status, type shorthand
 @SwaggerResponse(404, ErrorDto)                 // explicit status
+@SwaggerResponse(409, { description: 'Taken' }) // no body: a description is enough
 @SwaggerResponse(200, { contentType: 'application/json', response: UserDto,
   description: '…', headers: { 'X-Total-Count': { type: Number } } })
 @SwaggerResponse(200, UserDto, { id: '1' })     // positional example (media type level, beside the schema)
@@ -102,6 +103,8 @@ Repeats merge: same status + different `contentType` → multi-media-type respon
 ## Security
 
 `@Authenticate(guard)` transport declarations auto-generate `components.securitySchemes` (`bearerAuth`/`basicAuth`/`apiKeyAuth`/`cookieAuth`) and per-operation `security`. Guards reading different headers/cookies get a scheme each: `apiKeyAuth`, `apiKeyAuth_1`, … Precedence (first match wins): handler `@SwaggerPublic` → handler `@SwaggerSecurity*` → handler `@Authenticate` → controller `@SwaggerPublic` → controller `@SwaggerSecurity*` → controller `@Authenticate` → omit (global default applies).
+
+A guard on the controller and one on the handler both run, so handler `@Authenticate` documents them as needed together: `[{ bearerAuth: [], apiKeyAuth: [] }]`; a guard with alternatives gives one requirement per combination. When the controller has `@SwaggerPublic` or `@SwaggerSecurity*`, only the handler's guard is documented.
 
 ## Programmatic spec access
 
@@ -126,13 +129,13 @@ const spec = mapToSwaggerSpec(app.getControllersOverview(), { title: 'My API' })
 ## Gotchas
 
 1. The spec generator `mapToSwaggerSpec(controllersOverview, opts?)` and `TSwaggerOptions` are exported — use them for programmatic generation; otherwise configure via `new SwaggerController(opts)` and obtain the spec via `spec.json` (HTTP or `http.request()`).
-2. Params are `required: true` by default; only `@Optional()` (from `moost`) flips them, and never path params. The TS `?` modifier never reaches the spec. `@Required()` has no swagger effect.
+2. Params are `required: true` by default; only `@Optional()` (from `moost`) flips them, and never path params. The TS `?` modifier of a method parameter never reaches the spec (an optional field of a whole-`@Query()` type does, through its schema). `@Required()` has no swagger effect.
 3. `@Header()` is never auto-inferred — declare header params with `@SwaggerParam({ in: 'header', … })`.
 4. `string[]` reflection emits bare `Array` → param falls back to `{ type: 'string' }`. Pass an explicit `type: { type: 'array', items: { type: 'string' } }` via `@SwaggerParam`.
-5. Query-object expansion silently drops properties whose schema is not simple (string/number/integer/boolean/enum/const or arrays of those).
+5. Query-object expansion silently drops properties whose schema is not simple (string/number/integer/boolean/enum/const or arrays of those, each also nullable); a union such as `string | number` is dropped.
 6. `@SwaggerExample` works only on DTO classes; on a handler it is silently ignored — use `@SwaggerResponse`'s example argument instead.
 7. The spec is generated lazily on the first `spec.json` request and cached forever — controllers registered afterwards never appear.
-8. Stacked `@Authenticate()` decorators accumulate: the spec AND-combines their schemes into a single security requirement (e.g. `[{ bearerAuth: [], apiKeyAuth: [] }]`), matching the runtime behavior where all guards run. Multiple transports within one guard remain OR-alternatives.
+8. Stacked `@Authenticate()` decorators (on one target, along `extends`, or on controller and handler) accumulate: the spec AND-combines their schemes into a single security requirement (e.g. `[{ bearerAuth: [], apiKeyAuth: [] }]`), matching the runtime behavior where all guards run. Multiple transports within one guard remain OR-alternatives.
 9. Return-type inference loses `Promise<T>` and generic args (`emitDecoratorMetadata`) — use explicit `@SwaggerResponse` for async handlers.
 10. `@SwaggerLink` `handler: [Class, 'method']` — the method name is an unchecked string; unresolvable links are silently omitted from the spec.
 11. `@Get()` with no argument routes to the method name (`list()` under `@Controller('users')` → `/users/list` in the spec).

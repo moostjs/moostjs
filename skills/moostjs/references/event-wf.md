@@ -68,7 +68,7 @@ const result = await wf.start('process-order', {
 new MoostWf<T, IR>(opts?: WooksWf<T, IR> | TWooksWfOptions, debug?: boolean)
 ```
 
-`TWooksWfOptions`: `onError`, `onNotFound`, `onUnknownFlow`, `logger`, `eventOptions`, `router`, `strictStepIds` (`true` = duplicate `@Step` id registration throws instead of warning).
+`TWooksWfOptions`: `onNotFound`, `logger`, `eventOptions`, `router`, `strictStepIds` (`true` = duplicate `@Step` id registration throws instead of warning).
 
 Adapter name is `'workflow'`.
 
@@ -103,7 +103,7 @@ Set TTL for paused state when this step pauses — on BOTH pause paths: returnin
 | name         | type                                                 |
 | ------------ | ---------------------------------------------------- |
 | `'context'`  | `T` — shared context                                 |
-| `'input'`    | `I \| undefined` — from `start()`/`resume()`         |
+| `'input'`    | `I \| undefined` — from `start()`/`resume()`, over the item's inline `input` |
 | `'stepId'`   | `string \| null` (null in entry)                     |
 | `'schemaId'` | `string`                                             |
 | `'indexes'`  | `number[] \| undefined` — position in nested schemas |
@@ -172,6 +172,8 @@ Function condition (type-safe) or string condition (serializable). String condit
 ])
 ```
 
+The step reads it with `@WorkflowParam('input')`. The input of `start()`/`resume()` goes to the first step that runs: over an inline one two objects are merged (its keys win), anything else replaces it. A step that pauses on `if (!input)` never pauses with an inline input — test the field you wait for.
+
 ### Schema item forms
 
 `TWorkflowSchema<T>` (exported from `@moostjs/event-wf`) is an array; each item is one of:
@@ -186,8 +188,8 @@ All conditions accept a `(ctx) => boolean | Promise<boolean>` function or a seri
 ## Start / resume / TFlowOutput
 
 ```ts
-wf.start<I>(schemaId, initialContext, opts?): Promise<TFlowOutput<T, I, IR>>
-wf.resume<I>(state, opts?):                    Promise<TFlowOutput<T, I, IR>>
+wf.start<I>(schemaId, initialContext, opts?): Promise<TFlowOutput<T, unknown, IR>>
+wf.resume<I>(state, opts?):                    Promise<TFlowOutput<T, unknown, IR>>
 ```
 
 Opts bag (`TWfRunOptions`): `input?` (step input), `eventContext?` (parent ctx for composable inheritance, e.g. `current()` from an HTTP handler; the run still gets its OWN DI scope — `FOR_EVENT` instances are not shared with the parent, see [di.md#scopes](di.md#scopes)), `strategy?: { name }` (initial state strategy in named-registry mode).
@@ -204,7 +206,7 @@ A resume re-enters exactly the paused step without re-checking its `condition` o
 
 ### Pause & resume
 
-Return `{ inputRequired: ... }` from a step to pause (value is anything — form schema, enum, …):
+Return `{ inputRequired: ... }` from a step to pause (any truthy value — form schema, enum, …; under `handleOutlet` it must come from `outletHttp()` / `outletEmail()` / `outlet()`, anything else answers 500):
 
 ```ts
 @Step('collect-address')
@@ -241,12 +243,14 @@ charge(@WorkflowParam('input') input?: TPayment) {
 }
 ```
 
+Under `handleOutlet` leave the third argument out. The client gets `{ error, errorList, wfs }` (token in the body or cookie as configured) and tries the failed step again with that token; the text of the wrapped error goes to the client. For invalid form input re-pause with `outletHttp(form, { error })` instead of throwing.
+
 | Scenario                | Use                                                     |
 | ----------------------- | ------------------------------------------------------- |
 | Bug, invalid config     | `Error`                                                 |
 | External service down   | `StepRetriableError`                                    |
 | User validation failure | `StepRetriableError` with `errorList` + `inputRequired` |
-| Rate limit hit          | `StepRetriableError` with `expires`                     |
+| Rate limit hit          | `StepRetriableError`; the caller waits, then retries (`expires` is when the run dies, not a delay) |
 
 ## Spies
 
@@ -387,7 +391,8 @@ class OnboardingWf {
   }
   @Step('verify')
   @StepTTL(60 * 60 * 1000)
-  verify() {
+  verify(@WorkflowParam('input') input?: { confirmed?: boolean }) {
+    if (input?.confirmed) return // the page behind the emailed link posts { wfs, input: { confirmed: true } }
     return outletEmail(this.ctx.email, 'verify-email')
   }
   @Step('welcome')
@@ -418,20 +423,22 @@ Inject `MoostWf` via constructor DI.
 ```ts
 @Controller('tickets')
 class TicketController {
-  constructor(private wf: MoostWf<TTicketCtx>) {}
-  @Post() async create(@Body() body: { description: string }) {
-    const result = await this.wf.start('support-ticket', {
-      ticketId: generateId(),
-      description: body.description,
-      status: 'new',
-    })
-    return { finished: result.finished, state: result.finished ? undefined : result.state }
+  constructor(private wf: MoostWf<TTicketCtx>, private runs: PausedRuns) {} // PausedRuns: your own table
+  @Post('') async create(@Body() body: { description: string }) {
+    const ticketId = generateId()
+    const result = await this.wf.start('support-ticket', { ticketId, description: body.description, status: 'new' })
+    if (!result.finished) await this.runs.save(ticketId, result.state)
+    return { ticketId, finished: result.finished }
   }
-  @Post(':id/resume') async resume(@Body() body: { state: any; input: any }) {
-    return this.wf.resume(body.state, { input: body.input })
+  @Post(':id/resume') async resume(@Param('id') id: string, @Body() input: TTicketInput) {
+    const result = await this.wf.resume(await this.runs.take(id), { input }) // check here that the user may do this
+    if (!result.finished) await this.runs.save(id, result.state)
+    return { ticketId: id, finished: result.finished }
   }
 }
 ```
+
+Never send `result.state` to the client and resume what comes back: it holds the whole context and the position, and a client can change both. Keep it on the server under an id, or use `handleOutlet` with a state strategy (token only).
 
 Standard Moost features work on steps (interceptors, pipes, DI).
 

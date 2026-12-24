@@ -39,7 +39,7 @@ Order 1→4 is mandatory (see gotcha 1).
 
 ## Automatic spans & metrics
 
-Every routed event produces a root event span renamed to `{EventType} {route}` once the controller is resolved, with child spans per lifecycle phase: `Interceptors:before` → `Interceptor:{ClassName}` → `Arguments:resolve` → `Handler:{path}` → `Interceptors:after`. Exceptions, and an `Error` a handler returns, are recorded with `ERROR` status. Root-span attributes: `moost.controller`, `moost.handler`, `moost.route`, `moost.event_type`, `moost.handler_description`/`_label`/`_id` (from `@Description`/`@Label`/`@Id`), `moost.ignore`; HTTP root spans also get `http.route`.
+Every routed event produces a root event span renamed to `{EventType} {route}` once the controller is resolved, with child spans per lifecycle phase: `Interceptors:before` → `Interceptor:{ClassName}` (functional: the name of its hook function, else `<anonymous>`, see [interceptors.md](interceptors.md)) → `Arguments:resolve` → `Handler:{path}` → `Interceptors:after`. Exceptions, and an `Error` a handler returns, are recorded with `ERROR` status. The root span of an HTTP request gets the error it answers with, whether the handler is sync or async (a `404` or a guard's refusal included); an error an interceptor recovered from marks only the lifecycle span it was raised in. Root-span attributes: `moost.controller`, `moost.handler`, `moost.route`, `moost.event_type`, `moost.handler_description`/`_label`/`_id` (from `@Description`/`@Label`/`@Id`), `moost.ignore`; HTTP root spans also get `http.route`.
 
 Metrics: one histogram `moost.event.duration` (meter `moost-meter`, unit ms) recorded per completed event with `route`, `moost.event_type`, `moost.is_error` (0/1) attributes.
 

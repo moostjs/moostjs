@@ -154,6 +154,8 @@ async function rolldownPackages(ws) {
       const inputOptions = {
         input: path.join(`packages/${ws}`, entry),
         external: externalMatcher(external || externals.get(ws)),
+        // for the browser (the default) rolldown replaces `process.env.NODE_ENV` with "development"
+        platform: 'node',
         transform: {
           define: {
             __VERSION__: JSON.stringify(pkg.version),

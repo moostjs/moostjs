@@ -25,6 +25,7 @@ export interface TMoostMetadata<H extends TObject = TEmpty>
     provide?: TProvideRegistry
   }[]
   properties?: (string | symbol)[]
+  fromScope?: string | symbol // of a property (`@InjectFromScope`)
   injectable?: true | TInjectableScope
   interceptor?: { priority: TInterceptorPriority }
   interceptorHook?: 'before' | 'after' | 'error'

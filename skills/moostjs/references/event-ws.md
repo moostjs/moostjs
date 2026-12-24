@@ -212,7 +212,9 @@ JSON text frames. Types importable from `@moostjs/event-ws`:
 ```ts
 throw new WsError(403, 'Forbidden')
 ```
-RPC messages get an `error` reply (uncaught non-`WsError` → 500 "Internal Error"; unmatched route → 404). Fire-and-forget: never any reply — thrown `WsError` is silently dropped (non-`WsError` is logged server-side). Throwing in `@Connect` closes the socket: close code 1008 for `WsError(401/403)`, else 1011, message = close reason. An `Error` returned by the handler or replied by a guard (`reply(new WsError(401))`) counts as thrown, in all of these. Throwing in `@Upgrade` destroys the socket with no HTTP response — code/message stay server-side.
+RPC messages get an `error` reply (uncaught non-`WsError` → 500 "Internal Error"; unmatched route → 404). Fire-and-forget: never any reply — thrown `WsError` is silently dropped (non-`WsError` is logged server-side). Throwing in `@Connect` closes the socket: close code 1008 for `WsError(401/403)`, else 1011; close reason = the message of the `WsError`, `Internal Error` for any other error (logged). An `Error` returned by the handler or replied by a guard (`reply(new WsError(401))`) counts as thrown, in all of these. Throwing in `@Upgrade` destroys the socket with no HTTP response — code/message stay server-side.
+
+**Who may connect.** With at least one `@Upgrade` route any other path is refused (404). Without one the app accepts connections on EVERY path, so an app that checks who connects needs an `@Upgrade` route with a guard. A browser cannot set headers on a WebSocket: check the session cookie AND the `Origin` header there (any page may open a WebSocket and the browser may send the user's cookie with it).
 
 Codes follow HTTP: 400, 401, 403, 404, 409, 429, 500, 503.
 

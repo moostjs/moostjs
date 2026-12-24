@@ -39,7 +39,7 @@ describe('registerControllers prefix forms', () => {
     app.registerControllers({ prefix: 'api', controllers: [GroupUsers] })
     await app.init()
 
-    expect(computedPrefix(app, 'GroupUsers')).toBe('v1/api/users')
+    expect(computedPrefix(app, 'GroupUsers')).toBe('/v1/api/users')
     expect(registeredPaths(app, 'GroupUsers')).toEqual(['/v1/api/users/list'])
   })
 

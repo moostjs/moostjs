@@ -3,7 +3,7 @@ import type { TMoostHandler, TMoostMetadata, TMoostParamsMetadata } from '../met
 import { getMoostMate } from '../metadata'
 import { sharedPipes } from '../pipes/shared-pipes'
 import { resolveArguments } from '../resolve-arguments'
-import { mergeSorted } from '../shared-utils'
+import { joinPrefix, mergeSorted } from '../shared-utils'
 import type { TControllerOverview, THandlerOverview } from '../types'
 import { getIterceptorHandlerFactory } from '../utils'
 import type { TBindControllerOptions } from './bind-types'
@@ -25,7 +25,7 @@ export async function bindControllerMethods(options: TBindControllerOptions) {
     typeof opts.replaceOwnPrefix === 'string'
       ? opts.replaceOwnPrefix
       : meta.controller?.prefix || ''
-  const prefix = `${opts.globalPrefix}/${ownPrefix}`
+  const prefix = joinPrefix(opts.globalPrefix, ownPrefix)
 
   const controllerOverview: TControllerOverview = {
     meta,

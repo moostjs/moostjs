@@ -44,9 +44,11 @@ export function Replace(type: TClassConstructor, newType: TClassConstructor): Cl
  * ### @Decorator
  * Defines a key from provide registry to inject value
  * (For optional values use with @Optional())
+ *
+ * For parameters of a constructor, or of a method Moost calls (a handler, a `@MoostInit` hook).
  * @param type - string or class constructor
  */
-export function Inject(type: string | TClassConstructor): ParameterDecorator & PropertyDecorator {
+export function Inject(type: string | TClassConstructor): ParameterDecorator {
   // Class keys must be normalized to the key `createProvideRegistry` stores
   // them under (the class's identity key), otherwise the provide-registry
   // lookup (a plain property access in @prostojs/infact) never matches.
@@ -55,7 +57,7 @@ export function Inject(type: string | TClassConstructor): ParameterDecorator & P
 }
 
 /**
- * Injects instance from scope
+ * Injects instance from scope, into a constructor parameter or a property
  *
  * (scope must be defined by `defineInfactScope` fn)
  * @param name scope name

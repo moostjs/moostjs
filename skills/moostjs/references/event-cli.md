@@ -35,7 +35,7 @@ new CliApp()
 | Method | Notes |
 |---|---|
 | `.controllers(...)` | shortcut for `registerControllers` |
-| `.useHelp(opts)` | `{ name, title, colors, lookupLevel, maxWidth, maxLeft, mark }` — defaults: `colors: true`, `lookupLevel: 3` |
+| `.useHelp(opts)` | `{ name, title, colors, lookupLevel, helpOptions, maxWidth, maxLeft, mark }` — defaults: `colors: true`, `lookupLevel: 3` |
 | `.useOptions(opts)` | global CLI options for help |
 | `.start()` | creates MoostCli, attaches adapter, applies help interceptor (if `useHelp`), awaits `init()` |
 
@@ -75,7 +75,7 @@ Stack multiples. Aliases are command names only — positional args from the `@C
 @Cli('install/:package')
 @CliAlias('i')
 @CliAlias('add')
-@CliExample('install lodash', 'Install lodash')
+@CliExample('lodash', 'Install lodash') // only what follows the command: help prints `$ my-cli install lodash`
 install(@Param('package') pkg: string) {}
 ```
 
@@ -90,7 +90,7 @@ copy(@Param('source') s: string, @Param('dest') d: string) {}
 
 ### `@CliOption(...keys)` — param
 
-Binds to `--key` / `-k`. Long names (≥2 chars) = `--flag`, single char = `-f`. Type `boolean` = flag (no value). Missing registered boolean = `false`; missing non-boolean = `undefined`.
+Binds to `--key` / `-k`. Long names (≥2 chars) = `--flag`, single char = `-f`. Type `boolean` = flag (no value). Type `string` (or a string type from an `.as` file; likewise for `boolean`) = the text as typed (`--id 007` → `'007'`; repeated → `string[]`; given without a value → `''`). Any other type (`number`, `string[]`, a union, a global option without `type`) is parsed by its value: `80` → number. The type counts only when every command declaring the key agrees on it. `--no-x` / `--x=false` turn a flag off. Missing registered boolean = `false`; missing non-boolean = `undefined`.
 
 ```ts
 @Cli('deploy/:env')
@@ -102,13 +102,13 @@ deploy(
 // my-cli deploy prod -p app -v
 ```
 
-### `@CliGlobalOption({ keys, description?, value? })` — class
+### `@CliGlobalOption({ keys, description?, value?, type? })` — class
 
-Shows in every command's help for that controller.
+Shows in every command's help for that controller. `type: Boolean` makes it a flag; without it the option takes the next word (`my-cli --verbose build` → verbose = `'build'`).
 
 ```ts
 @Controller('build')
-@CliGlobalOption({ keys: ['verbose', 'v'], description: 'Verbose logging' })
+@CliGlobalOption({ keys: ['verbose', 'v'], description: 'Verbose logging', type: Boolean })
 class BuildController { @Cli('dev') buildDev() {} }
 ```
 
@@ -147,9 +147,9 @@ Three equivalent ways:
 - Global: `app.applyGlobalInterceptors(cliHelpInterceptor({ colors, lookupLevel, helpOptions }))`
 - Scoped: `@CliHelpInterceptor({ colors: true, lookupLevel: 3 })` on class/method
 
-`cliHelpInterceptor` options: `helpOptions?: string[]` (flags triggering help, default `['help']`), `colors?: boolean`, `lookupLevel?: number` ("did you mean?" depth).
+`cliHelpInterceptor` options: `helpOptions?: string[]` (flags triggering help, default `['help']`; they work before the command too: `my-cli --help deploy`; `-h`: list it here, or declare the option as `{ keys: ['help', 'h'] }`; `my-cli -h` alone prints the root help), `colors?: boolean`, `lookupLevel?: number` ("did you mean?" depth).
 
-`useHelp(opts)` options: `name`, `title`, `colors` (default `true`), `lookupLevel` (default `3`), `maxWidth`, `maxLeft`, `mark`.
+`useHelp(opts)` options: `name`, `title`, `colors` (default `true`), `lookupLevel` (default `3`), `helpOptions` (default `['help']`), `maxWidth`, `maxLeft`, `mark`.
 
 Help output sections: DESCRIPTION / USAGE / ARGUMENTS / OPTIONS (with `@Value` placeholders) / EXAMPLES (from `@CliExample`).
 
@@ -233,6 +233,8 @@ From `@wooksjs/event-cli` / `@wooksjs/event-core`:
 
 ### Multi-adapter CLI + HTTP
 
+`cliHelpInterceptor` acts on CLI events only: a global one leaves HTTP requests (an unknown address → 404) and other events alone.
+
 ```ts
 @Controller('health')
 class HealthController {
@@ -256,7 +258,7 @@ class HealthController {
 - `CliApp.start()` calls `init()` internally — don't call it again.
 - `defineErrorInterceptor` is **not** re-exported from `@moostjs/event-cli` — import from `moost`.
 - `TInterceptorPriority` is a **type-only** re-export from `@moostjs/event-cli`; using it as a value (`TInterceptorPriority.GUARD`) requires importing the enum from `moost`.
-- Passing options (not a `WooksCli` instance) to `MoostCli`: the adapter overrides `onNotFound`. Passing a pre-built `WooksCli` instance: no `onNotFound` is installed — interceptor-driven unmatched-command handling (lookup help) won't run unless you wire it yourself.
+- `MoostCli` handles unmatched commands (root `--help`, suggestions) through its own `onNotFound`: the `wooksCli` options accept none (use `onUnknownCommand`); a `WooksCli` instance created with its own `onNotFound` keeps it, and then has no root help or suggestions.
 
 ## See also
 
