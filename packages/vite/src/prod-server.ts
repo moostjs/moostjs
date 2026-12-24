@@ -282,8 +282,6 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
     __MOOST_CACHE_CONTROL__,
     opts.cacheControl as boolean | TCacheControlOptions | undefined,
   )
-  const defaultPort = (opts.port as number) || Number(process.env.PORT) || 3000
-  const defaultHost = (opts.host as string | undefined) ?? process.env.HOST
   const headers = (opts.headers as Record<string, string> | undefined) ?? __MOOST_HEADERS__
   const cspNonce = __MOOST_CSP_NONCE__ ?? undefined
 
@@ -451,7 +449,11 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
       if (upgrade) {
         server.on('upgrade', upgrade)
       }
-      server.listen(port || defaultPort, host || defaultHost)
+      // Read here, not at the start: the entry may load the environment (dotenv)
+      server.listen(
+        port || (opts.port as number) || Number(process.env.PORT) || 3000,
+        host || ((opts.host as string | undefined) ?? process.env.HOST),
+      )
       await once(server, 'listening')
       console.log(`Server running at ${serverUrl(server)}`)
       return server

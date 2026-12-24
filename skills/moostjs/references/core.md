@@ -154,7 +154,7 @@ Graceful shutdown wiring: `app.disposeOnSignals()` — default `['SIGTERM','SIGI
 | 7   | No `@MoostDispose` method but `[Symbol.asyncDispose]()` (preferred) or `[Symbol.dispose]()` present → that is used as the single priority-0 hook.                                                                                     |
 | 8   | `dispose()` does NOT clear DI registries or metadata caches — it only runs teardown.                                                                                                                                                  |
 
-`app.addDisposeHook(fn, { priority? })` — programmatic `@MoostDispose` for what the app itself owns (a timer / sweep / consumer started in an init hook); `fn(app)` runs in the SAME pass as instance hooks (after adapters), ascending `priority` (instance hooks first on ties), awaited, failures collected into the `AggregateError` as `Moost.addDisposeHook(<fn name>)`. Registered after `dispose()` was called → never runs.
+`app.addDisposeHook(fn, { priority?, phase? })` — programmatic `@MoostDispose` for what the app itself owns (a timer / sweep / consumer started in an init hook); `fn(app)` runs in the SAME pass as instance hooks (after adapters), ascending `priority` (instance hooks first on ties), awaited, failures collected into the `AggregateError` as `Moost.addDisposeHook(<fn name>)`. Registered after `dispose()` was called → never runs. `{ phase: 'drain' }` → runs WHILE the adapters stop (new connections refused, open responses still awaited), together, `priority` ignored, awaited: end SSE streams / long polls there, else they hold `dispose()` for the whole `disposeTimeout`. Never close there what running requests still use.
 
 ### Background work (`app.runDetached`)
 
@@ -183,7 +183,7 @@ Key imports: `import { MoostDispose, disposeInstances } from 'moost'`. `disposeI
 | `registerControllers(...ctrls)`                   | classes / instances / `[prefix, ctrl]` tuples                                                                                   |
 | `init(): Promise<void>`                           | must be awaited                                                                                                                 |
 | `dispose(): Promise<void>`                        | graceful shutdown — adapters' `onDispose`, then `@MoostDispose` hooks; idempotent. See [App dispose](#app-dispose-moostdispose) |
-| `addDisposeHook(fn, { priority? })`               | programmatic dispose hook (same pass as `@MoostDispose`). See [App dispose](#app-dispose-moostdispose)                           |
+| `addDisposeHook(fn, { priority?, phase? })`       | programmatic dispose hook (same pass as `@MoostDispose`; `phase: 'drain'`: while adapters stop). See [App dispose](#app-dispose-moostdispose)                           |
 | `runDetached(name, fn, { logger? })`              | run `fn` as its own root `DETACHED` event with its own DI scope; never rejects. See [Background work](#background-work-apprundetached) |
 | `applyGlobalInterceptors(...items)`               | class ctors, `TInterceptorDef`, or `TInterceptorData`                                                                           |
 | `applyGlobalPipes(...pipes)`                      | `TPipeFn` or `TPipeData`                                                                                                        |

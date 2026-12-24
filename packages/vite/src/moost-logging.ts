@@ -250,7 +250,8 @@ export function patchMoostHandlerLogging(): void {
     Object.defineProperty(once, 'name', { value: fn.name })
     appDisposeHooks.push({
       name: `addDisposeHook(${fn.name || 'anonymous'})`,
-      priority: opts?.priority ?? 0,
+      // a reload stops no adapter: its drain hooks come first
+      priority: opts?.phase === 'drain' ? Number.NEGATIVE_INFINITY : (opts?.priority ?? 0),
       run: () => once(this),
     })
     origAddDisposeHook.call(this, once as typeof fn, opts)

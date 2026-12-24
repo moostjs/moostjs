@@ -43,6 +43,8 @@ export interface TDisposeHook {
   instance: object
   method: string | symbol
   priority: number
+  /** Runs while the adapters stop, not in the ordered pass after them. */
+  drain?: boolean
   fn?: () => unknown
 }
 
@@ -131,7 +133,8 @@ function collectHooks(instance: object): TDisposeHook[] {
   return sym ? [{ instance, method: sym, priority: 0 }] : []
 }
 
-async function runHook(hook: TDisposeHook, errors: TDisposeError[], opts?: TDisposeOptions) {
+/** @internal Runs one hook; a failure goes to `errors`. */
+export async function runHook(hook: TDisposeHook, errors: TDisposeError[], opts?: TDisposeOptions) {
   const fn =
     hook.fn ?? ((hook.instance as Record<string | symbol, unknown>)[hook.method] as () => unknown)
   try {

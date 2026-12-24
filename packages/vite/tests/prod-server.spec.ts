@@ -110,6 +110,24 @@ describe('createSSRServer (production) — bind address', () => {
     expect(address(server).address).toBe('127.0.0.1')
   })
 
+  it('takes PORT and HOST that the entry sets', async () => {
+    const port = await freePort()
+    const app = await createSSRServer({
+      clientDir,
+      entry: () => {
+        Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1' })
+        return new MoostHttp().listen()
+      },
+    })
+    try {
+      const server = await app.listen()
+      started.push(server)
+      expect(address(server)).toMatchObject({ address: '127.0.0.1', port })
+    } finally {
+      delete process.env.PORT
+    }
+  })
+
   it('lets listen(port, host) override the options', async () => {
     const port = await freePort()
     const server = await start({ host: '0.0.0.0', port: 1 }, port, '127.0.0.1')

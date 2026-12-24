@@ -90,7 +90,7 @@ An HTTP server lets running requests finish and ends each connection after its r
 new MoostHttp({ disposeTimeout: 3000 })
 ```
 
-Keep it below the time your process manager grants before it kills the process (`docker stop`: 10 seconds). A response that never ends by itself, such as an SSE stream, always takes the whole timeout: lower it if that is too long.
+Keep it below the time your process manager grants before it kills the process (`docker stop`: 10 seconds). A response that never ends by itself, such as an SSE stream or a long poll, takes the whole timeout, unless you end it with a [`phase: 'drain'` hook](#drain-hooks).
 
 ::: tip Why not `process.once` in the entry
 Under the [`@moostjs/vite`](/webapp/vite#hot-module-replacement) dev server the entry re-executes on
@@ -102,7 +102,7 @@ app, which makes calling it from a re-executing entry safe.
 
 ## Programmatic hooks (`app.addDisposeHook`)
 
-`app.addDisposeHook(fn, { priority? })` is the programmatic counterpart of `@MoostDispose`, for
+`app.addDisposeHook(fn, { priority?, phase? })` is the programmatic counterpart of `@MoostDispose`, for
 resources the app itself owns rather than a class — a timer or a periodic sweep started in an init
 hook, a consumer started from the entry. `fn` receives the app.
 
@@ -118,6 +118,16 @@ by ascending `priority` (default `0`; instance hooks first on ties), awaited, wi
 handling: a failure is logged, the rest still run, and `dispose()` rejects with an `AggregateError`
 naming `Moost.addDisposeHook(<function name>)`. A hook registered after `dispose()` was called does
 not run.
+
+### End streams and long polls first (`phase: 'drain'`) {#drain-hooks}
+
+The hooks above run after the adapters are done, and an HTTP adapter is done when its open responses have ended. A hook with `phase: 'drain'` runs while the adapters stop: they take no new connections any more, but still wait for their open work. End the event streams and long polls there, and the shutdown does not have to wait for `disposeTimeout`:
+
+```ts
+app.addDisposeHook(() => liveStreams.closeAll(), { phase: 'drain' })
+```
+
+Drain hooks start together, `priority` does not apply to them. They are awaited, and a failure is handled as above. Do not close what running requests still use: that belongs in an ordinary hook.
 
 ## Background work (`app.runDetached`)
 

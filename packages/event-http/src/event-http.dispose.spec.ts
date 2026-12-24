@@ -1,7 +1,7 @@
 import { clearGlobalWooks, Controller, Moost } from 'moost'
 import { Agent, createServer, get } from 'node:http'
 import type { IncomingMessage } from 'node:http'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Get } from './decorators'
 import type { TMoostHttpOptions } from './event-http'
@@ -10,11 +10,14 @@ import { MoostHttp } from './event-http'
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let disposed = false
+let slowStarted = 0
+const streams: ReadableStreamDefaultController[] = []
 
 @Controller()
 class RoutesController {
   @Get('slow')
   async slow() {
+    slowStarted++
     await wait(60)
     return disposed ? 'too late' : 'done'
   }
@@ -23,6 +26,7 @@ class RoutesController {
   sse() {
     const body = new ReadableStream({
       start(stream) {
+        streams.push(stream)
         stream.enqueue(new TextEncoder().encode('data: 1\n\n'))
       },
     })
@@ -76,6 +80,18 @@ describe('MoostHttp: app.dispose() with clients connected', () => {
   beforeEach(() => {
     clearGlobalWooks()
     disposed = false
+    slowStarted = 0
+  })
+
+  it("a `phase: 'drain'` hook that ends the open streams saves the timeout", async () => {
+    const { app, port } = await boot()
+    app.addDisposeHook(() => streams.splice(0).forEach((stream) => stream.close()), {
+      phase: 'drain',
+    })
+    await request(port, '/sse')
+
+    expect(await timeDispose(app)).toBeLessThan(1000)
+    expect(disposed).toBe(true)
   })
 
   it.each([
@@ -98,7 +114,8 @@ describe('MoostHttp: app.dispose() with clients connected', () => {
         // the server is gone
       }
     })()
-    await wait(90)
+    // one answered, the next one running
+    await vi.waitUntil(() => bodies.length > 0 && slowStarted > bodies.length, { interval: 2 })
     const answered = bodies.length
 
     expect(await timeDispose(app)).toBeLessThan(1000)

@@ -20,7 +20,7 @@ import { setControllerContext } from './composables'
 import type { TInterceptorDef } from './decorators'
 import { TInterceptorPriority } from './decorators'
 import type { TDisposeError, TDisposeHook } from './dispose'
-import { describeDisposeErrors, disposeWithHooks, errorMessage } from './dispose'
+import { describeDisposeErrors, disposeWithHooks, errorMessage, runHook } from './dispose'
 import { registerDisposeOnSignals } from './dispose-signals'
 import { getEventScope, holdEventScopeLazily } from './event-scope'
 import type { InterceptorHandler } from './interceptor-handler'
@@ -520,6 +520,10 @@ export class Moost extends Hookable {
    * Use it for resources the app itself owns — a timer, a periodic sweep, a queue
    * consumer started in an init hook.
    *
+   * With `phase: 'drain'` it runs while the adapters stop, together with their `onDispose` and
+   * before every other hook (`priority` does not apply): for work that would keep an adapter
+   * waiting, such as ending event streams and long polls.
+   *
    * Hooks registered after `dispose()` was called do not run.
    *
    * ```ts
@@ -527,13 +531,18 @@ export class Moost extends Hookable {
    *   const timer = setInterval(() => void app.runDetached('sweep', sweepExpired), 60_000)
    *   app.addDisposeHook(() => clearInterval(timer))
    * })
+   * app.addDisposeHook(() => liveStreams.closeAll(), { phase: 'drain' })
    * ```
    */
-  public addDisposeHook(fn: (app: this) => unknown, opts?: { priority?: number }): void {
+  public addDisposeHook(
+    fn: (app: this) => unknown,
+    opts?: { priority?: number; phase?: 'drain' },
+  ): void {
     this.disposeHooks.push({
       instance: this,
       method: `addDisposeHook(${fn.name || 'anonymous'})`,
       priority: opts?.priority ?? 0,
+      drain: opts?.phase === 'drain',
       fn: () => fn(this),
     })
   }
@@ -607,7 +616,7 @@ export class Moost extends Hookable {
    * `[Symbol.dispose]()` method is disposed through that.
    *
    * Order: every adapter's `onDispose` (stop taking new work first), started in
-   * registration order and awaited together, then it waits until no {@link runDetached} run is left (runs
+   * registration order and awaited together with the `phase: 'drain'` hooks, then it waits until no {@link runDetached} run is left (runs
    * started meanwhile included, so overlapping timer runs keep it waiting), then
    * instance hooks and {@link addDisposeHook} functions by ascending `priority`.
    * Everything is awaited, failures never stop the run — once all hooks have
@@ -682,8 +691,15 @@ export class Moost extends Hookable {
   /** The one-shot body behind {@link Moost.dispose} (see its docs for the contract). */
   protected async runDispose(): Promise<void> {
     // hooks registered from here on (e.g. during the awaits below) do not run
-    const fnHooks = [...this.disposeHooks]
-    const errors = await this.disposeAdapters()
+    const fnHooks = this.disposeHooks.filter((h) => !h.drain)
+    const drainHooks = this.disposeHooks.filter((h) => h.drain)
+    const drainErrors: TDisposeError[] = []
+    // the adapters start first: they take no new work by the time a drain hook runs
+    const [errors] = await Promise.all([
+      this.disposeAdapters(),
+      ...drainHooks.map((h) => runHook(h, drainErrors, { logger: this.logger })),
+    ])
+    errors.push(...drainErrors)
     // intake stopped: let the detached runs finish against still-open resources, including
     // runs started while waiting
     while (this.detachedRuns.size > 0) {
@@ -698,7 +714,7 @@ export class Moost extends Hookable {
     })
     errors.push(...result.errors)
     this.logger.debug(
-      `[moost] disposed: ${this.adapters.length} adapter(s), ${result.hooks} hook(s), ${errors.length} error(s)`,
+      `[moost] disposed: ${this.adapters.length} adapter(s), ${result.hooks + drainHooks.length} hook(s), ${errors.length} error(s)`,
     )
     if (errors.length > 0) {
       throw new AggregateError(

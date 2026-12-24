@@ -202,6 +202,41 @@ describe('Moost.addDisposeHook()', () => {
     ])
   })
 
+  it("runs a `phase: 'drain'` hook while the adapters stop, before every other hook", async () => {
+    const log: string[] = []
+    let endStream = () => {}
+    const app = new Moost()
+    app.adapter({
+      name: 'waits for its stream',
+      bindHandler() {},
+      async onDispose() {
+        log.push('intake stopped')
+        await new Promise<void>((resolve) => {
+          endStream = resolve
+        })
+        log.push('adapter done')
+      },
+    })
+    app.addDisposeHook(() => void log.push('hook'), { priority: -10 })
+    app.addDisposeHook(
+      () => {
+        log.push('streams ended')
+        endStream()
+      },
+      { phase: 'drain' },
+    )
+    app.addDisposeHook(
+      function failing() {
+        throw new Error('stuck')
+      },
+      { phase: 'drain' },
+    )
+    await app.init()
+
+    await expect(app.dispose()).rejects.toThrow('failing')
+    expect(log).toEqual(['intake stopped', 'streams ended', 'adapter done', 'hook'])
+  })
+
   it('does not run a hook registered after dispose() was called', async () => {
     const log: string[] = []
     const app = new Moost()
