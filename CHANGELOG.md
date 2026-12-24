@@ -1,3 +1,12 @@
+## [0.7.28](https://github.com/moostjs/moostjs/compare/v0.7.27...v0.7.28) (2026-12-24)
+
+
+### Features
+
+* **moost:** dispose hooks with phase 'drain' run while the adapters stop ([dd9c5d3](https://github.com/moostjs/moostjs/commit/dd9c5d34716e4989d4db6ec8681430f1979ba2b7))
+
+
+
 ## [0.7.27](https://github.com/moostjs/moostjs/compare/v0.7.26...v0.7.27) (2026-12-24)
 
 
