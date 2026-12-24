@@ -12,7 +12,7 @@ npx vitest run
 Vitest finds all files that end with `.spec.ts` or `.test.ts`. A project from [`npm create moost@latest`](/moost/quick-start) needs no configuration:
 
 - Vitest reads your `vite.config.ts`. The plugin `moostVite()` does not start your app there, and the plugin for [`.as` files](/validation/) works in tests too.
-- The `tsconfig.json` needs `experimentalDecorators` and `emitDecoratorMetadata`, and its `include` must cover the test files.
+- The `tsconfig.json` needs `experimentalDecorators` and `emitDecoratorMetadata`, and its `include` must cover the test files. In a test file that no `tsconfig.json` includes, Vite ignores the two options, and the classes declared there have no handlers, without an error.
 
 ## Test a controller {#replace-a-service}
 
