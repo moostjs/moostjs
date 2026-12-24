@@ -1,3 +1,12 @@
+## [0.7.34](https://github.com/moostjs/moostjs/compare/v0.7.33...v0.7.34) (2026-12-24)
+
+
+### Bug Fixes
+
+* wooks 0.8.27; docs say how to compare a workflow id ([957c7cd](https://github.com/moostjs/moostjs/commit/957c7cd23cb3a5a1337a7d0a27e95880a6f6abcb))
+
+
+
 ## [0.7.33](https://github.com/moostjs/moostjs/compare/v0.7.32...v0.7.33) (2026-12-24)
 
 
