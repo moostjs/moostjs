@@ -9,11 +9,12 @@ import type {
   WfOutletTriggerConfig,
   WfOutletTriggerDeps,
 } from '@wooksjs/event-wf'
-import { createWfApp, handleWfOutletRequest, mintWfToken, WooksWf } from '@wooksjs/event-wf'
+import { createWfApp, handleWfOutletRequest, mintWfToken, wfKind, WooksWf } from '@wooksjs/event-wf'
 import type { EventContext, Moost, TMoostAdapter, TMoostAdapterOptions } from 'moost'
 import {
   answeredPath,
   claimWooks,
+  current,
   defineMoostEventHandler,
   getMoostInfact,
   MOOST_ADAPTER_BRAND,
@@ -36,6 +37,22 @@ export interface TWfHandlerMeta {
  */
 function releaseRunScope() {
   getMoostInfact().unregisterScope(useScopeId())
+}
+
+/**
+ * Runs a step with the input the engine has for it: the one of `start()` / `resume()` over the
+ * `input` its schema item declares. The composables see it until the step is done.
+ */
+function withStepInput(input: unknown, step: () => unknown): unknown {
+  const ctx = current()
+  const runInput = ctx.get(wfKind.keys.input)
+  if (input === runInput) {
+    return step()
+  }
+  ctx.set(wfKind.keys.input, input)
+  return Promise.resolve(step()).finally(() => {
+    ctx.set(wfKind.keys.input, runInput)
+  })
 }
 
 const LOGGER_TITLE = 'moost-wf'
@@ -185,8 +202,9 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
     schemaId: string,
     initialContext: T,
     opts?: TWfRunOptions<I, T, IR>,
-  ): Promise<TFlowOutput<T, I, IR>> {
-    return this.wfApp.start(schemaId, initialContext, opts)
+  ): Promise<TFlowOutput<T, unknown, IR>> {
+    // the next pause may want another input than this one: `I` types only `opts.input`
+    return this.wfApp.start(schemaId, initialContext, opts) as Promise<TFlowOutput<T, any, IR>>
   }
 
   /**
@@ -200,8 +218,8 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
   public resume<I>(
     state: { schemaId: string; context: T; indexes: number[] },
     opts?: TWfRunOptions<I, T, IR>,
-  ): Promise<TFlowOutput<T, I, IR>> {
-    return this.wfApp.resume(state, opts)
+  ): Promise<TFlowOutput<T, unknown, IR>> {
+    return this.wfApp.resume(state, opts) as Promise<TFlowOutput<T, any, IR>>
   }
 
   bindHandler<T extends object = object>(opts: TMoostAdapterOptions<TWfHandlerMeta, T>): void {
@@ -235,7 +253,7 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
 
       if (handler.type === 'WF_STEP') {
         const stepTTL = getWfMate().read(opts.fakeInstance, opts.method as string)?.wfStepTTL
-        let stepHandler = fn
+        let stepHandler: () => unknown = fn
         if (stepTTL !== undefined) {
           const wrapped = stepHandler
           stepHandler = async () => {
@@ -265,7 +283,14 @@ export class MoostWf<T = any, IR = any> implements TMoostAdapter<TWfHandlerMeta>
             }
           }
         }
-        this.wfApp.step(targetPath, { handler: stepHandler as TStepHandler<any, any, any> })
+        const handleStep = stepHandler
+        this.wfApp.step(targetPath, {
+          handler: ((_ctx, input) => withStepInput(input, handleStep)) as TStepHandler<
+            any,
+            any,
+            any
+          >,
+        })
         opts.logHandler(`${__DYE_CYAN__}(${handler.type})${__DYE_GREEN__}${route}`)
       } else {
         const mate = getWfMate()

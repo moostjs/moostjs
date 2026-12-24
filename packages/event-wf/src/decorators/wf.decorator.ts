@@ -77,7 +77,8 @@ export function StepTTL(ttlMs: number): MethodDecorator {
  *   - `'schemaId'` — Active workflow schema identifier
  *   - `'stepId'` — Current step identifier
  *   - `'context'` — Workflow context data
- *   - `'input'` — Input passed to `start()` or `resume()`
+ *   - `'input'` — Input passed to `start()` or `resume()`, over the `input` the workflow schema
+ *     declares for this step (two objects are merged)
  *
  * @example
  * ```ts
