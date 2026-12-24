@@ -112,7 +112,7 @@ class ReportsController {
 
 `@Compress(value = true)` = `BEFORE_ALL` before-interceptor calling `useResponse().setCompression(value)` → runs before guards/arg resolution, so it also covers guard/pipe/handler error responses. 404s follow the app setting; non-HTTP events are skipped (gotcha 5). Re-exported: `isCompressibleType`, types `THttpCompressionOptions`, `THttpCompressionEncoding`.
 
-Never compressed: streams / fetch `Response` bodies, `text/event-stream`, `HEAD`, `204`/`206`/`304`, bodies with `Content-Encoding` already set, `Cache-Control: no-transform`, in-process `fetch()`/`invoke()`/SSR local fetch. Adds `Vary: Accept-Encoding`; weakens a strong `ETag`. Full rules: https://wooks.moost.org/webapp/compression.html
+Never compressed: streams / fetch `Response` bodies, `text/event-stream`, `HEAD`, `204`/`206`/`304`, bodies with `Content-Encoding` already set, `Cache-Control: no-transform`, in-process `fetch()`/`invoke()`/SSR local fetch. Adds `Vary: Accept-Encoding`; weakens a strong `ETag`. Full rules: https://wooks.moost.org/webapp/compression
 
 Already-serialized JSON string (e.g. from a cache) → return the STRING with `@SetHeader('content-type', 'application/json')` (or `useResponse().setHeader(...)`), NOT `new Response(str)`: a string with an explicit `Content-Type` is sent as is (no re-serialization) and is compressible; a fetch `Response` never is. Long-lived shared objects → `prerenderJson(obj)` (serialized once, compressed once per coding).
 
@@ -147,7 +147,7 @@ throw new HttpError(409, { message: `Name "${name}" taken`, code: 'NAME_TAKEN', 
 
 Object body needs `message`; optional `code` (UPPER_SNAKE, for clients/translation) + `params` (message values); other fields pass through. Rendered body = your fields + `statusCode` + `error` (status text); `statusCode` in your body is not needed. `HttpError<T extends object>`; rendered type `THttpErrorBody<T>` (re-exported). Rewrite every error body (router 404 + non-HttpError 500 included) with `new MoostHttp({ transformErrorBody(body, error, ctx) })` — result must be a plain object with numeric `statusCode` + string `message`, else ignored and logged; with a translator registered the body it gets is already translated by `code` ([core.md](core.md#locale-and-translation)). Uncaught exceptions → HTTP 500. Format (JSON vs HTML) adapts to the `Accept` header.
 
-Conditional requests (automatic, no opt-in): a GET/HEAD `200` with an `ETag` (handler-set or prerendered) or `Last-Modified` → `304` on matching `If-None-Match` / `If-Modified-Since`; a GET/HEAD that would be 2xx → `412` (error body, `no-store`) when `If-Match` (strong compare; compressed responses carry a WEAK tag → `setCompression(false)` on optimistic-concurrency GETs) / `If-Unmodified-Since` fails. Rules: https://wooks.moost.org/webapp/composables/response.html#conditional-get-304
+Conditional requests (automatic, no opt-in): a GET/HEAD `200` with an `ETag` (handler-set or prerendered) or `Last-Modified` → `304` on matching `If-None-Match` / `If-Modified-Since`; a GET/HEAD that would be 2xx → `412` (error body, `no-store`) when `If-Match` (strong compare; compressed responses carry a WEAK tag → `setCompression(false)` on optimistic-concurrency GETs) / `If-Unmodified-Since` fails. Rules: https://wooks.moost.org/webapp/caching#conditional-get-304
 
 ## Types
 

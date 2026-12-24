@@ -164,7 +164,7 @@ You can extend `Moost` and put handlers and decorators on [your own class](/moos
 | `whenEventScopeRegistered(fn)` | waits for the [first `FOR_EVENT` instance](/moost/custom-adapters#events-that-go-on-after-the-handler) |
 | `MOOST_ADAPTER_BRAND` | a [fixed name](/moost/custom-adapters#publish-an-adapter) for your adapter class |
 | `disposeInstances(instances, { logger, onError })` | runs the `@MoostDispose()` methods of these instances. With `onError: 'throw'` it rejects at the end, with `'warn'` (default) it only logs |
-| `ContextInjector`, `getContextInjector()`, `replaceContextInjector()`, `resetContextInjector()` | the hook for [tracing](https://wooks.moost.org/wooks/advanced/wooks-adapter#observability-contextinjector) |
+| `ContextInjector`, `getContextInjector()`, `replaceContextInjector()`, `resetContextInjector()` | the hook for [tracing](https://wooks.moost.org/wooks/observability) |
 
 ## Types
 

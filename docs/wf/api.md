@@ -54,7 +54,7 @@ new MoostWf<T, IR>(opts?: TWooksWfOptions | WooksWf<T, IR>, debug?: boolean)
 | `onNotFound` | | A function called when an id fits no workflow. It must return `{ id }`, the id of the workflow to run instead, and have no other effect. |
 | `logger` | the logger of Wooks | A logger for the adapter. |
 | `eventOptions` | | Options for the event context of a run. |
-| `router` | | Options of the [router](https://wooks.moost.org/webapp/routing.html). |
+| `router` | | Options of the [router](https://wooks.moost.org/webapp/routing). |
 
 Instead of options you can pass a `WooksWf` that you have made yourself. `debug: true` logs the errors that steps throw. The types `TWooksWfOptions` and `WooksWf` come from `@wooksjs/event-wf`.
 
@@ -195,4 +195,4 @@ run.resume // true while the run is resumed
 
 ### `wfKind`
 
-The [event kind](https://wooks.moost.org/wooks/advanced/wooks-adapter.html) of workflow runs, for code that must know which kind of event it runs in.
+The [event kind](https://wooks.moost.org/wooks/advanced/wooks-adapter) of workflow runs, for code that must know which kind of event it runs in.

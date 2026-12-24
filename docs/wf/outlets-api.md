@@ -147,7 +147,7 @@ Keeps the state [in your store](./state#store-the-state-on-the-server).
 | `rawFallback` | `true`, with your own `generateHandle` only together with `legacyHandle` | Accept states that were stored before hashing was turned on. |
 | `legacyHandle` | | `(handle) => boolean`: which handles your own generator made at that time. |
 
-`storeKeysFor(handle)` returns the keys under which the state may be stored, to [look up the record behind a link](https://wooks.moost.org/wf/outlets.html#finding-the-record-behind-a-link).
+`storeKeysFor(handle)` returns the keys under which the state may be stored, to [look up the record behind a link](https://wooks.moost.org/wf/state#find-the-record-behind-a-link).
 
 ### `EncapsulatedStateStrategy`
 
@@ -195,4 +195,4 @@ Removes the leading slashes of a workflow id, to compare two of them.
 
 ### `createOutletHandler(app)`, `handleWfOutletRequest(config, deps)`, `mintWfToken(app, options)`
 
-The functions behind `handleOutlet()` and `mint()`, for an app on plain Wooks. `createOutletHandler()` returns a function that takes the config. See the [Wooks site](https://wooks.moost.org/wf/outlets.html). Types: `WfOutletTriggerDeps`, `WfStartRunner`, `WfPauseRequest`, `WfMintTokenOptions`, `WfMintTokenResult`.
+The functions behind `handleOutlet()` and `mint()`, for an app on plain Wooks. `createOutletHandler()` returns a function that takes the config. See the [Wooks site](https://wooks.moost.org/wf/outlets-api). Types: `WfOutletTriggerDeps`, `WfStartRunner`, `WfPauseRequest`, `WfMintTokenOptions`, `WfMintTokenResult`.

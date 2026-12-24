@@ -46,7 +46,7 @@ export class OrderController {
 - Name the workflow with the prefix of its controller: `orders/checkout`. An unknown name rejects with `Unknown schemaId: …`.
 - Build the first context yourself. Do not pass the body on as a whole: a client could set `paid: true`.
 - Send the client an id, [never the state](./pause-resume#store-the-state-and-resume-later).
-- `take()` must read and delete in one operation, and only for the right user. If `resume()` then rejects, the run is over. Save the state again if a second try makes sense.
+- `take()` must read and delete in one operation, and only for the right user. If `resume()` then rejects, the run is over. If a second try makes sense, save the stored text again, not the state object: the run has already moved it on.
 
 ## Read the request in a step
 

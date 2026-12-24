@@ -94,7 +94,7 @@ export class CatalogController {
 }
 ```
 
-`prerenderJson()` is for a large object that many requests return unchanged. It is serialized once, and compressed once per method. Do not change the object afterwards. Details in the [Wooks guide](https://wooks.moost.org/webapp/composables/response#pre-serialized-json-etag).
+`prerenderJson()` is for a large object that many requests return unchanged. It is serialized once, and compressed once per method. Do not change the object afterwards. Details in the [Wooks guide](https://wooks.moost.org/webapp/prerendered-json).
 
 ## Next steps
 

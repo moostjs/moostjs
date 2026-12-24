@@ -178,7 +178,7 @@ initialContext: (body) => ({
 
 ## The token in a cookie
 
-With `token: { write: 'cookie' }` the token goes into a cookie (`HttpOnly`, `SameSite=Strict`, not `Secure`) and not into the body. A browser has only one such cookie, so two tabs with the same trigger disturb each other: the form of one tab may continue the run of the other. Use the body, which is the default, unless you know that only one page is open. The [rules for cookies](https://wooks.moost.org/wf/outlets.html#token-configuration) are on the Wooks site.
+With `token: { write: 'cookie' }` the token goes into a cookie (`HttpOnly`, `SameSite=Strict`, and `Secure` when the request came over HTTPS) and not into the body. A browser has only one such cookie, so two tabs with the same trigger disturb each other: the form of one tab may continue the run of the other. Use the body, which is the default, unless you know that only one page is open. The [rules for cookies](https://wooks.moost.org/wf/tokens#the-token-in-a-cookie) are on the Wooks site.
 
 ## Next
 

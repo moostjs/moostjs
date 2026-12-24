@@ -81,7 +81,7 @@ await app.start(3000)
 | `useWsConnection()` | every handler | `{ id, send(event, path, data?, params?), close(code?, reason?) }` |
 | `useWsRooms()` | `@Message` | `{ join, leave, rooms, broadcast }`, see [Rooms](./rooms#rooms) |
 | `useWsServer()` | everywhere | `{ broadcast, connections, roomConnections, getConnection }`, see [Send to everybody](./rooms#send-to-everybody) |
-| `currentConnection()` | every handler | The event context of the connection, to keep [values of your own](https://wooks.moost.org/wsapp/composables.html#currentconnection) for its lifetime. |
+| `currentConnection()` | every handler | The event context of the connection, to keep [values of your own](https://wooks.moost.org/wsapp/handlers#currentconnection) for its lifetime. |
 
 A connection from `useWsServer()` is a `WsConnection` with `id`, `rooms`, `send(event, path, data?, params?)` and `close(code?, reason?)`.
 
@@ -99,7 +99,7 @@ Each message is a JSON text. You need this only for a client that does not use `
 | Reply | `{ "id", "data" }` or `{ "id", "error": { "code", "message" } }` |
 | Sent by the server | `{ "event", "path", "params"?, "data"? }` |
 
-A message with an `id` gets exactly one reply with the same `id`. A message that is not valid JSON, or has no `event` or `path`, is dropped without a reply. More in [Wire Protocol](https://wooks.moost.org/wsapp/protocol.html).
+A message with an `id` gets exactly one reply with the same `id`. A message that is not valid JSON, or has no `event` or `path`, is dropped without a reply. More in [Wire Protocol](https://wooks.moost.org/wsapp/protocol).
 
 ## Close codes
 

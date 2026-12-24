@@ -181,7 +181,7 @@ restoreOnError: (error) => error instanceof DatabaseUnavailable,
 maxRestores: 3, // the default
 ```
 
-The state from before the request comes back, and with it everything in the context, also a counter of wrong passwords. All steps of that request run again. So never use `restoreOnError: true` where somebody could guess, and [read the details](https://wooks.moost.org/wf/outlets.html#retrying-a-failed-resume-restoreonerror) first.
+The state from before the request comes back, and with it everything in the context, also a counter of wrong passwords. All steps of that request run again. So never use `restoreOnError: true` where somebody could guess, and [read the details](https://wooks.moost.org/wf/failures#keep-the-token) first.
 
 ## One transaction
 
@@ -191,10 +191,10 @@ If the state store and your data are in the same database, `around` puts a whole
 around: (run) => db.transaction(() => run()),
 ```
 
-If anything fails, the data and the token are as before. A wrong try that must be counted therefore has to show the form again, not throw. See [Transactions](https://wooks.moost.org/wf/outlets.html#transactions-and-envelopes).
+If anything fails, the data and the token are as before. A wrong try that must be counted therefore has to show the form again, not throw. See [Transactions](https://wooks.moost.org/wf/failures#one-transaction).
 
 ## Next
 
 - [Restrict a trigger](./access): who may start and resume what.
 - [Outlets API](./outlets-api): options of the strategies.
-- [Outlets on the Wooks site](https://wooks.moost.org/wf/outlets.html): every rule about tokens and expiry in detail.
+- [Outlets on the Wooks site](https://wooks.moost.org/wf/tokens): every rule about tokens and expiry in detail.

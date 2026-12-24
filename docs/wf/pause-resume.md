@@ -88,6 +88,7 @@ Here `db` stands for your own database.
 - **Take the state out when you use it.** If two requests read the same state, both runs go on, and the customer pays twice. Read and delete in one operation, such as `DELETE … RETURNING`.
 - **Check who resumes.** Compare the stored `userId` with the user of the request.
 - **Store the new state** if the run waits again, for example because the next step also has a question.
+- **Do not reorder a workflow while runs wait.** The state holds the position in the schema, not the name of the step. If you put a step before the waiting one, stored runs go on at the wrong step. Give the changed workflow a new name, and keep the old one until its runs are over.
 
 ::: danger Never take the state from the client
 The state decides which workflow goes on, at which step and with which data. A client that can send a state can skip the payment or change the amount. Send the client an id, and keep the state on the server. Where you do not want to store anything, let [Forms over HTTP](./forms) send it as an [encrypted token](./state#keep-the-state-in-the-token).

@@ -91,7 +91,7 @@ unsubscribe()
 
 ## More
 
-`onClose`, `onError`, `onReconnect`, other waiting times and your own message format are in the [reference of the client](https://wooks.moost.org/wsapp/client.html).
+`onClose`, `onError`, `onReconnect`, other waiting times and your own message format are in the [reference of the client](https://wooks.moost.org/wsapp/client).
 
 ## Next
 

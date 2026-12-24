@@ -214,7 +214,7 @@ export class PriceListController {
 }
 ```
 
-This works for a `200` answer to `GET` and `HEAD`. If the request says `If-Match` or `If-Unmodified-Since` and that is not true, the answer is `412`. The details are in the [Wooks guide](https://wooks.moost.org/webapp/composables/response#conditional-get-304).
+This works for a `200` answer to `GET` and `HEAD`. If the request says `If-Match` or `If-Unmodified-Since` and that is not true, the answer is `412`. The details are in the [Wooks guide](https://wooks.moost.org/webapp/caching#conditional-get-304).
 
 ## The raw response
 

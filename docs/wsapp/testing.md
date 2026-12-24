@@ -112,7 +112,7 @@ it('reads the room and the text', () => {
 
 `prepareTestWsConnectionContext()` does the same for code that runs in `@Connect()` or `@Disconnect()`. Nothing is sent in such a test. `useWsRooms()` and `useWsServer()` fail there with `No active WooksWs adapter` unless an adapter was created: test rooms with a real server, as above.
 
-All options of the two functions are on the [Wooks site](https://wooks.moost.org/wsapp/testing.html).
+All options of the two functions are on the [Wooks site](https://wooks.moost.org/wsapp/testing).
 
 ## Next
 

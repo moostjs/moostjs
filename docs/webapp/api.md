@@ -118,4 +118,4 @@ With `MoostHttp` attached, other classes can ask for these in the constructor: `
 ## Next steps
 
 - [HTTP overview](./)
-- [Composables of Wooks](https://wooks.moost.org/webapp/composables/)
+- [Composables of Wooks](https://wooks.moost.org/webapp/)

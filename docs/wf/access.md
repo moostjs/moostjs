@@ -24,7 +24,7 @@ this.wf.handleOutlet({
 - `block` wins over all others.
 - Write the id of the workflow with its prefix: `orders/checkout`. For a workflow with a parameter, write the pattern: `orders/export/:format`, not `orders/export/csv`.
 
-The lists look at the workflow that would really run, not at the text the client has sent. So another way to write the id does not get around `block`. A token of a workflow that is not accepted answers 403, and it stays valid for the trigger it belongs to. The exact rules are in [Access Control](https://wooks.moost.org/wf/outlets.html#access-control) on the Wooks site.
+The lists look at the workflow that would really run, not at the text the client has sent. So another way to write the id does not get around `block`. A token of a workflow that is not accepted answers 403, and it stays valid for the trigger it belongs to. The exact rules are in [Access Control](https://wooks.moost.org/wf/access) on the Wooks site.
 
 The lists do not know the user. Put a [guard](/webapp/guards) on the route for that, or use `beforeResume`.
 
