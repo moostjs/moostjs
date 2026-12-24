@@ -1,3 +1,12 @@
+## [0.7.30](https://github.com/moostjs/moostjs/compare/v0.7.29...v0.7.30) (2026-12-24)
+
+
+### Features
+
+* **event-http:** @UploadedFile, @FormParts and @BodyStream read uploads as streams; wooks 0.8.18 ([09f57c3](https://github.com/moostjs/moostjs/commit/09f57c369c5a0ead647a1258ef1046bad55df22a))
+
+
+
 ## [0.7.29](https://github.com/moostjs/moostjs/compare/v0.7.28...v0.7.29) (2026-12-24)
 
 
