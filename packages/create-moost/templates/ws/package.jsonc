@@ -5,7 +5,7 @@
   "main": "dist/main.js",
   "type": "module",
   "scripts": {
-    "dev": "npm run build && node ./dist/main.js",
+    "dev": "rolldown build -c rolldown.config.ts && node ./dist/main.js",
     "build": "rolldown build -c rolldown.config.ts",
 //=IF (oxc)
     "lint": "oxlint",
@@ -19,9 +19,11 @@
   "license": "ISC",
   "dependencies": {
     "@moostjs/event-ws": "^{{ version }}",
+    "@wooksjs/event-core": "^0.8.0",
     "moost": "^{{ version }}"
   },
   "devDependencies": {
+    "@types/node": "^22.10.2",
 //=IF (oxc)
     "oxlint": "^1.49.0",
     "oxfmt": "^0.34.0",

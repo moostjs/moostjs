@@ -6,7 +6,7 @@ This template provides a standalone WebSocket application using Moost WS. It dem
 
 ## Prerequisites
 
-- Node.js (v18 or later)
+- Node.js 20.19+ (or 22.12+)
 - A package manager like [npm](https://www.npmjs.com/)
 
 ## Installation
@@ -68,7 +68,7 @@ A message without an `id` is handled too, but gets no reply.
 ## Files Overview
 
 - **`src/main.ts`** - Defines WebSocket handlers using decorators.
-- **`rolldown.config.ts`** - Build configuration (including SWC for decorators).
+- **`rolldown.config.ts`** - Build configuration.
 - **`package.json`** - Contains scripts, dependencies, and configuration.
 
 ## Customization

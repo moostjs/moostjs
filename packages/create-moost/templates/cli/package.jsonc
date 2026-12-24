@@ -12,7 +12,7 @@
     "bin.js"
   ],
   "scripts": {
-    "dev": "pnpm build && node ./dist/main.js",
+    "dev": "rolldown build -c rolldown.config.ts && node ./dist/main.js",
     "build": "rolldown build -c rolldown.config.ts",
 //=IF (oxc)
     "lint": "oxlint",
@@ -25,9 +25,13 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@moostjs/event-cli": "^{{ version }}"
+    "@moostjs/event-cli": "^{{ version }}",
+    "@wooksjs/event-cli": "^0.8.0",
+    "@wooksjs/event-core": "^0.8.0",
+    "moost": "^{{ version }}"
   },
   "devDependencies": {
+    "@types/node": "^22.10.2",
 //=IF (oxc)
     "oxlint": "^1.49.0",
     "oxfmt": "^0.34.0",

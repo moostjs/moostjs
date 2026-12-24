@@ -3,8 +3,8 @@ import { CliApp, Controller, Cli, Param, CliExample, CliOption, Description } fr
 @Controller()
 class Commands {
     @Description('Prints a greeting')
-    @CliExample('hello world', 'Prints "Hello, world!"')
-    @CliExample('hello world -u', 'Prints "HELLO, WORLD!"')
+    @CliExample('world', 'Prints "Hello, world!"')
+    @CliExample('world -u', 'Prints "HELLO, WORLD!"')
     @Cli('hello/:name')
     greet(
         @Description('A name to greet')
@@ -21,7 +21,7 @@ class Commands {
 }
 
 /**
- * npm run dev hello world
+ * npm run dev -- hello world
  */
 function run() {
   new CliApp()

@@ -99,6 +99,14 @@ describe('create-moost scaffold', () => {
     expect(existsSync(join(dir, 'ssr/src/entry-server.ts'))).toBe(true)
   })
 
+  it('hydrates only a page that was rendered on the server', async () => {
+    const ssr = await project('app-ssr', { type: 'ssr', ssr: true })
+    const spa = await project('app-spa', { type: 'ssr', ssr: false })
+    expect(ssr('src/app.ts')).toContain('createSSRApp(App)')
+    expect(spa('src/app.ts')).toContain('createVueApp(App)')
+    expect(spa('src/app.ts')).not.toMatch(/createSSRApp|=IF|=ELSE/)
+  })
+
   it('documents the message its WebSocket handler answers', async () => {
     const readme = (await project('ws', { type: 'ws' }))('README.md')
     const [request, reply] = [...readme.matchAll(/```json\n([^]*?)```/g)].map((m) =>
@@ -112,5 +120,58 @@ describe('create-moost scaffold', () => {
     for (const source of [standalone, addon]) {
       expect(source).toMatch(/@Message\((['"])message\1, \1echo\1\)/)
     }
+  })
+
+  it('loads moost and wooks from node_modules in a bundled app, and depends on them', async () => {
+    const workspace = readFileSync(
+      join(import.meta.dirname, '../../../pnpm-workspace.yaml'),
+      'utf8',
+    )
+    for (const [type, imports] of [
+      ['cli', ['moost', '@moostjs/event-cli', '@wooksjs/event-cli', '@wooksjs/event-core']],
+      ['ws', ['moost', '@moostjs/event-ws', '@wooksjs/event-core']],
+    ] as const) {
+      const read = await project(`deps-${type}`, { type })
+      const [, pattern] = /external: \[\/(.+)\/\]/.exec(read('rolldown.config.ts'))!
+      const external = new RegExp(pattern)
+      const { dependencies } = JSON.parse(read('package.json')) as Record<string, object>
+      for (const name of imports) {
+        expect(name).toMatch(external)
+        expect(dependencies).toHaveProperty([name])
+      }
+      expect('src/main.ts').not.toMatch(external)
+      expect('./extra').not.toMatch(external)
+      // the wooks line this moost is built on
+      for (const [name, range] of Object.entries(dependencies) as [string, string][]) {
+        if (name.startsWith('@wooksjs/')) {
+          const [, line] = new RegExp(`'${name}': (\\^\\d+\\.\\d+\\.)`).exec(workspace)!
+          expect(range).toBe(`${line}0`)
+        }
+      }
+    }
+  })
+
+  it('has the types of Node.js in every template', async () => {
+    const ranges = new Set<unknown>()
+    for (const type of ['http', 'cli', 'ws', 'ssr'] as const) {
+      const { devDependencies } = JSON.parse(
+        (await project(`types-${type}`, { type }))('package.json'),
+      )
+      ranges.add(devDependencies['@types/node'])
+    }
+    expect([...ranges]).toEqual([expect.stringMatching(/^\^\d/)])
+  })
+
+  it('has scripts that need no particular package manager', async () => {
+    for (const type of ['http', 'cli', 'ws', 'ssr'] as const) {
+      const { scripts } = JSON.parse((await project(`scripts-${type}`, { type }))('package.json'))
+      expect(JSON.stringify(scripts)).not.toMatch(/\b(?:npm|pnpm|yarn) /)
+    }
+  })
+
+  it('shows CLI examples without the command, which the help puts in front', async () => {
+    const main = (await project('examples', { type: 'cli' }))('src/main.ts')
+    const examples = [...main.matchAll(/@CliExample\('([^']+)'/g)].map((m) => m[1])
+    expect(examples).toEqual(['world', 'world -u'])
   })
 })

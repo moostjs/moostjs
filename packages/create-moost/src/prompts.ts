@@ -120,7 +120,7 @@ export async function getPrompts(inputs: Partial<TInputs>): Promise<TPrompts> {
           name: 'wf',
           type: (prev, values) => {
             const type = values.type || predefined.type
-            if (inputs.wf || type === 'cli' || type === 'ws') {
+            if (type !== 'http' || inputs.wf) {
               return null
             }
             return 'toggle'

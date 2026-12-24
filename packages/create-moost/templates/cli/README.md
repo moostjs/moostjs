@@ -6,7 +6,7 @@ This template provides a simple CLI application using Moost CLI. It demonstrates
 
 ## Prerequisites
 
-- Node.js (v18 or later)
+- Node.js 20.19+ (or 22.12+)
 - A package manager like [npm](https://www.npmjs.com/)
 
 ## Installation
@@ -47,7 +47,7 @@ This method does not require global installation but runs slightly slower.
 ### 2. Running in Development Mode
 
 ```bash
-npm run dev <command> [options]
+npm run dev -- <command> [options]
 ```
 
 This command builds the project and runs it directly.
@@ -69,8 +69,7 @@ To compile the CLI for production, run:
 npm run build
 ```
 
-This uses [Rolldown](https://github.com/rolldownjs/rolldown) with the SWC plugin to generate an optimized output in `dist/main.js`.  
-The **SWC plugin** is specifically included to support **decorators**, required for Moost.
+This uses [Rolldown](https://rolldown.rs) to bundle the app into `dist/main.js`. Rolldown compiles the **decorators** Moost needs by the settings in `tsconfig.json`.
 
 ## CLI Usage
 
@@ -108,7 +107,7 @@ HELLO, WORLD!
 
 - **`src/main.ts`** – Defines CLI commands using decorators.
 - **`bin.js`** – CLI entry point with a shebang for execution.
-- **`rolldown.config.ts`** – Build configuration (including SWC for decorators).
+- **`rolldown.config.ts`** – Build configuration.
 - **`package.json`** – Contains scripts, dependencies, and CLI entry configuration.
 
 ## Customization

@@ -6,5 +6,6 @@ export default defineConfig({
         format: 'esm',
         file: 'dist/main.js',
     },
-    external: ['@moostjs/event-ws', 'moost'],
+    // moost and wooks keep state in their modules: the app must load one copy of each
+    external: [/^(moost|wooks|@(moostjs|wooksjs|prostojs)\/.+)$/],
 })

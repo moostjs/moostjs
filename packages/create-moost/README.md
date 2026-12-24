@@ -44,7 +44,7 @@ Depending on the chosen project type, the CLI asks:
 - **Project name** and **package name** — skipped when a valid name is passed as an argument
 - **Enable SSR (Server-Side Rendering)?** — `ssr` projects only (answering No produces an SPA-only setup); skipped when `--ssr` is passed
 - **Add WebSockets?** — `http` projects only; skipped when `--ws` is passed
-- **Add Moost Workflows Example?** — skipped for `cli` and `ws` projects, and when `--wf` is passed
+- **Add Moost Workflows Example?** — `http` projects only; skipped when `--wf` is passed
 - **Add OXC lint and formatter (oxlint + oxfmt)?** — asked for every project type unless `--oxc` is passed
 
 Each flag pre-selects its answer and skips the matching prompt, so passing all relevant flags scaffolds fully non-interactively, e.g. `npm create moost my-app -- --http --ws --wf --oxc --force`.
