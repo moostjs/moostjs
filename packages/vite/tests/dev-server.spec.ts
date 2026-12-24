@@ -16,6 +16,9 @@ interface TProbe {
 }
 
 interface TReport {
+  warnings: string[]
+  routeMiss: TProbe
+  outside: TProbe
   route: TProbe
   routeOwn: TProbe
   routeHead: TProbe
@@ -123,4 +126,24 @@ describe('dev server: createSSRServer().use()', () => {
     expect(server.route.headers['x-plugin-only']).toBeUndefined()
     expect(server.route.headers['x-frame-options']).toBe('DENY')
   })
+})
+
+describe('dev server: createSSRServer({ prefix, prefixFallthrough })', () => {
+  const run = (variant: string) => runDriver<TReport>(DRIVER, [variant], 120_000)
+
+  it('mounts Moost under `prefix`, as production does; another `entry` is told to be ignored', async () => {
+    expect(server.outside.text).toBe('MOOST') // no mount: every request enters Moost
+    const { route, routeMiss, outside, warnings } = await run('server-prefix')
+    expect(route).toMatchObject({ status: 200, text: 'plain' })
+    expect(routeMiss.status).toBe(404)
+    expect(routeMiss.headers['content-type']).toContain('application/json')
+    expect(outside.text).toContain('PAGE /outside')
+    expect(warnings.filter((w) => w.includes('createSSRServer({ entry })'))).toHaveLength(1)
+  }, 120_000)
+
+  it('lets a missing route fall through to the page', async () => {
+    const { routeMiss, warnings } = await run('server-fallthrough')
+    expect(routeMiss.text).toContain('PAGE /api/missing')
+    expect(warnings).toEqual([])
+  }, 120_000)
 })

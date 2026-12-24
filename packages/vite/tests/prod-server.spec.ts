@@ -550,6 +550,18 @@ describe('createSSRServer (production) — SSR pages', () => {
     expect(gone.status).toBe(410)
   })
 
+  it('warns that another `ssrEntry` does not apply', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const server = await startSsr({ ssrEntry: '/src/other.ts' })
+      const page = await get(server, '/page')
+      expect(page.body.toString()).toContain('RENDERED /page')
+      expect(warn.mock.calls).toEqual([[expect.stringContaining('ignored in production')]])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('answers a failed render with an opaque, uncacheable text 500', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -593,6 +605,25 @@ describe('createSSRServer (production) — SSR pages', () => {
     const buildId = await get(server, `/${BUILD_ID_FILE}`)
     expect(buildId.body.toString()).toBe(BUILD_ID_JSON)
     expect(buildId.headers['cache-control']).toBe('no-store')
+  })
+})
+
+describe('createSSRServer (production) — ssrFetch', () => {
+  it('answers fetch() of a local path in-process unless the build says `ssrFetch: false`', async () => {
+    expect(serverDefines().__MOOST_SSR_FETCH__).toBe('true')
+    expect(serverDefines({ ssrFetch: false }).__MOOST_SSR_FETCH__).toBe('false')
+    const original = globalThis.fetch
+    try {
+      g.__MOOST_SSR_FETCH__ = false
+      await start({ port: await freePort() })
+      expect(globalThis.fetch).toBe(original)
+      g.__MOOST_SSR_FETCH__ = true
+      await start({ port: await freePort() })
+      expect(globalThis.fetch).not.toBe(original)
+    } finally {
+      globalThis.fetch = original
+      g.__MOOST_SSR_FETCH__ = undefined
+    }
   })
 })
 

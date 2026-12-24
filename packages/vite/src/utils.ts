@@ -276,6 +276,12 @@ export function entryBasename(entry: string): string {
   return entry.split('/').pop()!.replace(/\.ts$/, '.js')
 }
 
+/** The API mounts the dev server gates Moost with (see the plugin's `prefix`). */
+export interface TDevMounts {
+  prefixes: string[] | undefined
+  prefixFallthrough: boolean
+}
+
 /**
  * Normalizes the `prefix` option (single mount or list of mounts) into a list of
  * normalized entries: leading slash ensured, trailing slash stripped.

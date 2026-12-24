@@ -49,7 +49,7 @@ import {
   normalizePrefixes,
   PLUGIN_NAME,
 } from './utils'
-import type { TMoostHttpServerHost, TSSRHttpContextRunner } from './utils'
+import type { TDevMounts, TMoostHttpServerHost, TSSRHttpContextRunner } from './utils'
 import { devSSRFallback } from './dev-ssr'
 import { SERVER_PLUGIN_NAME, setResponseHeaders, validateHeaders } from './server-middleware'
 
@@ -121,7 +121,9 @@ export interface TMoostViteDevOptions {
    * Configuration for defining external dependencies during the build process.
    *
    * This helps in excluding certain modules from the bundled output, reducing the bundle size and
-   * allowing them to be resolved at runtime instead.
+   * allowing them to be resolved at runtime instead. `false` alone does not bundle the
+   * dependencies: Vite keeps them external in a server build, unless you set
+   * `ssr: { noExternal: true }` too.
    *
    * Default: `true`.
    */
@@ -155,7 +157,8 @@ export interface TMoostViteDevOptions {
    * in-process instead of making a network request.
    *
    * Set to `false` when running behind Nitro or another framework that
-   * manages fetch routing itself.
+   * manages fetch routing itself. Applies in dev and is baked into the
+   * generated production server.
    *
    * Default: `true`.
    */
@@ -445,8 +448,6 @@ function scanSsrBundle(bundle: Record<string, TEmittedEntry>): {
 }
 
 export function moostVite(options: TMoostViteDevOptions): PluginOption {
-  const isTest = process.env.NODE_ENV === 'test'
-  const isProd = process.env.NODE_ENV === 'production'
   const externals = options.externals ?? true
   validateHeaders(options.headers, 'moostVite({ headers })')
   /** The `headers` option: middleware mode only (backend mode: see the warning in configResolved). */
@@ -454,6 +455,8 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
 
   // Normalize prefix entries: ensure leading slash, strip trailing slash
   const prefixes = normalizePrefixes(options.prefix)
+  /** The API mounts of the dev server: `createSSRServer()` puts its overrides here. */
+  const devMounts: TDevMounts = { prefixes, prefixFallthrough: options.prefixFallthrough === true }
 
   let moostMiddleware: TMiddleware | null = null
   let localFetchTeardown: (() => void) | null = null
@@ -519,59 +522,57 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
   /** In middleware mode: maps req → next() for the onNoMatch callback */
   const pendingNextMap = new WeakMap<IncomingMessage, () => void>()
 
-  const adapters = isTest
-    ? []
-    : [
-        createAdapterDetector('http', (MoostHttp, moduleExports) => {
-          MoostHttp.prototype.listen = function (...args: any[]) {
-            logger.log(`🔌 ${__DYE_DIM__}Overtaking HTTP.listen`)
-            if (bootingGeneration !== bootGeneration) {
-              logger.error(
-                `⚠️  A stale Moost boot captured the HTTP middleware (boot generation ${bootingGeneration}, latest ${bootGeneration}) — an HMR reload race; a follow-up reload will replace it.`,
-              )
-            }
-            httpCaptured = true
-            moostHttpRef.current = this as unknown as typeof moostHttpRef.current
-            if (options.middleware) {
-              // A request reaching Moost in prefix mode is inside a mount: an API mount answers
-              // a route miss with a public file (Vite serves it) or Moost's own 404; otherwise
-              // the miss goes on to Vite (frontend, static, HMR).
-              const toVite = (req: IncomingMessage) => pendingNextMap.get(req)?.()
-              moostMiddleware = this.getServerCb(
-                frontendNoMatch(
-                  this,
-                  prefixes && !options.prefixFallthrough
-                    ? apiMountNoMatch(
-                        (req, res, miss) =>
-                          isPublicFile(resolvedConfig?.publicDir, req.url || '/')
-                            ? toVite(req)
-                            : miss(req, res),
-                        this.getServerCb(),
-                      )
-                    : toVite,
-                ),
-              )
-            } else {
-              moostMiddleware = this.getServerCb()
-            }
-            if (options.ssrFetch !== false && moduleExports?.enableLocalFetch) {
-              if (localFetchTeardown) {
-                localFetchTeardown()
-              }
-              localFetchTeardown = moduleExports.enableLocalFetch(this)
-              logger.log(`🔀 ${__DYE_DIM__}Local fetch enabled for SSR`)
-            }
-            setTimeout(() => {
-              args.filter((a) => typeof a === 'function').forEach((a) => a())
-            }, 1)
-            return Promise.resolve()
+  const adapters = [
+    createAdapterDetector('http', (MoostHttp, moduleExports) => {
+      MoostHttp.prototype.listen = function (...args: any[]) {
+        logger.log(`🔌 ${__DYE_DIM__}Overtaking HTTP.listen`)
+        if (bootingGeneration !== bootGeneration) {
+          logger.error(
+            `⚠️  A stale Moost boot captured the HTTP middleware (boot generation ${bootingGeneration}, latest ${bootGeneration}) — an HMR reload race; a follow-up reload will replace it.`,
+          )
+        }
+        httpCaptured = true
+        moostHttpRef.current = this as unknown as typeof moostHttpRef.current
+        if (options.middleware) {
+          // A request reaching Moost in prefix mode is inside a mount: an API mount answers
+          // a route miss with a public file (Vite serves it) or Moost's own 404; otherwise
+          // the miss goes on to Vite (frontend, static, HMR).
+          const toVite = (req: IncomingMessage) => pendingNextMap.get(req)?.()
+          moostMiddleware = this.getServerCb(
+            frontendNoMatch(
+              this,
+              devMounts.prefixes && !devMounts.prefixFallthrough
+                ? apiMountNoMatch(
+                    (req, res, miss) =>
+                      isPublicFile(resolvedConfig?.publicDir, req.url || '/')
+                        ? toVite(req)
+                        : miss(req, res),
+                    this.getServerCb(),
+                  )
+                : toVite,
+            ),
+          )
+        } else {
+          moostMiddleware = this.getServerCb()
+        }
+        if (options.ssrFetch !== false && moduleExports?.enableLocalFetch) {
+          if (localFetchTeardown) {
+            localFetchTeardown()
           }
-        }),
-        createAdapterDetector('cli'),
-        createAdapterDetector('wf'),
-      ]
+          localFetchTeardown = moduleExports.enableLocalFetch(this)
+          logger.log(`🔀 ${__DYE_DIM__}Local fetch enabled for SSR`)
+        }
+        setTimeout(() => {
+          args.filter((a) => typeof a === 'function').forEach((a) => a())
+        }, 1)
+        return Promise.resolve()
+      }
+    }),
+    createAdapterDetector('cli'),
+    createAdapterDetector('wf'),
+  ]
   /** A logger instance for plugin debug output. */
-  const logger = isTest ? console : getLogger()
+  const logger = getLogger()
   let reloadRequired = false
   /** In-flight app reload, shared so concurrent requests await one reload. */
   let reloadPromise: Promise<void> | null = null
@@ -623,22 +624,18 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
   }
 
   patchMoostHandlerLogging()
-  if (!isTest && !isProd) {
-    // Why a boot must await init() and not just the entry: see `captureMoostInit`.
-    // Skipped wherever there is no dev server to consume the capture (prod/test),
-    // so a rejection is never marked handled with nobody to report it.
-    captureMoostInit((promise) => {
-      if (bootingGeneration !== bootGeneration) {
-        // Same race the listen() capture guards against: a torn boot finishing its
-        // init after a newer eject. Ignore it; the follow-up reload replaces it.
-        logger.error(
-          `⚠️  A stale Moost boot called init() (boot generation ${bootingGeneration}, latest ${bootGeneration}) — an HMR reload race; a follow-up reload will replace it.`,
-        )
-        return
-      }
-      bootInitPromises.push(promise)
-    })
-  }
+  // Why a boot must await init() and not just the entry: see `captureMoostInit`.
+  captureMoostInit((promise) => {
+    if (bootingGeneration !== bootGeneration) {
+      // Same race the listen() capture guards against: a torn boot finishing its
+      // init after a newer eject. Ignore it; the follow-up reload replaces it.
+      logger.error(
+        `⚠️  A stale Moost boot called init() (boot generation ${bootingGeneration}, latest ${bootGeneration}) — an HMR reload race; a follow-up reload will replace it.`,
+      )
+      return
+    }
+    bootInitPromises.push(promise)
+  })
   /**
    * Readies the process for the next evaluation of the entry — the first boot,
    * a `server.restart()` and every reload alike (they drifted apart once: a
@@ -709,6 +706,8 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
   /** Set by the middleware-mode `config` hook: the consumer externalized the runtime themselves. */
   let runtimeExternalized = false
   let resolvedConfig: ResolvedConfig | undefined
+  /** The server is Vitest's own: it runs test files, which start the apps they need. */
+  let underVitest = false
 
   const pluginConfig: PluginOption = {
     name: PLUGIN_NAME,
@@ -738,6 +737,7 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
           // Every define the prod server reads is baked unconditionally: it
           // evaluates them all at startup, SSR or not — a missing one is a
           // ReferenceError in a client-only build. `undefined` = no SSR entry.
+          __MOOST_SSR_FETCH__: JSON.stringify(options.ssrFetch !== false),
           __MOOST_SSR_FORWARDING__: JSON.stringify(ssrForwarding),
           __MOOST_SSR_ENTRY__: 'undefined',
           __MOOST_SSR_OUTLET__: JSON.stringify(ssrOutlet),
@@ -884,15 +884,14 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
           minify: cfg.build?.minify || false,
           sourcemap: !!(options.sourcemap ?? true),
           rollupOptions: {
-            external: isTest
-              ? cfg.build?.rollupOptions?.external
-              : cfg.build?.rollupOptions?.external ||
-                (externals === false
-                  ? []
-                  : getExternals({
-                      node: Boolean(externals === true || externals?.node),
-                      workspace: Boolean(externals === true || externals?.workspace),
-                    })),
+            external:
+              cfg.build?.rollupOptions?.external ||
+              (externals === false
+                ? []
+                : getExternals({
+                    node: Boolean(externals === true || externals?.node),
+                    workspace: Boolean(externals === true || externals?.workspace),
+                  })),
             input: entry,
             output: {
               format: options.format,
@@ -960,9 +959,11 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
         ssrFetchForwarding: options.ssrFetchForwarding,
         headers,
       }
+      ;(config as Record<string, unknown>).__moostViteDevMounts = devMounts
       ;(config as Record<string, unknown>).__moostViteHttpRef = moostHttpRef
       ;(config as Record<string, unknown>).__moostViteSsrGate = ssrGate
       resolvedConfig = config
+      underVitest = config.plugins?.some(({ name }) => /^vitest(?::|$)/.test(name)) ?? false
       if (options.headers && !options.middleware) {
         config.logger.warn(
           `[${PLUGIN_NAME}] The \`headers\` option applies in middleware mode only and is ignored: ` +
@@ -1010,7 +1011,7 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
      * - Inject `__VITE_ID(import.meta.filename)` for classes.
      */
     async transform(code, id) {
-      if (!id.endsWith('.ts')) {
+      if (underVitest || !id.endsWith('.ts')) {
         return null
       }
 
@@ -1074,6 +1075,9 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
      * - Hooks into the server middlewares to use our Moost callback.
      */
     async configureServer(server) {
+      if (underVitest) {
+        return
+      }
       // Pull-based runner: with HMR enabled, Vite's default ssr hot-update path
       // (taken by files outside the Moost entry graph) ends in a `full-reload`
       // payload that would make the runner clear its cache and re-import the entry
@@ -1214,7 +1218,8 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
         await drainReload()
 
         // In middleware mode with prefix: skip Moost for non-matching paths (fast path)
-        if (options.middleware && prefixes && !matchesPrefix(req.url || '', prefixes)) {
+        const mounts = options.middleware ? devMounts.prefixes : undefined
+        if (mounts && !matchesPrefix(req.url || '', mounts)) {
           return next()
         }
 
@@ -1250,6 +1255,9 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
      *   rebooting Moost.
      */
     async hotUpdate({ file, modules }) {
+      if (underVitest) {
+        return
+      }
       if (this.environment.name !== 'ssr' || modules.length === 0) {
         return
       }
@@ -1289,17 +1297,9 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
     },
   }
 
-  if (isProd || isTest) {
-    delete pluginConfig.configureServer
-    delete pluginConfig.resolveId
-    delete pluginConfig.load
-    delete pluginConfig.transform
-    delete pluginConfig.hotUpdate
-  }
-
   // SSR fallback plugin: runs after Vite's internal middleware
   const ssrFallbackPlugin: PluginOption =
-    !isProd && !isTest && options.middleware && options.ssrEntry
+    options.middleware && options.ssrEntry
       ? {
           name: `${PLUGIN_NAME}:ssr-fallback`,
           configureServer(server) {
@@ -1325,25 +1325,24 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
   // (only Vite's request checks, host validation and CORS run first). Under createSSRServer()
   // its own plugin applies them (before the use() middlewares, and with its `headers`
   // override), so this one stands down.
-  const headersPlugin: PluginOption =
-    !isProd && !isTest && headers
-      ? {
-          name: `${PLUGIN_NAME}:headers`,
-          enforce: 'pre',
-          configureServer: {
-            order: 'pre',
-            handler(server) {
-              if (server.config.plugins.some((p) => p.name === SERVER_PLUGIN_NAME)) {
-                return
-              }
-              server.middlewares.use((_req, res, next) => {
-                setResponseHeaders(res, headers)
-                next()
-              })
-            },
+  const headersPlugin: PluginOption = headers
+    ? {
+        name: `${PLUGIN_NAME}:headers`,
+        enforce: 'pre',
+        configureServer: {
+          order: 'pre',
+          handler(server) {
+            if (server.config.plugins.some((p) => p.name === SERVER_PLUGIN_NAME)) {
+              return
+            }
+            server.middlewares.use((_req, res, next) => {
+              setResponseHeaders(res, headers)
+              next()
+            })
           },
-        }
-      : null
+        },
+      }
+    : null
 
   return [
     pluginConfig,

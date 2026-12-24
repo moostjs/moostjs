@@ -25,6 +25,7 @@ import {
   validateHeaders,
 } from './server-middleware'
 import type {
+  TDevMounts,
   TMoostHttpServerHost,
   TSSRChunkLinks,
   TSSRHttpContextRunner,
@@ -37,6 +38,7 @@ import {
   DEFAULT_SSR_HEAD,
   DEFAULT_SSR_OUTLET,
   DEFAULT_SSR_STATE,
+  entryBasename,
   getUpgradeListener,
   matchesPrefix,
   normalizePrefixes,
@@ -48,9 +50,16 @@ export type { TSSRRender, TSSRRenderContext, TSSRRenderResult } from './utils'
 export type { TCacheControlOptions, TPrecompressedOptions } from './prod-static'
 
 export interface TSSRServerOptions {
-  /** Override: lazy import for the Moost app entry. */
+  /**
+   * Override: lazy import for the Moost app entry. Production only: in dev the plugin's `entry`
+   * runs (another one is ignored with a warning).
+   */
   entry?: (() => Promise<unknown>) | string
-  /** Override: SSR entry module path (e.g., '/src/entry-server.ts') */
+  /**
+   * Override: SSR entry module path (e.g., '/src/entry-server.ts'). Dev only: a build contains
+   * the plugin's `ssrEntry`, which production renders with (another one is ignored with a
+   * warning).
+   */
   ssrEntry?: string
   /**
    * Override: URL mount(s) for Moost routes (e.g., '/api' or ['/api', '/.well-known']).
@@ -71,7 +80,7 @@ export interface TSSRServerOptions {
   port?: number
   /** Override: bind address, e.g. '127.0.0.1' (default: process.env.HOST, else all interfaces) */
   host?: string
-  /** Override: client build directory (default: 'dist/client') */
+  /** Production only. Client build directory (default: 'dist/client') */
   clientDir?: string
   /** Override: HTML placeholder for SSR content */
   ssrOutlet?: string
@@ -145,6 +154,7 @@ declare const __MOOST_PREFIX_FALLTHROUGH__: boolean
 declare const __MOOST_SSR_OUTLET__: string
 declare const __MOOST_SSR_STATE__: string
 declare const __MOOST_SSR_HEAD__: string
+declare const __MOOST_SSR_FETCH__: boolean
 declare const __MOOST_SSR_FORWARDING__: boolean
 declare const __MOOST_PRECOMPRESS__: TPrecompressedOptions | false
 declare const __MOOST_CACHE_CONTROL__: TCacheControlOptions | false
@@ -201,6 +211,17 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
               const exposed = server.config as Record<string, any>
               const config = { ...exposed.__moostViteOptions, ...opts }
               const headers = config.headers as Record<string, string> | undefined
+              const mounts = exposed.__moostViteDevMounts as TDevMounts | undefined
+              if (mounts) {
+                // read when the app boots and per request, both after this hook
+                mounts.prefixes = normalizePrefixes(config.prefix)
+                mounts.prefixFallthrough = config.prefixFallthrough === true
+              }
+              if (opts.entry !== undefined && opts.entry !== exposed.__moostViteOptions?.entry) {
+                console.warn(
+                  '[moost-vite] createSSRServer({ entry }) applies in production only and is ignored in dev: the `entry` of moostVite() runs.',
+                )
+              }
               server.middlewares.use((req, res, next) => {
                 setResponseHeaders(res, headers)
                 runMiddlewares(userMiddlewares, req, res, next)
@@ -291,6 +312,12 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
   // SSR render function (if ssrEntry is configured), otherwise SPA fallback
   let render: TSSRRender | null = null
   const hasSsr = __MOOST_SSR_ENTRY__ !== undefined && !!__MOOST_SSR_ENTRY__
+  const ssrEntry = opts.ssrEntry as string | undefined
+  if (ssrEntry && `./ssr/${entryBasename(ssrEntry)}` !== __MOOST_SSR_ENTRY__) {
+    console.warn(
+      '[moost-vite] createSSRServer({ ssrEntry }) applies in dev only and is ignored in production: the build contains the `ssrEntry` of moostVite().',
+    )
+  }
   if (hasSsr) {
     const ssrModule = await import(/* @vite-ignore */ __MOOST_SSR_ENTRY__)
     render = ssrModule.render
@@ -367,7 +394,7 @@ export async function createSSRServer(options?: TSSRServerOptions): Promise<TSSR
   MoostHttp.prototype.listen = origListen
 
   // Enable local fetch for SSR — fetch('/api/...') calls moost handler in-process
-  if (enableLocalFetch && moostHttpRef.instance) {
+  if ((__MOOST_SSR_FETCH__ ?? true) && enableLocalFetch && moostHttpRef.instance) {
     enableLocalFetch(moostHttpRef.instance)
   }
 

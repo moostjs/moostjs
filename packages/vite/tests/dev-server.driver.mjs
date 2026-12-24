@@ -1,7 +1,8 @@
 // Driver for dev-server.spec.ts — starts a Vite dev server in a plain Node process, the
-// way an app does, and reports what each kind of response carried. Two modes:
+// way an app does, and reports what each kind of response carried. Modes:
 // - `plugin`: `vite` + `moostVite({ headers })` (inline config, like the `vite` CLI);
-// - `server`: `createSSRServer()` from a `vite.config.mjs`, with `headers` and `use()`.
+// - `server`: `createSSRServer()` from a `vite.config.mjs`, with `headers` and `use()`;
+// - `server-prefix`, `server-fallthrough`: `server` with the overrides of `SERVER_OPTIONS`.
 // Runs against the BUILT plugin (the fixture app must share the native `moost` /
 // `@moostjs/event-http` instances with it): run `pnpm build vite` first.
 // Emits one `__RESULT__ {json}` line on stdout.
@@ -11,8 +12,9 @@ import { fileURLToPath } from 'node:url'
 
 process.env.NODE_ENV = 'development'
 
-const mode = process.argv[2] === 'server' ? 'server' : 'plugin'
-const FIXTURE_ROOT = fileURLToPath(new URL(`fixture-tmp-dev-${mode}`, import.meta.url))
+const variant = process.argv[2]
+const mode = variant.startsWith('server') ? 'server' : 'plugin'
+const FIXTURE_ROOT = fileURLToPath(new URL(`fixture-tmp-dev-${variant}`, import.meta.url))
 const PLUGIN_URL = new URL('../dist/index.mjs', import.meta.url).href
 const SERVER_URL = new URL('../dist/prod-server.mjs', import.meta.url).href
 const PORT = 25_123 + (process.pid % 500) + (mode === 'server' ? 500 : 0)
@@ -23,6 +25,10 @@ const PLUGIN_HEADERS =
     ? { 'x-plugin-only': '1', 'x-shared': 'base' }
     : { 'x-frame-options': 'DENY', 'x-shared': 'base' }
 const SERVER_HEADERS = { 'x-frame-options': 'DENY', 'x-shared': 'base' }
+const SERVER_OPTIONS = {
+  'server-prefix': { prefix: '/api', entry: './src/other.ts' },
+  'server-fallthrough': { prefix: 'api', prefixFallthrough: true },
+}[variant]
 
 const pluginOptions = {
   entry: './src/main.ts',
@@ -72,9 +78,18 @@ class ApiController {
   }
 }
 
+// a Moost route outside the \`/api\` mount
+@Controller()
+class OutsideController {
+  @Get('outside')
+  outside() {
+    return 'MOOST'
+  }
+}
+
 const app = new Moost()
 app.adapter(new MoostHttp()).listen(3000)
-app.registerControllers(ApiController)
+app.registerControllers(ApiController, OutsideController)
 void app.init()
 `,
   'src/entry-server.ts': `export function render(url: string) {
@@ -121,6 +136,9 @@ const HEADER_NAMES = [
   'x-mw',
 ]
 
+const warnings = []
+console.warn = (...args) => void warnings.push(args.join(' '))
+
 let viteServer
 let exitCode = 0
 try {
@@ -142,7 +160,7 @@ try {
   } else {
     process.chdir(FIXTURE_ROOT)
     const { createSSRServer } = await import(SERVER_URL)
-    const app = await createSSRServer({ headers: SERVER_HEADERS })
+    const app = await createSSRServer({ headers: SERVER_HEADERS, ...SERVER_OPTIONS })
     app.use((req, res, next) => {
       res.setHeader('x-mw', '1')
       if (req.url === '/robots.txt') {
@@ -186,9 +204,12 @@ try {
   }
 
   const report = {
+    warnings,
     route: await probe('/api/plain'),
     routeOwn: await probe('/api/own'),
     routeHead: await probe('/api/plain', 'HEAD'),
+    routeMiss: await probe('/api/missing'),
+    outside: await probe('/outside'),
     page: await probe('/page'),
     pageOwn: await probe('/own'),
     pageHead: await probe('/page', 'HEAD'),

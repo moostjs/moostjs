@@ -255,7 +255,7 @@ export function formatSplitPackagesWarning(splits: TSplitPackage[]): string {
   return [
     'These externalized packages depend on packages that are bundled into dist/server, so Node will load a second copy of them from node_modules:',
     ...formatSplitLines(splits, 'bundled'),
-    'Two copies of a package split its module state — event-context slots, DI registries and class identity (instanceof) stop matching across the boundary, in production only. Symptoms: "Cannot read properties of undefined (reading \'headers\')" inside a wooks composable, or a database adapter creating an empty table where a managed view was declared.',
+    'Two copies of a package split its module state — event-context slots, DI registries and class identity (instanceof) stop matching across the boundary, in production only. Symptoms: `Key "http.req" is not set` or "Cannot read properties of undefined (reading \'headers\')" inside a wooks composable, or a database adapter creating an empty table where a managed view was declared.',
     `Fix: keep each shared package and everything that depends on it on the same side — add ${direct.map((d) => `'${d}'`).join(', ')} to ssr.noExternal (or drop them from ssr.external / ssrExternal), or externalize the whole family (for example every @atscript/* package, or the whole moost/wooks runtime) via ssr.external.`,
     'Set ssrExternalCheck: false in moostVite() to silence this check, or ssrExternalCheck: { packages: [...] } to watch more packages.',
   ].join('\n')
