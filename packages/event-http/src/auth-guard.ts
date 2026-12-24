@@ -52,11 +52,19 @@ export interface TAuthTransportDeclaration {
 
 // --- Extracted transport values (type-narrowed) ---
 
-/** Type-narrowed credential values extracted from declared transports. */
+type TAuthCredential<K> = K extends 'basic' ? { username: string; password: string } : string
+
+/** `undefined` when `K` is a union: with several transports a request may bring any one of them. */
+type TAbsentCredential<K, A = K> = K extends unknown ? ([A] extends [K] ? never : undefined) : never
+
+/**
+ * Type-narrowed credential values extracted from declared transports. A guard runs with at least
+ * one of them: the only declared transport is always there, one of several may be `undefined`.
+ */
 export type TAuthTransportValues<T extends TAuthTransportDeclaration> = {
-  [K in keyof T & keyof TAuthTransportDeclaration]: K extends 'basic'
-    ? { username: string; password: string }
-    : string
+  [K in keyof T & keyof TAuthTransportDeclaration]:
+    | TAuthCredential<K>
+    | TAbsentCredential<keyof T & keyof TAuthTransportDeclaration>
 }
 
 // --- Transport extraction ---
@@ -170,7 +178,10 @@ export function defineAuthGuard<T extends TAuthTransportDeclaration>(
       reply(result)
     }
   }, TInterceptorPriority.GUARD)
-  return Object.assign(def, { __authTransports: transports })
+  return Object.assign(def, {
+    __authTransports: transports,
+    _name: handler.name || 'AuthGuard', // for tracing
+  })
 }
 
 // --- Class-based API ---
@@ -180,9 +191,7 @@ export function defineAuthGuard<T extends TAuthTransportDeclaration>(
  * Extend this class, set `static transports`, and implement `handle()`.
  */
 @Interceptor(TInterceptorPriority.GUARD)
-export abstract class AuthGuard<
-  T extends TAuthTransportDeclaration = TAuthTransportDeclaration,
-> {
+export abstract class AuthGuard<T extends TAuthTransportDeclaration = TAuthTransportDeclaration> {
   static transports: TAuthTransportDeclaration
   static priority = TInterceptorPriority.GUARD
 

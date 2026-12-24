@@ -60,4 +60,6 @@ export const Compress = (value: boolean | THttpCompressionOptions = true) =>
       }),
       TInterceptorPriority.BEFORE_ALL,
     ),
+    undefined,
+    'Compress',
   )

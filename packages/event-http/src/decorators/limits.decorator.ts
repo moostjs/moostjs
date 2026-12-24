@@ -1,7 +1,13 @@
 import { useRequest } from '@wooksjs/event-http'
 import { defineBeforeInterceptor, Intercept, TInterceptorPriority } from 'moost'
+import type { EventContext, TInterceptorDef } from 'moost'
 
 import { forHttpEvents } from './http-only'
+
+const limitInterceptor = (name: string, limit: (ctx: EventContext) => void): TInterceptorDef => ({
+  ...defineBeforeInterceptor(forHttpEvents(limit), TInterceptorPriority.BEFORE_ALL),
+  _name: name,
+})
 
 /**
  * Creates an interceptor that sets the maximum allowed inflated body size in bytes.
@@ -11,12 +17,9 @@ import { forHttpEvents } from './http-only'
  * @returns Interceptor def to enforce the limit.
  */
 export const globalBodySizeLimit = (n: number) =>
-  defineBeforeInterceptor(
-    forHttpEvents((ctx) => {
-      useRequest(ctx).setMaxInflated(n)
-    }),
-    TInterceptorPriority.BEFORE_ALL,
-  )
+  limitInterceptor('globalBodySizeLimit', (ctx) => {
+    useRequest(ctx).setMaxInflated(n)
+  })
 
 /**
  * Creates an interceptor that sets the maximum allowed compressed body size in bytes.
@@ -26,12 +29,9 @@ export const globalBodySizeLimit = (n: number) =>
  * @returns Interceptor def to enforce the limit.
  */
 export const globalCompressedBodySizeLimit = (n: number) =>
-  defineBeforeInterceptor(
-    forHttpEvents((ctx) => {
-      useRequest(ctx).setMaxCompressed(n)
-    }),
-    TInterceptorPriority.BEFORE_ALL,
-  )
+  limitInterceptor('globalCompressedBodySizeLimit', (ctx) => {
+    useRequest(ctx).setMaxCompressed(n)
+  })
 
 /**
  * Creates an interceptor that sets the timeout for reading the request body.
@@ -41,12 +41,9 @@ export const globalCompressedBodySizeLimit = (n: number) =>
  * @returns Interceptor def to enforce the timeout.
  */
 export const globalBodyReadTimeoutMs = (n: number) =>
-  defineBeforeInterceptor(
-    forHttpEvents((ctx) => {
-      useRequest(ctx).setReadTimeoutMs(n)
-    }),
-    TInterceptorPriority.BEFORE_ALL,
-  )
+  limitInterceptor('globalBodyReadTimeoutMs', (ctx) => {
+    useRequest(ctx).setReadTimeoutMs(n)
+  })
 
 /**
  * Decorator to limit the maximum inflated body size for the request. Default: 10 MB

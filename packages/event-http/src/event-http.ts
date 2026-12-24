@@ -83,8 +83,11 @@ function negotiateTranslatorLocale(): string | undefined {
   return locales.length > 1 ? useAcceptLanguage().negotiate(locales, locales[0]) : locales[0]
 }
 
-/** Options of the HTTP app {@link MoostHttp} creates. */
-export interface TMoostHttpOptions extends TWooksHttpOptions {
+/**
+ * Options of the HTTP app {@link MoostHttp} creates. No `onNotFound`: a route miss runs the
+ * global interceptors, where an app answers it.
+ */
+export interface TMoostHttpOptions extends Omit<TWooksHttpOptions, 'onNotFound'> {
   /**
    * How long (ms) `app.dispose()` waits for running requests before it closes their
    * connections, so the dispose hooks always run. A response that never ends by itself (an SSE

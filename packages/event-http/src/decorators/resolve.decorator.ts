@@ -12,7 +12,7 @@ import {
 } from '@wooksjs/event-http'
 import type { TFileOptions, TPartsOptions } from '@wooksjs/http-body'
 import { useBody } from '@wooksjs/http-body'
-import type { TObject } from 'moost'
+import type { TObject, TPipeMetas } from 'moost'
 import { getMoostMate, Resolve } from 'moost'
 
 function createRef<T>(getter: () => T, setter: (v: T) => void): { value: T } {
@@ -28,33 +28,64 @@ function createRef<T>(getter: () => T, setter: (v: T) => void): { value: T } {
 }
 
 /**
+ * Makes the property a view of the response. Returns its initial value for DI to assign: a
+ * property without one writes nothing until the app assigns to it.
+ */
+function bindRefProp<T>(
+  metas: TPipeMetas,
+  getter: () => T,
+  setter: (v: T) => void,
+  toInitial: (value: unknown) => T,
+): T | undefined {
+  const instance = metas.instance as Record<string | symbol, unknown>
+  const initialValue = instance[metas.key]
+  // DI assigns what this returns: that `undefined` is not a write of the app
+  let skipUndefined = initialValue === undefined
+  Object.defineProperty(instance, metas.key, {
+    get: getter,
+    set: (v: T) => {
+      const skip = skipUndefined && v === undefined
+      skipUndefined = false
+      if (!skip) {
+        setter(v)
+      }
+    },
+    configurable: true,
+  })
+  return initialValue === undefined ? undefined : toInitial(initialValue)
+}
+
+/** Resolver of a response ref: `{ value }` for a parameter, a bound property for a property. */
+function resolveRef<T>(
+  accessors: () => [getter: () => T, setter: (v: T) => void],
+  toInitial: (value: unknown) => T,
+  label: string,
+) {
+  return Resolve((metas, level) => {
+    const [getter, setter] = accessors()
+    if (level === 'PARAM') {
+      return createRef(getter, setter)
+    }
+    if (level === 'PROP' && metas.instance && metas.key) {
+      return bindRefProp(metas, getter, setter, toInitial)
+    }
+  }, label)
+}
+
+/**
  * Ref to the Response Status
  * @decorator
  * @paramType TStatusRef
  */
 export const StatusRef = () =>
-  Resolve((metas, level) => {
-    const response = useResponse()
-    if (level === 'PARAM') {
-      return createRef(
-        () => response.status,
-        (v) => {
-          response.status = v
-        },
-      )
-    }
-    if (level === 'PROP' && metas.instance && metas.key) {
-      const initialValue = metas.instance[metas.key as keyof typeof metas.instance]
-      Object.defineProperty(metas.instance, metas.key, {
-        get: () => response.status,
-        set: (v: number) => {
-          response.status = v
-        },
-        configurable: true,
-      })
-      return typeof initialValue === 'number' ? initialValue : 200
-    }
-  }, 'statusCode')
+  resolveRef<number>(
+    () => {
+      const response = useResponse()
+      return [() => response.status, (v) => void (response.status = v)]
+    },
+    (value) => (typeof value === 'number' ? value : 200),
+    'statusCode',
+  )
 
 /**
  * Ref to the Response Header
@@ -63,24 +94,14 @@ export const StatusRef = () =>
  * @paramType THeaderRef
  */
 export const HeaderRef = (name: string) =>
-  Resolve((metas, level) => {
-    const response = useResponse()
-    if (level === 'PARAM') {
-      return createRef(
-        () => response.getHeader(name),
-        (v) => response.setHeader(name, v as string | number | string[]),
-      )
-    }
-    if (level === 'PROP' && metas.instance && metas.key) {
-      const initialValue = metas.instance[metas.key as keyof typeof metas.instance]
-      Object.defineProperty(metas.instance, metas.key, {
-        get: () => response.getHeader(name),
-        set: (v: string | number | string[]) => response.setHeader(name, v),
-        configurable: true,
-      })
-      return typeof initialValue === 'string' ? initialValue : ''
-    }
-  }, name)
+  resolveRef<string | string[] | undefined>(
+    () => {
+      const response = useResponse()
+      return [() => response.getHeader(name), (v) => void response.setHeader(name, v as string)]
+    },
+    (value) => (typeof value === 'string' ? value : ''),
+    name,
+  )
 
 /**
  * Ref to the Response Cookie
@@ -89,24 +110,18 @@ export const HeaderRef = (name: string) =>
  * @paramType TCookieRef
  */
 export const CookieRef = (name: string) =>
-  Resolve((metas, level) => {
-    const response = useResponse()
-    if (level === 'PARAM') {
-      return createRef(
+  resolveRef<string | undefined>(
+    () => {
+      const response = useResponse()
+      return [
         () => response.getCookie(name)?.value,
-        (v) => response.setCookie(name, v ?? ''),
-      )
-    }
-    if (level === 'PROP' && metas.instance && metas.key) {
-      const initialValue = metas.instance[metas.key as keyof typeof metas.instance]
-      Object.defineProperty(metas.instance, metas.key, {
-        get: () => response.getCookie(name)?.value,
-        set: (v: string) => response.setCookie(name, v ?? ''),
-        configurable: true,
-      })
-      return typeof initialValue === 'string' ? initialValue : ''
-    }
-  }, name)
+        // keeps the attributes set before: `HttpOnly` must not get lost
+        (v) => void response.setCookie(name, v ?? '', response.getCookie(name)?.attrs),
+      ]
+    },
+    (value) => (typeof value === 'string' ? value : ''),
+    name,
+  )
 
 /**
  * Ref to the Response Cookie Attributes
@@ -115,26 +130,17 @@ export const CookieRef = (name: string) =>
  * @paramType TCookieAttributes
  */
 export const CookieAttrsRef = (name: string) =>
-  Resolve((metas, level) => {
-    const response = useResponse()
-    const getAttrs = (): TCookieAttributes => response.getCookie(name)?.attrs ?? {}
-    const setAttrs = (v: TCookieAttributes) => {
-      const existing = response.getCookie(name)
-      response.setCookie(name, existing?.value ?? '', v)
-    }
-    if (level === 'PARAM') {
-      return createRef(getAttrs, setAttrs)
-    }
-    if (level === 'PROP' && metas.instance && metas.key) {
-      const initialValue = metas.instance[metas.key as keyof typeof metas.instance]
-      Object.defineProperty(metas.instance, metas.key, {
-        get: getAttrs,
-        set: setAttrs,
-        configurable: true,
-      })
-      return typeof initialValue === 'object' ? initialValue : {}
-    }
-  }, name)
+  resolveRef<TCookieAttributes>(
+    () => {
+      const response = useResponse()
+      return [
+        () => response.getCookie(name)?.attrs ?? {},
+        (v) => void response.setCookie(name, response.getCookie(name)?.value ?? '', v),
+      ]
+    },
+    (value) => (typeof value === 'object' ? (value as TCookieAttributes) : {}),
+    name,
+  )
 
 /**
  * Parse Authorisation Header

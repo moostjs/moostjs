@@ -1,29 +1,56 @@
 import type { TCookieAttributesInput } from '@wooksjs/event-http'
-import { useResponse } from '@wooksjs/event-http'
+import { getDefaultHttpStatus, HttpError, useRequest, useResponse } from '@wooksjs/event-http'
+import type { EventContext } from '@wooksjs/event-core'
 import type { TInterceptorDef } from 'moost'
 import { Intercept, TInterceptorPriority } from 'moost'
 
 import { forHttpEvents } from './http-only'
+
+/** The status the response is sent with when the handler chain ends with `value`. */
+function sentStatus(ctx: EventContext, value: unknown): number {
+  if (value instanceof Error) {
+    return value instanceof HttpError ? value.body.statusCode : 500
+  }
+  const response = useResponse(ctx)
+  if (response.status) {
+    return response.status
+  }
+  const body = value ?? response.body
+  return body instanceof globalThis.Response
+    ? body.status
+    : getDefaultHttpStatus(
+        useRequest(ctx).method,
+        body !== undefined && body !== null && body !== '',
+      )
+}
 
 const setHeaderInterceptor = (
   name: string,
   value: string,
   opts?: { force?: boolean; status?: number; when?: 'always' | 'error' | 'ok' },
 ): TInterceptorDef => {
-  const cb = forHttpEvents((ctx) => {
+  const cb = forHttpEvents((ctx, result) => {
     const response = useResponse(ctx)
     if (
       (!response.getHeader(name) || opts?.force) &&
-      (!opts?.status || opts.status === response.status)
+      (!opts?.status || opts.status === sentStatus(ctx, result))
     ) {
       response.setHeader(name, value)
     }
   })
-  const def: TInterceptorDef = { priority: TInterceptorPriority.AFTER_ALL }
-  if (opts?.when !== 'error') {
+  // a status alone selects the responses, successful or not
+  const when = opts?.when ?? (opts?.status ? 'always' : 'ok')
+  const def: TInterceptorDef = {
+    // hooks run in reverse: the first interceptor sees the final status, a guard's 401 included
+    priority:
+      opts?.status && when === 'always'
+        ? TInterceptorPriority.BEFORE_ALL
+        : TInterceptorPriority.AFTER_ALL,
+  }
+  if (when !== 'error') {
     def.after = cb
   }
-  if (opts?.when === 'always' || opts?.when === 'error') {
+  if (when !== 'ok') {
     def.error = cb
   }
   return def
@@ -54,8 +81,8 @@ const setHeaderInterceptor = (
  * @Controller()
  * export class ExampleController {
  *   @Get('test')
- *   // setting header only if status = 400
- *   @SetHeader('content-type', 'text/plain', { status: 400 })
+ *   // setting header only if the response is sent with status 400, a thrown error included
+ *   @SetHeader('x-hint', 'see /docs', { status: 400 })
  *   testHandler() {
  *     return '...'
  *   }
@@ -64,10 +91,11 @@ const setHeaderInterceptor = (
  *
  * @param name  name of header
  * @param value value for header
- * @param options options { status?: number, force?: boolean }
+ * @param options options { status?: number, force?: boolean, when?: 'ok' | 'error' | 'always' };
+ *   `when` defaults to `'ok'` (successful responses), with `status` to `'always'`
  */
 export function SetHeader(...args: Parameters<typeof setHeaderInterceptor>) {
-  return Intercept(setHeaderInterceptor(...args))
+  return Intercept(setHeaderInterceptor(...args), undefined, 'SetHeader')
 }
 
 const setCookieInterceptor = (
@@ -106,13 +134,10 @@ const setCookieInterceptor = (
  * @param attrs cookie attributes
  */
 export function SetCookie(...args: Parameters<typeof setCookieInterceptor>) {
-  return Intercept(setCookieInterceptor(...args))
+  return Intercept(setCookieInterceptor(...args), undefined, 'SetCookie')
 }
 
-const setStatusInterceptor = (
-  code: number,
-  opts?: { force?: boolean },
-): TInterceptorDef => ({
+const setStatusInterceptor = (code: number, opts?: { force?: boolean }): TInterceptorDef => ({
   after: forHttpEvents((ctx) => {
     const response = useResponse(ctx)
     if (!response.status || opts?.force) {
@@ -142,5 +167,5 @@ const setStatusInterceptor = (
  * @param opts optional { force?: boolean }
  */
 export function SetStatus(...args: Parameters<typeof setStatusInterceptor>) {
-  return Intercept(setStatusInterceptor(...args))
+  return Intercept(setStatusInterceptor(...args), undefined, 'SetStatus')
 }
