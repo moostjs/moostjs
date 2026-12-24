@@ -1,3 +1,13 @@
+## [0.7.33](https://github.com/moostjs/moostjs/compare/v0.7.32...v0.7.33) (2026-12-24)
+
+
+### Bug Fixes
+
+* **event-cli:** errors of an async onUnknownCommand reach onError; wooks 0.8.26 ([8cadea2](https://github.com/moostjs/moostjs/commit/8cadea2f0ad66370612ee203051c23447305fe0a))
+* hot reload without type module, one scope per connection, clear error for an early Server injection ([f11ecb2](https://github.com/moostjs/moostjs/commit/f11ecb2cabf2ff7dd7cbb222098d1a46e146b09b))
+
+
+
 ## [0.7.32](https://github.com/moostjs/moostjs/compare/v0.7.31...v0.7.32) (2026-12-24)
 
 
