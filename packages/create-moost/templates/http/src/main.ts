@@ -32,16 +32,16 @@ app.adapter(new MoostWf());
 
 // Register application controllers
 //=IF (wf && ws)
-app.registerControllers(AppController, WsController, WfController).init();
+await app.registerControllers(AppController, WsController, WfController).init();
 //=END IF
 //=IF (wf && !ws)
-app.registerControllers(AppController, WfController).init();
+await app.registerControllers(AppController, WfController).init();
 //=END IF
 //=IF (!wf && ws)
-app.registerControllers(AppController, WsController).init();
+await app.registerControllers(AppController, WsController).init();
 //=END IF
 //=IF (!wf && !ws)
-app.registerControllers(AppController).init();
+await app.registerControllers(AppController).init();
 //=END IF
 
 // Start listening on port 3000 (after the adapters above: a WebSocket adapter shares this server)

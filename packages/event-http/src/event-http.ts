@@ -444,12 +444,23 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
     }
   }
 
+  private requireServer(): HttpServer {
+    const server = this.httpApp.getServer()
+    if (!server) {
+      throw new Error(
+        'The HTTP server does not exist yet: a class that injects `Server` can only be created ' +
+          'after `listen()` or `attachServer()`. Inject `WooksHttp` and call `getServer()` when you need it.',
+      )
+    }
+    return server as HttpServer
+  }
+
   getProvideRegistry() {
     return createProvideRegistry(
       [WooksHttp, () => this.getHttpApp()],
       ['WooksHttp', () => this.getHttpApp()],
-      [HttpServer, () => this.getHttpApp().getServer() as unknown as HttpServer],
-      [HttpsServer, () => this.getHttpApp().getServer() as unknown as HttpsServer],
+      [HttpServer, () => this.requireServer()],
+      [HttpsServer, () => this.requireServer()],
     )
   }
 

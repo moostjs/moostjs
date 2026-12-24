@@ -194,37 +194,41 @@ describe('a guard replying with an Error refuses a WebSocket event', () => {
     expect(ran).toEqual([])
   })
 
-  it.each(Object.entries(guards))('%s on @Upgrade: the socket is closed', async (_n, guard) => {
-    const ran: string[] = []
+  it.each(Object.entries(guards))(
+    '%s on @Upgrade: the client gets the status',
+    async (_n, guard) => {
+      const ran: string[] = []
 
-    @Controller()
-    class Ctrl {
-      @Upgrade('ws')
-      @Intercept(guard)
-      upgrade() {
-        ran.push('upgrade')
+      @Controller()
+      class Ctrl {
+        @Upgrade('ws')
+        @Intercept(guard)
+        upgrade() {
+          ran.push('upgrade')
+        }
       }
-    }
 
-    const port = await boot(Ctrl)
-    const socket = net.connect(port, '127.0.0.1')
-    let received = ''
-    socket.on('data', (chunk) => (received += String(chunk)))
-    socket.on('error', noop)
-    const closed = new Promise((resolve) => socket.on('close', () => resolve('closed')))
-    socket.write(
-      'GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
-        'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n',
-    )
-    const outcome = await Promise.race([
-      closed,
-      new Promise((resolve) => setTimeout(() => resolve('still open'), 1000)),
-    ])
-    socket.destroy()
-    expect(outcome).toBe('closed')
-    expect(received).toBe('')
-    expect(ran).toEqual([])
-  })
+      const port = await boot(Ctrl)
+      const socket = net.connect(port, '127.0.0.1')
+      let received = ''
+      socket.on('data', (chunk) => (received += String(chunk)))
+      socket.on('error', noop)
+      const closed = new Promise((resolve) => socket.on('close', () => resolve('closed')))
+      socket.write(
+        'GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
+          'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n',
+      )
+      const outcome = await Promise.race([
+        closed,
+        new Promise((resolve) => setTimeout(() => resolve('still open'), 1000)),
+      ])
+      socket.destroy()
+      expect(outcome).toBe('closed')
+      expect(received).toMatch(/^HTTP\/1\.1 401 Unauthorized\r\n/u)
+      expect(received).not.toContain('no entry')
+      expect(ran).toEqual([])
+    },
+  )
 })
 
 describe('MoostWs lifecycle', () => {

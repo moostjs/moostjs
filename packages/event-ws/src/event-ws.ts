@@ -2,7 +2,14 @@ import { createProvideRegistry } from '@prostojs/infact'
 import type { TWooksWsOptions } from '@wooksjs/event-ws'
 import { createWsApp, WooksWs } from '@wooksjs/event-ws'
 import type { Moost, TConsoleBase, TMoostAdapter, TMoostAdapterOptions, TMoostHandler } from 'moost'
-import { answeredPath, claimWooks, defineMoostEventHandler, MOOST_ADAPTER_BRAND } from 'moost'
+import {
+  answeredPath,
+  claimWooks,
+  defineMoostEventHandler,
+  getMoostInfact,
+  MOOST_ADAPTER_BRAND,
+  useScopeId,
+} from 'moost'
 
 /** Handler metadata for routed WebSocket message events. */
 export interface TWsMessageHandlerMeta {
@@ -73,6 +80,8 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
   public readonly name = 'ws'
 
   protected wsApp: WooksWs
+
+  private hasDisconnectHandler = false
 
   /** Neither a `WooksWs` nor an HTTP app was passed in: standalone on the global Wooks. */
   private readonly createdApp: boolean
@@ -201,7 +210,7 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
     opts: TMoostAdapterOptions<TWsHandlerMeta, T>,
     handler: TMoostHandler<TWsHandlerMeta>,
   ) {
-    const fn = defineMoostEventHandler({
+    const connect = defineMoostEventHandler({
       loggerTitle: LOGGER_TITLE,
       getIterceptorHandler: opts.getIterceptorHandler,
       getControllerInstance: opts.getInstance,
@@ -210,9 +219,31 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
       targetPath: '__ws_connect__',
       handlerType: 'WS_CONNECT',
       throwErrorResponse: true,
+      // the @Disconnect handler runs in the same scope and releases it when it ends
+      manualUnscope: true,
+      hooks: {
+        init: ({ unscope }) => {
+          if (!this.hasDisconnectHandler) {
+            unscope()
+          }
+        },
+      },
     })
 
-    this.wsApp.onConnect(fn)
+    this.wsApp.onConnect(() => {
+      const scopeId = useScopeId()
+      // a refused connection has no disconnect event
+      const refuse = (error: unknown): never => {
+        getMoostInfact().unregisterScope(scopeId)
+        throw error
+      }
+      try {
+        const result = connect()
+        return result instanceof Promise ? result.catch(refuse) : result
+      } catch (error) {
+        return refuse(error)
+      }
+    })
 
     opts.logHandler(`${__DYE_CYAN__}(ws:connect)`)
     opts.register(handler, '__ws_connect__', [])
@@ -234,6 +265,7 @@ export class MoostWs implements TMoostAdapter<TWsHandlerMeta> {
     })
 
     this.wsApp.onDisconnect(fn)
+    this.hasDisconnectHandler = true
 
     opts.logHandler(`${__DYE_CYAN__}(ws:disconnect)`)
     opts.register(handler, '__ws_disconnect__', [])
