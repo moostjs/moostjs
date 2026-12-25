@@ -1,3 +1,13 @@
+## [0.7.37](https://github.com/moostjs/moostjs/compare/v0.7.36...v0.7.37) (2026-12-25)
+
+
+### Bug Fixes
+
+* **event-http:** @SetHeader wins over defaultHeaders, not over what the app has set ([f3d51be](https://github.com/moostjs/moostjs/commit/f3d51be0e0325b9427ae1901f6e7e94e4e6e876c))
+* **moost:** a decorated override keeps the parameters and types of its base, so pipes still validate them ([84b738a](https://github.com/moostjs/moostjs/commit/84b738ac4740acf265516c2ab68b9795a0db7aac))
+
+
+
 ## [0.7.36](https://github.com/moostjs/moostjs/compare/v0.7.35...v0.7.36) (2026-12-25)
 
 
