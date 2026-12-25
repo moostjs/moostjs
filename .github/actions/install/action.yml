@@ -1,0 +1,29 @@
+name: install
+description: Node, pnpm and the packages; with `built`, also what the job `build` made.
+inputs:
+  built:
+    description: Whether to unpack the files of the job `build`.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10.34.10
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 26
+        # not the older 26 that the machine brings
+        check-latest: true
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - uses: actions/download-artifact@v4
+      if: inputs.built == 'true'
+      with:
+        name: built
+        path: /tmp/built
+    # -m: files newer than the sources, as after a build
+    - run: tar -xmzf /tmp/built/built.tgz
+      if: inputs.built == 'true'
+      shell: bash

@@ -1,0 +1,60 @@
+# All checks of the repository. Push a branch `ci/<name>` to test work before its release.
+name: check
+
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+      - run: pnpm build
+      # The build stops at a type error without naming it.
+      - run: pnpm exec tsc --noEmit
+        if: failure()
+      # The other jobs need what the build made.
+      - run: git ls-files --others --ignored --exclude-standard | grep -v node_modules/ | tar -czf /tmp/built.tgz -T -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built
+          path: /tmp/built.tgz
+          retention-days: 2
+
+  check:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # `may-fail`: `main` fails it today. Remove the line once that is fixed.
+    continue-on-error: ${{ matrix.may-fail == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: unit tests
+            run: pnpm test
+          - name: lint
+            run: pnpm lint
+          - name: format
+            run: pnpm format:check
+            may-fail: true
+          - name: docs
+            run: pnpm docs-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        with:
+          built: true
+      - run: ${{ matrix.run }}
