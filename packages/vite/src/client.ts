@@ -227,7 +227,9 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
       const { ok } = await requestBuildFile(url)
       if (ok && !stopped) {
         await refetchLinkedFiles()
-        reloadPage()
+        if (!stopped) {
+          reloadPage()
+        }
       }
     } catch {
       // the server is away: a reload would replace the page with the browser's error page
