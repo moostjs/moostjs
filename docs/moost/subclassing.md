@@ -104,6 +104,17 @@ export class CustomersController extends ReadController {
 - **Interceptors, guards and pipes add up.** Those of the base class run too, before those of the subclass with the same priority.
 - **A route replaces the route of the base.** `find()` answers only `by-id/:id`.
 - **An argument without decorators keeps those of the base**, like `id` above. With decorators of its own, it uses only those.
+- **Its type counts too**, because [validation](/validation/) goes by it. If the override gives a class or `string`, `number` and so on, that one counts. For `any`, an interface, a union or an array, the type of the base stays, and so does the validation.
+- **An override with fewer arguments gets only those.**
+
+To pass on all arguments, take them as `...args`. Decorators and types all come from the base:
+
+```ts
+@audit
+find(...args: Parameters<ReadController['find']>) {
+  return super.find(...args)
+}
+```
 
 To change one method completely, put `@Inherit(false)` on it. It then has only its own decorators, and without a route decorator it has no route. Interceptors on the **class** still run for it.
 

@@ -78,16 +78,50 @@ export interface TInterceptorData {
   name: string
 }
 
+type TParam = TMoostMetadata['params'][number]
+
 /**
  * A param entry is "bare" when it carries nothing but the design-time type
  * (auto-captured from `design:paramtypes` the moment any decorator touches the
  * method). Bare entries mean the override declared no param decorators of its
  * own, so the parent's param metadata (resolvers, pipes, …) should survive.
  */
-function isBareParam(param?: TMoostMetadata['params'][number]) {
+function isBareParam(param?: TParam) {
   return (
     !param || Object.entries(param).every(([key, value]) => key === 'type' || value === undefined)
   )
+}
+
+/**
+ * What compilers emit where the source names no class: `any`, an interface, a union, an
+ * `import type`, `...args` (`Object` by tsc, `Array` by swc and oxc), a circular import (nothing).
+ */
+const UNNAMED_TYPES = new Set<unknown>([undefined, Object, Array])
+
+/**
+ * The params of a method that overrides an inherited one. A param without decorators of its own is
+ * the inherited one, and has a type of its own only if that names a class: pipes validate by the
+ * type, so a guard added to `create(...args)` must not switch the validation off.
+ *
+ * `declared` is the `length` of the function. Where the own list is not as long, it does not name
+ * every param (`...args`, or a param with a default, which looks the same), and the inherited ones
+ * behind it stay. An override that declares fewer params keeps only those.
+ */
+function mergeParams(inherited: TParam[], own: TParam[], declared: number): TParam[] {
+  const merged = Array.from(own, (param: TParam | undefined, i) => {
+    const base = inherited[i]
+    const bare = isBareParam(param)
+    if (!base || !(bare || (param as TMoostMetadata).inherit)) {
+      return param as TParam
+    }
+    const ownType = param?.type
+    const type = UNNAMED_TYPES.has(ownType) ? base.type : ownType
+    return { ...base, ...(bare ? undefined : param), type }
+  })
+  if (declared !== own.length && isBareParam(own.at(-1))) {
+    merged.push(...inherited.slice(own.length))
+  }
+  return merged
 }
 
 /**
@@ -96,9 +130,10 @@ function isBareParam(param?: TMoostMetadata['params'][number]) {
  * subclass's own) instead of following the shallow own-wins merge — a subclass
  * adding a guard must not silently drop the base's error mapping or guard.
  * `authTransports` is written by `@Authenticate` (event-http) next to its
- * interceptor entry and has to travel with it. Route `handlers`, params,
+ * interceptor entry and has to travel with it. Route `handlers`,
  * `importController` (re-mounting would duplicate routes) and documentation
- * lists (swagger tags/security, …) keep own-wins semantics.
+ * lists (swagger tags/security, …) keep own-wins semantics; the params of a
+ * method merge one by one (`mergeParams`).
  */
 const ACCUMULATED_KEYS = [
   'interceptors',
@@ -184,6 +219,13 @@ class MoostMate extends Mate<TMoostMetadata, TMoostMetadata> {
           meta[key] = accumulate(inheritedList, ownList)
         }
       }
+      const ownParams = own.params as TParam[] | undefined
+      const inheritedParams = inherited?.params as TParam[] | undefined
+      if (typeof propKey === 'string' && ownParams && inheritedParams) {
+        const fn = Object.getOwnPropertyDescriptor(ctor.prototype, propKey)?.value as unknown
+        const declared = typeof fn === 'function' ? fn.length : ownParams.length
+        meta.params = mergeParams(inheritedParams, ownParams, declared)
+      }
     }
     return result
   }
@@ -194,11 +236,11 @@ const moostMate = new MoostMate(METADATA_WORKSPACE, {
   readReturnType: true,
   collectPropKeys: true,
   // Returning true makes Mate merge parent meta shallowly, own keys winning
-  // (except `ACCUMULATED_KEYS`, which `MoostMate.read` concatenates) —
+  // (except `ACCUMULATED_KEYS` and params, which `MoostMate.read` merges) —
   // so under class-level `@Inherit()` a decorated override keeps the parent's
   // route/guard metadata instead of silently dropping it (see the `Inherit`
-  // decorator docs for the user-facing semantics). PARAM is evaluated per-index
-  // only after PROP inheritance applied.
+  // decorator docs for the user-facing semantics). Never for PARAM: Mate goes by
+  // the own list, lets its types win and writes the result into the own metadata.
   inherit(classMeta, targetMeta, level) {
     if (targetMeta?.inherit === false) {
       return false
@@ -209,7 +251,7 @@ const moostMate = new MoostMate(METADATA_WORKSPACE, {
     if (level === 'PROP') {
       return !!targetMeta?.inherit || !!classMeta?.inherit
     }
-    return !!targetMeta?.inherit || isBareParam(targetMeta as TMoostMetadata['params'][number])
+    return false
   },
 })
 
