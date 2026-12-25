@@ -58,6 +58,8 @@ export interface TMoostParamsMetadata extends TCommonMetaFields, TCommonMoostMet
   paramSource?: string
   paramName?: string
   fromScope?: string | symbol // for infact scope
+  /** The decorator that resolves the parameter has checked the value: a validation pipe leaves it alone. */
+  validated?: boolean
 }
 
 /** DI scope for injectable classes: per-event or application-wide singleton. */

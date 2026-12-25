@@ -49,7 +49,7 @@ Decorators run through `getMoostMate()` — singleton `Mate` in the `'moost'` wo
 | `moostDispose` | `@MoostDispose` | dispose-hook discovery (read from live instances at dispose time, not at bind) |
 | `params` | param decorators (sparse array, index = param position) | argument/constructor resolution |
 
-**Param-only fields live on `TMoostParamsMetadata`**, accessed via `meta.params[index]` (NOT on class/method meta): `inject` (`@Inject`), `fromScope` (`@InjectFromScope`), `circular` (`@Circular`), `paramSource`/`paramName` (set by `@Param` to `'ROUTE'`; HTTP decorators set `'QUERY'`/`'QUERY_ITEM'`/`'BODY'`).
+**Param-only fields live on `TMoostParamsMetadata`**, accessed via `meta.params[index]` (NOT on class/method meta): `inject` (`@Inject`), `fromScope` (`@InjectFromScope`), `circular` (`@Circular`), `validated` (set by a decorator that checks the value itself; validation pipes skip it), `paramSource`/`paramName` (set by `@Param` to `'ROUTE'`; HTTP decorators set `'QUERY'`/`'QUERY_ITEM'`/`'BODY'`).
 
 `getMoostMate()` is typed with class/prop/param extensions: `getMoostMate<ClassExt, PropExt, ParamExt>()`.
 

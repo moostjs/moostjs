@@ -65,6 +65,7 @@ A pipe is called as `(value, metas, level)`:
 | `targetMeta.type` | its class: `Number`, `String`, your own | same | same |
 | `targetMeta.paramSource` | where it came from: `'ROUTE'`, `'QUERY'`, `'QUERY_ITEM'`, `'BODY'` | same | same |
 | `targetMeta.paramName` | the name in `@Param('id')`: `'id'` | same | same |
+| `targetMeta.validated` | `true` when its decorator has checked the value already: a pipe that validates leaves it alone | same | same |
 | `classMeta` | metadata of the controller | metadata of the class | metadata of the class |
 | `methodMeta` | metadata of the handler | – | – |
 | `type` | the controller class | the class | the class |
