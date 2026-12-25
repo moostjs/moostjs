@@ -4,6 +4,7 @@ import type { EventContext } from '@wooksjs/event-core'
 import type { TInterceptorDef } from 'moost'
 import { Intercept, TInterceptorPriority } from 'moost'
 
+import { setUnlessSet } from '../default-headers'
 import { forHttpEvents } from './http-only'
 
 /** The status the response is sent with when the handler chain ends with `value`. */
@@ -30,12 +31,13 @@ const setHeaderInterceptor = (
   opts?: { force?: boolean; status?: number; when?: 'always' | 'error' | 'ok' },
 ): TInterceptorDef => {
   const cb = forHttpEvents((ctx, result) => {
-    const response = useResponse(ctx)
-    if (
-      (!response.getHeader(name) || opts?.force) &&
-      (!opts?.status || opts.status === sentStatus(ctx, result))
-    ) {
-      response.setHeader(name, value)
+    if (opts?.status && opts.status !== sentStatus(ctx, result)) {
+      return
+    }
+    if (opts?.force) {
+      useResponse(ctx).setHeader(name, value)
+    } else {
+      setUnlessSet(ctx, name, value)
     }
   })
   // a status alone selects the responses, successful or not
@@ -58,6 +60,9 @@ const setHeaderInterceptor = (
 
 /**
  * Set Header for Request Handler
+ *
+ * Replaces the same header of the app's `defaultHeaders`. A header that the handler or an
+ * interceptor has set stays, unless you pass `force`.
  *
  * ```ts
  * import { Get, SetHeader } from '@moostjs/event-http';

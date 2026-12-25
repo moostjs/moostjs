@@ -34,7 +34,7 @@ create() { return { created: true } }
 @SetHeader('x-request-id', 'abc',        { when: 'always' })
 ```
 
-Options: `force?: boolean` (by default `@SetHeader` skips headers already present in the response — pass `force: true` to overwrite), `status?: number` (only when the response is sent with this status: the default one, one set by the app, the one of a thrown or returned `HttpError`, 500 for another error), `when?: 'always' | 'error' | 'ok'` (default `'ok'` = success-only; with `status` `'always'`, so `{ status: 400 }` covers a thrown 400).
+Options: `force?: boolean` (by default `@SetHeader` replaces the app's `defaultHeaders` but keeps a header the handler or an interceptor set; `force: true` overwrites that too), `status?: number` (only when the response is sent with this status: the default one, one set by the app, the one of a thrown or returned `HttpError`, 500 for another error), `when?: 'always' | 'error' | 'ok'` (default `'ok'` = success-only; with `status` `'always'`, so `{ status: 400 }` covers a thrown 400).
 
 ### `@SetCookie(name, value, attrs?)`
 
@@ -157,7 +157,7 @@ Conditional requests (automatic, no opt-in): a GET/HEAD `200` with an `ETag` (ha
 
 1. `@SetStatus` registers an `after` hook only — never applied to error responses regardless of `force`. With `force` it overrides any status already set (by the handler via `@StatusRef`/`useResponse()` or by earlier after hooks); without `force` it is a no-op once any status is set.
 2. `@SetCookie` won't overwrite a cookie already set in the response.
-3. `@SetHeader` won't overwrite a header already set (e.g. via `@HeaderRef`) unless `force: true`; default `when` is `'ok'` (success-only) — use `'always'`, `'error'` or a `status` to run on errors. Error responses are never cacheable: `Cache-Control`/`Expires` and representation headers set before the failure are dropped and `Cache-Control: no-store` is sent — a `cache-control` from `@SetHeader(…, { when: 'error' | 'always' })` included. A cacheable error = build it: `useResponse().setStatus(404).setHeader('cache-control', 'public, max-age=60')` + return the body (handler-built responses are untouched).
+3. `@SetHeader` won't overwrite a header the app set (e.g. via `@HeaderRef`) unless `force: true`; it does replace one of `defaultHeaders` (compared by value: a handler setting the default's own value counts as untouched — with a `no-store` default, choose between `no-store` and a cacheable value in the handler, not with the decorator); default `when` is `'ok'` (success-only) — use `'always'`, `'error'` or a `status` to run on errors. Error responses are never cacheable: `Cache-Control`/`Expires` and representation headers set before the failure are dropped and `Cache-Control: no-store` is sent — a `cache-control` from `@SetHeader(…, { when: 'error' | 'always' })` included. A cacheable error = build it: `useResponse().setStatus(404).setHeader('cache-control', 'public, max-age=60')` + return the body (handler-built responses are untouched).
 4. Ref decorators return Proxy objects — mutate `.value`, not a plain field.
 5. `@SetStatus` / `@SetHeader` / `@SetCookie` / `@Compress` / body-limit decorators and `global…` limits act on HTTP events only — CLI / workflow / WS events of a mixed controller (also a workflow started from an HTTP handler with `eventContext`) are skipped, never touching the parent request/response.
 6. Global limit interceptors apply to every HTTP handler.

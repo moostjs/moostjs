@@ -139,9 +139,36 @@ Give a string to change a header, `false` to leave it out.
 - `Strict-Transport-Security` makes browsers refuse plain HTTP for your domain for as long as you say. Turn it on only when the whole site runs on HTTPS.
 - `Cross-Origin-Resource-Policy: same-origin` stops other sites from showing your images and files. Use `cross-origin` if they should.
 - A handler can change one for its own response: `useResponse().setHeader(…)` or `.removeHeader(…)`.
+- [`@SetHeader`](./response#headers) on a handler or a controller also replaces a default. A different value that the handler or an interceptor sets wins over both.
 - `defaultHeaders` is read once, when `MoostHttp` is created.
 
 In an app where Vite also serves pages and files, set the headers for the whole server instead, with the [`headers` option](./vite#response-headers) of the Vite plugin.
+
+### Keep private data out of the browser cache
+
+If most of your answers are private, make `no-store` the default, and allow caching where it is safe:
+
+```ts
+import { Get, MoostHttp, SetHeader } from '@moostjs/event-http'
+import { Controller } from 'moost'
+
+export const http = new MoostHttp({
+  defaultHeaders: { 'cache-control': 'no-store' },
+})
+
+@Controller('countries')
+export class CountriesController {
+  @SetHeader('cache-control', 'public, max-age=3600')
+  @Get('')
+  list() {
+    return ['France', 'Italy']
+  }
+}
+```
+
+`no-cache` is not enough here. When the user goes back to a page with the Back button, Chrome answers the requests that the page makes while it loads from its cache, even with expired data, without asking the server. So it may show the data of the last user after somebody else has signed in. An answer with `no-store` is never kept.
+
+If only some answers of a handler may be cached, set the value in the handler and use no `@SetHeader`: a `no-store` that the handler sets looks like the default, so the decorator would replace it.
 
 ## Next steps
 

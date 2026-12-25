@@ -41,6 +41,8 @@ import {
 import type { ListenOptions } from 'net'
 import { Socket } from 'net'
 
+import { defaultHeadersKey } from './default-headers'
+
 /** Marks the child context of {@link MoostHttp.invoke}. */
 const invocationKey = globalKey<true>('moost-http.invocation')
 
@@ -158,6 +160,16 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
   protected httpApp: WooksHttp
 
   private readonly disposeTimeout: number
+
+  private readonly eventHooks = {
+    init: (opts: { unscope: () => void }) => {
+      const defaultHeaders = this.httpApp['defaultHeaders']
+      if (defaultHeaders) {
+        current().setOwn(defaultHeadersKey, defaultHeaders)
+      }
+      holdScopeUntilResponseCloses.init(opts)
+    },
+  }
 
   /** No `WooksHttp` was passed in: the one created routes through the global Wooks. */
   private readonly createdApp: boolean
@@ -387,7 +399,7 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
       getControllerInstance: () => this.moost,
       callControllerMethod: () => new HttpError(404, 'Resource Not Found'),
       manualUnscope: true,
-      hooks: holdScopeUntilResponseCloses,
+      hooks: this.eventHooks,
       targetPath: '',
       handlerType: '__SYSTEM__',
     })
@@ -498,7 +510,7 @@ export class MoostHttp implements TMoostAdapter<THttpHandlerMeta> {
         manualUnscope: !isUpgrade,
         // nothing answers an upgrade with an Error value: thrown, it closes the socket
         throwErrorResponse: isUpgrade,
-        hooks: isUpgrade ? undefined : holdScopeUntilResponseCloses,
+        hooks: isUpgrade ? undefined : this.eventHooks,
         targetPath: route,
         controllerPrefix: opts.prefix,
         handlerType: handler.type,
