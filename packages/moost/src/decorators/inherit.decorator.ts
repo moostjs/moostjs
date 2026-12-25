@@ -16,7 +16,10 @@ import { getMoostMate } from '../metadata'
  *   and on overridden methods, parent first. The same interceptor/pipe
  *   *reference* on both levels runs once; a factory called on each level runs
  *   twice. A subclass can't remove a base class's class-level interceptors.
- *   Routes, params and `@ImportController` still replace.
+ *   Routes and `@ImportController` still replace.
+ * - Params of an overridden method merge one by one: a param without
+ *   decorators of its own keeps the parent's, and the parent's type unless its
+ *   own names a class. `...args` stands for all params of the parent.
  * - On a method/prop: enables inheritance for just that member.
  * - `@Inherit(false)` on an overridden member opts out of the merge for a
  *   deliberate full replacement (the member keeps only its own metadata).
