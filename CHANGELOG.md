@@ -1,3 +1,12 @@
+## [0.7.36](https://github.com/moostjs/moostjs/compare/v0.7.35...v0.7.36) (2026-12-25)
+
+
+### Features
+
+* **moost:** validated in the metadata of a parameter: its decorator has checked the value ([d934d24](https://github.com/moostjs/moostjs/commit/d934d243ca481bd8dfacdd561d3f29a385476633))
+
+
+
 ## [0.7.35](https://github.com/moostjs/moostjs/compare/v0.7.34...v0.7.35) (2026-12-25)
 
 
