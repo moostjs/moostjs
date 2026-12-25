@@ -1,5 +1,7 @@
 import { Delete, Get, Patch, Post, Query, Url } from '@moostjs/event-http'
 import { useRequest } from '@wooksjs/event-http'
+// (the class `@moostjs/event-http` gets, not the sources: one container for both)
+import { Moost } from 'moost'
 
 import type { TFunction } from '../common-types'
 import type { TOvertakeFn } from '../composables/interceptor.composable'
@@ -15,7 +17,6 @@ import {
   Overtake,
   Provide,
 } from '../decorators'
-import { Moost } from '../..'
 
 @Interceptor()
 export class E2eInterceptor {
