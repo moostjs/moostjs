@@ -1,5 +1,5 @@
 // oxlint-disable max-classes-per-file -- one controller per subject
-import { HttpError } from '@wooksjs/event-http'
+import { createHttpApp, HttpError, useResponse } from '@wooksjs/event-http'
 import {
   clearGlobalWooks,
   Controller,
@@ -246,6 +246,140 @@ describe('@SetHeader() with a status', () => {
     const response = await request('/when/plain')
     expect(response.status).toBe(400)
     expect(response.headers.get('x-plain')).toBeNull()
+  })
+})
+
+const defaults = {
+  'X-Mode': 'default',
+  'x-list': ['a', 'b'],
+  'x-other': 'default',
+  'cache-control': 'no-store',
+}
+
+const setMode = defineBeforeInterceptor(() => {
+  useResponse().setHeader('x-mode', 'interceptor')
+}, TInterceptorPriority.GUARD)
+
+@Controller('defaults')
+class Defaults {
+  @SetHeader('X-MODE', 'decorator')
+  @SetHeader('x-list', 'c')
+  @Get('decorated')
+  decorated() {
+    return 'ok'
+  }
+
+  @SetHeader('x-mode', 'decorator')
+  @Get('handler')
+  handler() {
+    useResponse().setHeader('X-Mode', 'handler')
+    return 'ok'
+  }
+
+  @SetHeader('x-list', 'c')
+  @Get('handler-list')
+  handlerList() {
+    useResponse().setHeader('x-list', ['a', 'b'])
+    return 'ok'
+  }
+
+  @Intercept(setMode)
+  @SetHeader('x-mode', 'decorator')
+  @Get('interceptor')
+  interceptor() {
+    return 'ok'
+  }
+
+  @SetHeader('x-mode', 'decorator')
+  @Get('thrown')
+  thrown() {
+    throw new HttpError(400)
+  }
+
+  @SetHeader('x-mode', 'decorator', { when: 'error' })
+  @Get('thrown-error')
+  thrownError() {
+    throw new HttpError(400)
+  }
+
+  @SetHeader('x-mode', 'decorator', { when: 'error' })
+  @Get('thrown-own')
+  thrownOwn() {
+    useResponse().setHeader('x-mode', 'handler')
+    throw new HttpError(400)
+  }
+
+  @SetHeader('x-mode', 'decorator', { status: 201 })
+  @SetHeader('x-other', 'decorator', { status: 200 })
+  @Get('status')
+  status() {
+    return 'ok'
+  }
+}
+
+@SetHeader('cache-control', 'public, max-age=60')
+@Controller('layered')
+class Layered {
+  @Get('controller')
+  controller() {
+    return 'ok'
+  }
+
+  @SetHeader('cache-control', 'no-store')
+  @Get('method')
+  method() {
+    return 'ok'
+  }
+}
+
+describe('@SetHeader() over the defaultHeaders of the app', () => {
+  const boot = async (httpApp: ConstructorParameters<typeof MoostHttp>[0]) => {
+    clearGlobalWooks()
+    const adapter = new MoostHttp(httpApp)
+    const app = new Moost()
+    app.adapter(adapter)
+    app.registerControllers(Defaults, Layered)
+    await app.init()
+    return async (path: string, name: string) => {
+      const response = await adapter.request(path)
+      return response!.headers.get(name)
+    }
+  }
+  let header: Awaited<ReturnType<typeof boot>>
+  beforeAll(async () => {
+    header = await boot({ defaultHeaders: defaults })
+  })
+
+  it('replaces a default, whatever the casing of the name, for its own response only', async () => {
+    expect(await header('/defaults/decorated', 'x-mode')).toBe('decorator')
+    expect(await header('/defaults/decorated', 'x-list')).toBe('c')
+    expect(await header('/defaults/decorated', 'x-other')).toBe('default')
+    expect(await header('/defaults/thrown', 'x-mode')).toBe('default')
+  })
+
+  it.each([
+    ['handler', 'x-mode', 'handler'],
+    ['handler-list', 'x-list', 'a, b'],
+    ['interceptor', 'x-mode', 'interceptor'],
+    ['thrown-own', 'x-mode', 'handler'],
+  ])('keeps what the app has set: %s', async (path, name, value) => {
+    expect(await header(`/defaults/${path}`, name)).toBe(value)
+  })
+
+  it('replaces a default only when `when` and `status` match', async () => {
+    expect(await header('/defaults/thrown-error', 'x-mode')).toBe('decorator')
+    expect(await header('/defaults/status', 'x-mode')).toBe('default')
+    expect(await header('/defaults/status', 'x-other')).toBe('decorator')
+  })
+
+  it('on a method wins over one on the controller, also with the value of the default', async () => {
+    expect(await header('/layered/controller', 'cache-control')).toBe('public, max-age=60')
+    expect(await header('/layered/method', 'cache-control')).toBe('no-store')
+  })
+
+  it('replaces a default of a WooksHttp passed in', async () => {
+    const own = await boot(createHttpApp({ defaultHeaders: defaults }))
+    expect(await own('/defaults/decorated', 'x-mode')).toBe('decorator')
   })
 })
 

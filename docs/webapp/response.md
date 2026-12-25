@@ -66,7 +66,7 @@ export class ExportsController {
 
 ## Headers
 
-`@SetHeader(name, value, options?)` sets a fixed header, on successful responses only and only if the header is not set yet. The options change that:
+`@SetHeader(name, value, options?)` sets a fixed header, on successful responses only. It replaces a header of the app's [`defaultHeaders`](./headers#security-headers), but not one that the handler or an interceptor has set. The options change that:
 
 | Option | Effect |
 |---|---|
