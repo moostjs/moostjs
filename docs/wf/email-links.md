@@ -102,7 +102,7 @@ async newPassword(
 }
 ```
 
-`Mailer` and `Users` are your own services.
+`Mailer` and `Users` are your own services. If you do not want to write a flow like this yourself, Aooth has it ready: [password recovery](https://aooth.moost.org/moost/recovery), sign-up and [invites](https://aooth.moost.org/moost/invites).
 
 ::: warning A step that sends needs a flag
 Opening the link resumes the run, and a resume runs the waiting step **again**. Without `linkSent`, each click would send another email and the customer would never see the password form.
@@ -143,7 +143,7 @@ Without a front end you can let the link point to the trigger itself. Add `@Get(
 - **Nobody learns who has an account.** An unknown address gets the same answer, and an email without a link.
 - **Opening the link changes nothing.** Mail programs and virus scanners open links to check them. The password changes only when the form is sent.
 
-Limit how often one address and one client can ask for an email, or your server can be used to flood a mailbox.
+Limit how often one address and one client can ask for an email, or your server can be used to flood a mailbox. For the client, a decorator of Aooth does this: [`@RateLimit`](https://aooth.moost.org/moost/rate-limit).
 
 ## The page that waits
 

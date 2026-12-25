@@ -133,6 +133,8 @@ class Server extends Moost {}
 
 `GET /orders/1` and `GET /customers/1` now read different tables. The function may be `async`.
 
+For real tables you do not have to write such a class: Atscript DB has a [controller that serves a table](https://db.atscript.dev/http/), with filters, pages and writes.
+
 ::: warning Always give the prefix
 Moost never takes the prefix from the arguments of the constructor. Without the first argument, both instances would answer the same paths.
 :::

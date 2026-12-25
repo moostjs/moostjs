@@ -53,6 +53,10 @@ console.log(await http.request('/unknown')) // null
 
 `http.fetch(request)` is the same for a ready `Request` object. It also connects Moost to [Bun, Deno and other runtimes](./custom-server#bun-and-deno) that work with `Request` and `Response`.
 
+::: warning `json()` gives the object of the handler
+It is the same object, not a copy, and nothing in it was converted: a `Date` is still a `Date`. Do not change it. For what a real client gets, use `JSON.parse(await response.text())`. More: [The answer](https://wooks.moost.org/webapp/fetch#the-answer) in the Wooks docs.
+:::
+
 ## Headers that `request()` takes over {#header-forwarding}
 
 Called while another request is handled, `request()` and `fetch()` act for the same user. They take over these headers of that request: `authorization`, `cookie`, `accept-language`, `x-forwarded-for`, `x-request-id`. A header that you set yourself wins. Cookies that the inner route sets are added to the response of the outer one.

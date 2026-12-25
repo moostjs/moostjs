@@ -41,7 +41,7 @@ With `Accept-Language: de`, `GET /texts` answers `{"NAME_TAKEN":"Der Name {name}
 - `messages()` contains only the codes whose text differs from the English one. The client must have the English texts itself.
 - `useTranslation()` is `undefined` without `setTranslator()`, or if the event has no language.
 - A registered code needs no fallback in your code: `useTranslate()('NAME_TAKEN', { name })` uses the English text if there is no translation.
-- Libraries for validation and forms can register their messages in the same way. Codes are shared by the whole process, so choose names that nobody else uses.
+- Libraries can register their messages in the same way, as [Atscript UI](https://ui.atscript.dev/guide/i18n-server#give-the-server-its-translations) does for its forms and tables. Codes are shared by the whole process, so choose names that nobody else uses.
 
 ::: warning Only plain placeholders
 Moost gets the templates by asking your translator with `{max}` as the value of `max`. So a text for a registered code cannot choose a plural form or format a number. Write only simple placeholders: `{max}` in a map, <code v-pre>{{max}}</code> in i18next.

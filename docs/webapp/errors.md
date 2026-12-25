@@ -43,7 +43,7 @@ You can throw it anywhere: in a handler, a service, a guard, a pipe. Returning i
 
 With a [translator](/moost/i18n), the message is translated by its `code` into the language of the request.
 
-The body is JSON. A client that asks for `text/html`, such as a browser, gets a page, and one that asks for `text/plain` gets text.
+The body is JSON. A client that asks for `text/html`, such as a browser, gets a page, and one that asks for `text/plain` gets text. The rules, and how to change the page, are in the [Wooks guide](https://wooks.moost.org/webapp/errors#content-negotiation).
 
 ## Unexpected errors
 

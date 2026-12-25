@@ -71,7 +71,7 @@ For a list, `[tags ?? []].flat()` gives an array in all three cases: no tag, one
 
 ## Check the input
 
-`--port abc` reaches your handler as a string, whatever the type says. You can check it by hand and throw an error, or describe the values in an [Atscript](https://atscript.dev) file:
+`--port abc` reaches your handler as a string, whatever the type says. You can check it by hand and throw an error, or describe the values in an [Atscript](https://atscript.dev/packages/typescript/what) file:
 
 ```atscript
 // src/types.as

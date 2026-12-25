@@ -2,7 +2,7 @@
 
 An authentication guard takes the credentials out of the request, checks them, and remembers who the user is. Your handlers and services then ask for the user.
 
-This page builds that in three steps. You need the finished thing instead, with sign-in, sessions, passwords, second factor, roles? See [Aooth](https://aooth.moost.org): it is built on the guards shown here.
+This page builds that in three steps. You need the finished thing instead, with sign-in, sessions, passwords, second factor, roles? [Aooth](https://aooth.moost.org/moost/) brings its own [guard](https://aooth.moost.org/moost/auth-guard) for all of that, and you do not need this page.
 
 ## 1. Check the token, remember the user
 
@@ -48,7 +48,7 @@ export function useUser(): User {
 export const CurrentUser = () => Resolve(() => useUser(), 'user')
 ```
 
-`current()` is the request that is being handled. Each request has its own values, so two users at the same time do not mix. `key<User>('app.user')` is the typed name of one such value.
+`current()` is the request that is being handled. Each request has its own values, so two users at the same time do not mix. `key<User>('app.user')` is the typed name of one such value. More about them: [Keep a value that changes](https://wooks.moost.org/wooks/custom-composables#keep-a-value-that-changes) in the Wooks docs.
 
 ## 2. Protect routes
 

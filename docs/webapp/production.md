@@ -130,4 +130,4 @@ http.getHttpApp().getServer()!.keepAliveTimeout = 65_000
 - [Body limits](./security)
 - [Compression](./compression), in the app or in the proxy
 - [Logging](/moost/logging) and [OpenTelemetry](/otel/)
-- Several instances: what you keep in the memory of one process, the others do not see. Put sessions and caches in a shared store.
+- Several instances: what you keep in the memory of one process, the others do not see. Put sessions and caches in a shared store. Aooth has [stores for its sessions](https://aooth.moost.org/auth/stores).

@@ -42,6 +42,8 @@ http.listen(3000)
 
 If the method throws, `init()` fails with the same error. In this example the process then ends, and the server never listens. That is what you want for wrong settings: you see it at once, not at the first request.
 
+If you use Atscript DB, the start is also the time to bring the tables up to date with your models: see [Sync When the App Starts](https://db.atscript.dev/sync/at-startup).
+
 ## The order of the start
 
 1. Moost creates the singleton controllers, with everything they ask for, and registers their handlers.

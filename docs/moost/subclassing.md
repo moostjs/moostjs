@@ -44,6 +44,8 @@ export class OrdersController extends ReadController {}
 
 `@Inherit()` works in the same way for services, and for [interceptor classes](/moost/interceptors#interceptors-as-classes), which then keep their priority and their hooks. It belongs on the subclass, never on the base class.
 
+`@Injectable()` is not inherited by itself either: a service that extends another one needs `@Inherit()`, which keeps the scope of the base, or an `@Injectable()` of its own. Without both, Moost cannot create it: `Class is not Injectable and not Optional`.
+
 ## The route-drop trap
 
 ::: warning Without `@Inherit()`, the routes of the base class are gone

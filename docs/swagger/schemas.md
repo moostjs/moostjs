@@ -4,7 +4,7 @@ A schema tells which fields a body or an answer has. This page shows how to get 
 
 ## Use Atscript types
 
-An [Atscript](https://atscript.dev) file describes a type once: for TypeScript, for [validation](/validation/) and for Swagger. If you have not used it yet, follow the [setup steps](/validation/#set-it-up) first. Then turn schemas on in the config file. They are off by default:
+An [Atscript](https://atscript.dev/packages/typescript/what) file describes a type once: for TypeScript, for [validation](/validation/) and for Swagger. If you have not used it yet, follow the [setup steps](/validation/#set-it-up) first. Then turn schemas on in the config file. They are off by default:
 
 ```ts
 // atscript.config.ts
