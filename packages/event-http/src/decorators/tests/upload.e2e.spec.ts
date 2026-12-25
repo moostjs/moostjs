@@ -91,7 +91,7 @@ beforeAll(async () => {
   http = new MoostHttp()
   app.adapter(http)
   app.registerControllers(UploadController)
-  await http.listen(0)
+  await http.listen(0, '127.0.0.1')
   await app.init()
   server = http.getHttpApp().getServer() as Server
   port = (server.address() as AddressInfo).port
@@ -104,7 +104,7 @@ afterAll(async () => {
 })
 
 async function post(path: string, body: BodyInit, headers?: Record<string, string>) {
-  const res = await fetch(`http://localhost:${port}/${path}`, { method: 'POST', body, headers })
+  const res = await fetch(`http://127.0.0.1:${port}/${path}`, { method: 'POST', body, headers })
   return { status: res.status, json: (await res.json()) as Record<string, unknown> }
 }
 

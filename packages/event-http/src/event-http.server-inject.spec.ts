@@ -46,9 +46,9 @@ it('`Server` is the listening server when the class is created later', async () 
     }
   }
   const app = createApp(PerRequest)
-  await http.listen(0)
+  await http.listen(0, '127.0.0.1')
   await app.init()
   const { port } = http.getHttpApp().getServer()!.address() as { port: number }
-  const response = await fetch(`http://localhost:${port}/port`)
+  const response = await fetch(`http://127.0.0.1:${port}/port`)
   expect(await response.json()).toBe(port)
 })
