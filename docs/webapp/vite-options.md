@@ -31,7 +31,7 @@ With `middleware: true` these have no effect: use the settings of Vite.
 | `host` | `'localhost'` | address of the dev server. `server.host` wins |
 | `outDir` | `'dist'` | folder of the build. `build.outDir` wins |
 | `format` | `'esm'` | `'esm'` or `'cjs'`. For `'cjs'`, your `package.json` must not have `"type": "module"`, and `main.ts` cannot use `await` outside of a function |
-| `externals` | `true` | leave Node.js modules and the packages in `dependencies` out of the build. An object chooses: `{ node, workspace }`, both `false` by default; `workspace` stands for packages with `workspace:` as their version. `false`: see [One file](./bundling#one-file) |
+| `externals` | `true` | leave Node.js modules and the packages in `dependencies` out of the build. An object chooses: `{ node, workspace }`, both `false` by default; `workspace` stands for packages with `workspace:` as their version. Packages in `ssr.noExternal` are bundled all the same, see [One file](./bundling#one-file) |
 
 ### Next to a front end
 

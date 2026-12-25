@@ -1,7 +1,16 @@
 import type { Plugin } from 'vite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { moostVite } from '../src/moost-vite'
+
+// the package.json of the app, which the plugin reads from the working directory
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>()
+  const pkg = JSON.stringify({ dependencies: { '@acme/models': '1.0.0', moost: '1.0.0' } })
+  const readFileSync = (file: string, ...rest: []) =>
+    file === 'package.json' ? pkg : fs.readFileSync(file, ...rest)
+  return { ...fs, readFileSync }
+})
 
 /** The `build` config the backend-mode `vite build` resolves. */
 function backendBuild(userConfig: Record<string, unknown> = {}): Record<string, unknown> {
@@ -18,5 +27,35 @@ describe('backend mode — build target', () => {
   it('keeps an explicit build.target', () => {
     expect(backendBuild({ build: { target: 'node26' } }).target).toBe('node26')
     expect(backendBuild({ build: { target: false } }).target).toBe(false)
+  })
+})
+
+describe('backend mode — what stays out of the bundle', () => {
+  const external = (ssr?: Record<string, unknown>) => {
+    const { external: list } = backendBuild({ ssr }).rollupOptions as { external: RegExp[] }
+    return (id: string) => list.some((re) => re.test(id))
+  }
+  const [first, second] = ['@acme/models', 'moost']
+  const deps = [first, second]
+
+  it('is every dependency and what Node has', () => {
+    const isExternal = external()
+    expect([...deps, `${first}/sub`, 'node:fs', 'fs'].every((id) => isExternal(id))).toBe(true)
+  })
+
+  it.each([
+    ['a name', (name: string) => name],
+    ['a pattern', (name: string) => [new RegExp(`^${name}$`)]],
+  ])('bundles a package named in `ssr.noExternal` (%s)', (_, noExternal) => {
+    const isExternal = external({ noExternal: noExternal(first) })
+    expect(isExternal(first)).toBe(false)
+    expect(isExternal(`${first}/model.as`)).toBe(false)
+    expect(isExternal(second)).toBe(true)
+  })
+
+  it('bundles every package with `ssr.noExternal: true`, but not what Node has', () => {
+    const isExternal = external({ noExternal: true })
+    expect(deps.some((id) => isExternal(id))).toBe(false)
+    expect(isExternal('node:fs')).toBe(true)
   })
 })

@@ -9,7 +9,7 @@ import type {
   UserConfig,
   ViteDevServer,
 } from 'vite'
-import { createServerModuleRunner } from 'vite'
+import { createFilter, createServerModuleRunner } from 'vite'
 import MagicString from 'magic-string'
 
 import {
@@ -121,9 +121,9 @@ export interface TMoostViteDevOptions {
    * Configuration for defining external dependencies during the build process.
    *
    * This helps in excluding certain modules from the bundled output, reducing the bundle size and
-   * allowing them to be resolved at runtime instead. `false` alone does not bundle the
-   * dependencies: Vite keeps them external in a server build, unless you set
-   * `ssr: { noExternal: true }` too.
+   * allowing them to be resolved at runtime instead. Packages named in Vite's
+   * `ssr.noExternal` are bundled all the same; `ssr: { noExternal: true }` bundles
+   * every package. `false` alone does not: Vite keeps them external in a server build.
    *
    * Default: `true`.
    */
@@ -397,6 +397,17 @@ function generatedServerEntry(root?: string): string {
   const entryPath = resolve(dir, 'server-entry.mjs')
   writeFileSync(entryPath, DEFAULT_SERVER_ENTRY_CODE)
   return entryPath
+}
+
+/** Whether `ssr.noExternal` names a package, matched the way Vite does. */
+function isNoExternal(
+  noExternal: NonNullable<UserConfig['ssr']>['noExternal'],
+): (name: string) => boolean {
+  if (typeof noExternal === 'boolean' || noExternal === undefined) {
+    return () => noExternal === true
+  }
+  const isLeftOut = createFilter(undefined, noExternal, { resolve: false })
+  return (name) => !isLeftOut(name)
 }
 
 /** Whether Vite takes this upgrade itself: its own HMR socket, or a `server.proxy` WebSocket. */
@@ -891,6 +902,7 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
                 : getExternals({
                     node: Boolean(externals === true || externals?.node),
                     workspace: Boolean(externals === true || externals?.workspace),
+                    bundled: isNoExternal(cfg.ssr?.noExternal),
                   })),
             input: entry,
             output: {

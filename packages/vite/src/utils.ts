@@ -355,7 +355,17 @@ function escapeRegex(str: string) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export function getExternals({ node, workspace }: { node: boolean; workspace: boolean }) {
+/** The dependencies in `package.json` (without those of `ssr.noExternal`), and Node's own modules. */
+export function getExternals({
+  node,
+  workspace,
+  bundled = () => false,
+}: {
+  node: boolean
+  workspace: boolean
+  /** Whether a package goes into the bundle all the same. */
+  bundled?: (name: string) => boolean
+}) {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8').toString()) as {
     dependencies?: Record<string, string>
   }
@@ -364,7 +374,9 @@ export function getExternals({ node, workspace }: { node: boolean; workspace: bo
     : Object.entries(pkg.dependencies || {})
         .filter(([key, ver]) => !ver.startsWith('workspace:'))
         .map((i) => i[0])
-  const externals: RegExp[] = packageNames.map((name) => new RegExp(`^${escapeRegex(name)}(/|$)`))
+  const externals: RegExp[] = packageNames
+    .filter((name) => !bundled(name))
+    .map((name) => new RegExp(`^${escapeRegex(name)}(/|$)`))
   if (node) {
     externals.push(
       ...builtinModules.map((m) => new RegExp(`^${escapeRegex(m)}(/|$)`)),

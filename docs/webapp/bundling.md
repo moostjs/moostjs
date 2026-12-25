@@ -102,7 +102,7 @@ A typical error in this case is `Class is not Injectable`.
 
 ## One file for a backend {#one-file}
 
-A backend-only build normally needs `node_modules`. To get one file with everything in it, change two settings:
+A backend-only build normally needs `node_modules`. To get one file with everything in it, set `ssr.noExternal`:
 
 ```ts
 // vite.config.ts
@@ -111,11 +111,13 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   ssr: { noExternal: true },
-  plugins: [moostVite({ entry: '/src/main.ts', externals: false })],
+  plugins: [moostVite({ entry: '/src/main.ts' })],
 })
 ```
 
 `dist/main.js` then runs alone, next to a `package.json` with `"type": "module"`. Packages with compiled files do not work this way.
+
+A list, such as `noExternal: [/^@acme\//]`, bundles only these packages. You need that for a package that brings files which Node.js cannot load, for example `.as` models.
 
 ## Next steps
 
