@@ -21,9 +21,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/install
       - run: pnpm build
-      # The build stops at a type error without naming it.
-      - run: pnpm exec tsc --noEmit
-        if: failure()
       # The other jobs need what the build made.
       - run: git ls-files --others --ignored --exclude-standard | grep -v node_modules/ | tar -czf /tmp/built.tgz -T -
       - uses: actions/upload-artifact@v4
