@@ -53,14 +53,14 @@ These parts work the same for all four kinds of events.
 ## What it is not
 
 - **No module system.** You register controllers with the app. There is no list of modules, providers or exports to maintain.
-- **Not a database layer.** Use any client you like. [Atscript DB](https://db.atscript.dev) is made to work with Moost.
-- **Not a UI framework.** Moost can serve a Vue app and render it on the server, see [Vite plugin](/webapp/vite). For ready-made tables and forms, see [Atscript UI](https://ui.atscript.dev).
-- **No user accounts.** Moost has the building blocks for [authentication](/webapp/auth). Login, sessions and roles come from [Aooth](https://aooth.moost.org).
+- **Not a database layer.** Use any client you like. [Atscript DB](https://db.atscript.dev/guide/what) is made to work with Moost: one class serves a [table over HTTP](https://db.atscript.dev/http/).
+- **Not a UI framework.** Moost can serve a Vue app and render it on the server, see [Vite plugin](/webapp/vite). For ready-made tables and forms, see [Atscript UI](https://ui.atscript.dev/guide/what).
+- **No user accounts.** Moost has the building blocks for [authentication](/webapp/auth). Login, sessions and roles come from [Aooth](https://aooth.moost.org/guide/what).
 
 ## What it is built on
 
 - [Wooks](https://wooks.moost.org/wooks/what) runs the events. Its functions, such as `useRequest()` or `useCookies()`, work inside every Moost handler.
-- [Atscript](https://atscript.dev) describes your data in `.as` files. Moost uses it for validation and for Swagger.
+- [Atscript](https://atscript.dev/packages/typescript/what) describes your data in `.as` files. Moost uses it for validation and for Swagger.
 
 ## Packages
 

@@ -34,7 +34,7 @@ The cookies are parsed when you ask for them, not before. The same goes for the 
 
 ### Types that validate
 
-You write a type once in an [Atscript](https://atscript.dev) file. The same type checks the request, and [Swagger](/swagger/) reads its schema. See [Validation](/validation/).
+You write a type once in an [Atscript](https://atscript.dev/packages/typescript/what) file. The same type checks the request, and [Swagger](/swagger/) reads its schema. See [Validation](/validation/).
 
 ### The rest of the backend
 
@@ -42,9 +42,9 @@ The packages below come from the same people as Moost, and are made to work with
 
 | You need | Package |
 |---|---|
-| Sign-in, sessions, second factor, sign-in with other providers, invites, roles and permissions down to the column | [Aooth](https://aooth.moost.org) |
-| Tables on SQLite, PostgreSQL, MySQL or MongoDB, with schema sync and REST endpoints | [Atscript DB](https://db.atscript.dev) |
-| Forms and tables for Vue and React, from the same types | [Atscript UI](https://ui.atscript.dev) |
+| Sign-in, sessions, second factor, sign-in with other providers, invites, roles and permissions down to the column | [Aooth](https://aooth.moost.org/guide/what) |
+| Tables on SQLite, PostgreSQL, MySQL or MongoDB, with schema sync and REST endpoints | [Atscript DB](https://db.atscript.dev/guide/what) |
+| Forms and tables for Vue and React, from the same types | [Atscript UI](https://ui.atscript.dev/guide/what) |
 | Background jobs on Redis, with retries, delays and limits | [`@prostojs/redisjm`](https://github.com/prostojs/redisjm) |
 | Processes that wait for people, for hours or days | [Workflows](/wf/) |
 | OpenAPI documents, tracing | [Swagger](/swagger/), [OpenTelemetry](/otel/) |
@@ -66,4 +66,4 @@ In our [benchmark](/webapp/benchmarks), Moost serves more requests per second th
 - **You want a big community.** Moost is a small project. You will find few answers, courses or colleagues who know it already.
 - **You cannot turn on the older decorators.** Moost needs the TypeScript options `experimentalDecorators` and `emitDecoratorMetadata`. It does not work with the standard JavaScript decorators.
 - **You deploy to a runtime without Node's modules.** Moost uses `node:async_hooks`, `node:http` and others. It needs Node.js, or a runtime that has these modules too.
-- **You have a handful of routes.** [Wooks](https://wooks.moost.org) alone, without classes and decorators, is less to learn.
+- **You have a handful of routes.** [Wooks](https://wooks.moost.org/wooks/what) alone, without classes and decorators, is less to learn.

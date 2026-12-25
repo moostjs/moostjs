@@ -84,6 +84,7 @@ it('answers 404 for an unknown order', async () => {
 - `http.request(path, init?)` takes the same options as `fetch()`: `method`, `headers`, `body`. The result is a normal `Response`. If no route matches, it is `null`, and no interceptor runs. (A real server runs the interceptors of the app then, and answers 404.) More in [Call a route from code](/webapp/fetch).
 - The app is built in the test, not imported from `main.ts`, because that file starts a server. Add the global pipes and interceptors that your handlers need.
 - To replace a setting, use [`app.setProvideRegistry()`](/moost/di/provide-inject#provide-a-value).
+- Tables of Atscript DB need no replacement: run them [in memory](https://db.atscript.dev/adapters/memory).
 
 If a test must see what happened, let the class keep it, and look at it afterwards:
 

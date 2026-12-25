@@ -155,3 +155,4 @@ A program can send a header. Give it its own route, with a guard that reads the 
 - [Errors](./errors#refuse-a-connection): what a refused client sees.
 - [Rooms and broadcasts](./rooms): who may join a room.
 - [Client](./client): the page's side.
+- [WebSockets with Aooth](https://aooth.moost.org/moost/auth-guard#websocket), if it does your login.

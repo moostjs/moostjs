@@ -101,4 +101,4 @@ The examples in this area show a controller without its `main.ts`. Register it a
 
 These work the same for every kind of event, so they have their own pages: [controllers](/moost/controllers), [dependency injection](/moost/di/), [interceptors](/moost/interceptors), [pipes](/moost/pipes/), [validation](/validation/), [testing](/moost/testing).
 
-A Vue app with server rendering on top of your routes: [SSR quick start](./ssr). API documentation made from your controllers: [Swagger](/swagger/).
+A Vue app with server rendering on top of your routes: [SSR quick start](./ssr). API documentation made from your controllers: [Swagger](/swagger/). Ready routes for the tables of a database, with filters and pages: [Atscript DB](https://db.atscript.dev/http/).

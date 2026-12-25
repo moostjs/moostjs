@@ -60,6 +60,8 @@ Moost and each adapter have a logger of their own. If you set only one of them, 
 |---|---|
 | `new Moost({ logger })` | the start of the app, the list of routes, dependency injection, `app.getLogger()`, `@InjectMoostLogger()`, [background work](/moost/background-work) |
 | the adapter | everything during an event: `useLogger()`, `@InjectEventLogger()`, errors that no code has handled |
+
+With several adapters, `useLogger()` uses the logger of the one that you attach first. So give the same logger to all of them.
 :::
 
 The other adapters take it here:

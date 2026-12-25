@@ -1,6 +1,6 @@
 # Validation
 
-You describe your data in an [Atscript](https://atscript.dev) file: a TypeScript type with rules. Moost checks every request, message or command against it before your handler runs. The same file gives you the TypeScript type, and [Swagger](/swagger/) reads its schema.
+You describe your data in an [Atscript](https://atscript.dev/packages/typescript/what) file: a TypeScript type with rules. Moost checks every request, message or command against it before your handler runs. The same file gives you the TypeScript type, and [Swagger](/swagger/) reads its schema. It can also describe a [database table](https://db.atscript.dev/api/tables) or a [form](https://ui.atscript.dev/forms/hello-world).
 
 ## Set it up
 
@@ -43,6 +43,8 @@ export default defineConfig({
 })
 ```
 
+More: [Configuration](https://atscript.dev/packages/typescript/configuration) in the Atscript docs.
+
 **4. Turn validation on** for the whole app:
 
 ```ts
@@ -63,7 +65,7 @@ http.listen(3000)
 
 - `validatorPipe()` checks each argument whose type comes from an `.as` file, and properties with a resolver too ([better use arguments](/moost/pipes/#properties-and-constructors)). Everything else passes unchecked.
 - `coercionPipe()` turns strings from the path and the query into numbers and booleans first.
-- `validationErrorTransform()` makes the answer a status 400. Without it, the client gets a 500.
+- `validationErrorTransform()` makes the answer a status 400. Without it, the client gets a 500. To answer in another format, [write your own](https://atscript.dev/packages/moost-validator/error-handling#your-own-form-of-the-answer).
 
 ## Validate a body
 
@@ -98,7 +100,7 @@ export class OrdersController {
 }
 ```
 
-Run `npx asc` to write the type declarations (`create-order.as.d.ts`) that TypeScript and your editor need. The [VS Code extension](https://atscript.dev/packages/typescript/installation#vscode-extension-recommended) does it each time you save.
+Run [`npx asc`](https://atscript.dev/packages/typescript/cli) to write the type declarations (`create-order.as.d.ts`) that TypeScript and your editor need. The [VS Code extension](https://atscript.dev/packages/typescript/installation#vscode-extension-recommended) does it each time you save.
 
 ::: warning Never use `import type` for these types
 With `import type { CreateOrder }`, nothing is left of the type at runtime, and the body is **not checked**. There is no error message. Check that your editor does not change the import by itself.

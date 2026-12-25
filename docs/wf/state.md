@@ -33,7 +33,7 @@ export const wfState = new HandleStateStrategy({
 
 ### Write a store
 
-A store is a class with four methods. This one uses the `redis` package:
+If your data is in Atscript DB, take the [ready store](https://ui.atscript.dev/workflows/store) that keeps the runs in a table. Otherwise a store is a class with four methods. This one uses the `redis` package:
 
 ```ts
 // src/workflow/redis-store.ts

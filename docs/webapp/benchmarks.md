@@ -136,7 +136,7 @@ const summaryWithDb = {
 
 # Benchmarks: Moost vs NestJS
 
-Moost and NestJS are used in a similar way: controllers, decorators, dependency injection (DI). Below them is a plain HTTP library: [Wooks](https://wooks.moost.org) for Moost, Express or Fastify for NestJS. This benchmark measures how many requests per second each of them answers, and how much of the speed of the HTTP library the framework on top costs.
+Moost and NestJS are used in a similar way: controllers, decorators, dependency injection (DI). Below them is a plain HTTP library: [Wooks](https://wooks.moost.org/webapp/) for Moost, Express or Fastify for NestJS. This benchmark measures how many requests per second each of them answers, and how much of the speed of the HTTP library the framework on top costs.
 
 The requests are those of a typical web app: routes with parameters, about 20 cookies, authentication, JSON bodies, and also refused and unknown requests. The main number is the **traffic mix**: one result for all 20 tests, in which each test counts as much as such requests do in a typical app.
 

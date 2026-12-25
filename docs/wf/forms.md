@@ -115,6 +115,8 @@ An answer without `wfs` means that the run is finished, or that it goes on [by e
 
 Whoever has the token can go on with the run. Treat it like a session id: keep it out of logs, and send it over HTTPS only.
 
+You can also have the page ready-made: with Atscript UI, a step asks for a form that is described in an `.as` file, and one component for Vue or React shows every form of the workflow. See [Workflows](https://ui.atscript.dev/workflows/) in its docs.
+
 ## Ask again when the input is wrong
 
 Return the form once more, with a second argument. Its fields are added to the answer:
@@ -129,7 +131,7 @@ The run waits at the same step, and the token stays valid.
 An error that a step throws ends the run. The client gets the error, and every later request with its token answers 410. One typing mistake would send the customer back to the start.
 :::
 
-`input` is whatever the client has sent. Check it by hand, as above, or with a [validation pipe](/validation/). A failed validation is an error too, so catch it in the step if the customer should be able to try again.
+`input` is whatever the client has sent. Check it by hand, as above, or with a [validation pipe](/validation/). A failed validation is an error too, so catch it in the step if the customer should be able to try again. With Atscript UI, [`@WfInput()`](https://ui.atscript.dev/workflows/form-input) does this for you: it checks the answer and sends the form back with the errors at their fields.
 
 If a **service** fails, not the input, throw a [`StepRetriableError`](./errors#in-a-run-started-by-a-form): the client can then send the same request again.
 

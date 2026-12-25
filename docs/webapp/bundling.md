@@ -55,7 +55,7 @@ If the whole `wooks` family is outside and you use [workflows](/wf/), add `@wook
 
 It shows up in production only; `npm run dev` is fine.
 
-- `Key "http.req" is not set`, or `Cannot read properties of undefined (reading 'headers')`, when a library reads the request, with `useHeaders()` for example.
+- `Key "http.req" is not set`, or `Cannot read properties of undefined (reading 'headers')`, when a library reads the request, with `useHeaders()` for example. At the start, Wooks may print a [warning with both paths](https://wooks.moost.org/wooks/one-runtime#a-second-copy).
 - A database view is empty, without any error: the database adapter did not recognize the class of the view, and made an empty table in its place.
 
 Your code is not the reason. Fix the config.

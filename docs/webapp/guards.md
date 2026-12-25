@@ -59,7 +59,7 @@ curl -X DELETE http://localhost:3000/articles/1 -H 'authorization: Bearer token-
 Authentication runs with the priority `GUARD`. With `AFTER_GUARD` the role is always checked after it, however you order the decorators. Two interceptors with the same priority run in the order in which they are written, the controller's first.
 :::
 
-Permissions instead of roles work the same way: compare with a list of permissions.
+Permissions instead of roles work the same way: compare with a list of permissions. If a role should also decide which rows and columns of a table somebody sees, take the [roles of Aooth](https://aooth.moost.org/arbac/).
 
 ## Guards add up
 
@@ -67,7 +67,7 @@ Guards of the controller and of the method **all** run. `@RequireRole('editor')`
 
 ## Look at the request
 
-A guard can read what the route is about, for example who owns the order. `useRouteParams()` gives the route parameters:
+A guard can read what the route is about, for example who owns the order. [`useRouteParams()`](https://wooks.moost.org/wooks/generic-wooks#userouteparams) gives the route parameters:
 
 ```ts
 import { HttpError } from '@moostjs/event-http'
@@ -170,4 +170,4 @@ await http.listen(3000)
 
 - [Interceptors](/moost/interceptors): priorities and the order of everything
 - [Your own decorators](/moost/custom-decorators)
-- Roles and permissions with rules in the database: [Aooth](https://aooth.moost.org)
+- [Protect Routes](https://aooth.moost.org/moost/arbac-authorize) with Aooth: one permission check for the whole app

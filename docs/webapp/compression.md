@@ -24,7 +24,7 @@ Pass an object instead of `true`:
 | `gzipLevel` | `6` | 0 to 9: smaller but slower |
 | `filter` | `isCompressibleType` | `(contentType, response) => boolean`: which types to compress. By default text, JSON, XML, JavaScript, SVG and the like |
 
-Never compressed: streams, a returned fetch `Response`, `text/event-stream`, answers to `HEAD`, `204` and `304`, a response that already has a `Content-Encoding`, and [calls from code](./fetch).
+Never compressed: streams, a returned fetch `Response`, `text/event-stream`, a body without a `Content-Type`, the statuses `204`, `206` and `304`, a response that already has a `Content-Encoding` or says `Cache-Control: no-transform`, and [calls from code](./fetch).
 
 ## One route or one controller
 

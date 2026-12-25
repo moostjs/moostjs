@@ -124,7 +124,7 @@ export class PreferencesController {
 
 `@SetCookie` works on successful responses only, and does not replace a cookie that the handler has set.
 
-The attributes are `maxAge`, `expires`, `domain`, `path`, `secure`, `httpOnly` and `sameSite`. `maxAge` is a number of **seconds** or a time string: `'30m'`, `'1.5h'`, `'1d12h'`. `0` deletes the cookie. Digits in quotes (`'3600'`) are refused with a `TypeError`. The same units work for `maxAge` and `sMaxage` of a `Cache-Control` header.
+The attributes are `maxAge`, `expires`, `domain`, `path`, `secure`, `httpOnly` and `sameSite`. `maxAge` is a number of **seconds** or a time string: `'30m'`, `'1.5h'`, `'1d12h'`. `0` deletes the cookie. Digits in quotes (`'3600'`) are refused with a `TypeError`. The same units work for `maxAge` and `sMaxage` of a `Cache-Control` header. All of them: [Durations](https://wooks.moost.org/webapp/cookies#durations).
 
 ## In one place: `useResponse()`
 
@@ -189,7 +189,7 @@ export class EventsController {
 }
 ```
 
-An open stream delays the shutdown of the app. How to end it first: [Shutdown](/moost/app-dispose#drain-hooks).
+An open stream delays the shutdown of the app. How to end it first: [Shutdown](/moost/app-dispose#drain-hooks). How to send events from another part of the app, and stop when the client has left: [Wooks guide](https://wooks.moost.org/webapp/streaming#server-sent-events).
 
 ## Answer only when something has changed
 
@@ -215,6 +215,8 @@ export class PriceListController {
 ```
 
 This works for a `200` answer to `GET` and `HEAD`. If the request says `If-Match` or `If-Unmodified-Since` and that is not true, the answer is `412`. The details are in the [Wooks guide](https://wooks.moost.org/webapp/caching#conditional-get-304).
+
+The same tag keeps two people from overwriting each other's changes: see [Refuse a stale write](https://wooks.moost.org/webapp/lost-updates). For tables of Atscript DB, a [version field](https://db.atscript.dev/http/concurrency) does it.
 
 ## The raw response
 

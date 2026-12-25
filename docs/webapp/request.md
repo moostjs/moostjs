@@ -89,7 +89,7 @@ What `@Body()` gives you depends on the `Content-Type` of the request:
 | `multipart/form-data` | an object of the fields. For files use [uploads](./uploads) |
 | anything else, or none | a string; an empty body is `''` |
 
-Broken JSON is a `400`, and so is an empty body sent as JSON. A body that is too large or too slow is refused too, see [Body limits](./security).
+Broken JSON is a `400`, and so is an empty body sent as JSON. A body that is too large or too slow is refused too, see [Body limits](./security). How forms and lists are read is in the [Wooks guide](https://wooks.moost.org/webapp/body#forms).
 
 The type you write (`{ product: string }`) is not checked at runtime. [Validation](/validation/) does that.
 

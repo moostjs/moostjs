@@ -149,12 +149,12 @@ When several routes match an address, one of them answers. The order in which yo
 
 1. A path without parameters: `orders/latest`.
 2. A path with parameters: `orders/:id`.
-3. A path with a wildcard, an optional parameter, or a parameter with a regular expression.
+3. A path with an optional parameter, then one with a wildcard.
 
-Within 2 and 3, the route with more fixed text wins: `*.js` before `*`. If that is equal too, the one declared first wins. So declare `*(\\d+)` before `*`.
+Within 2 and 3, the route with more fixed text wins: `*.js` before `*`. If that is equal too, the one declared first wins.
 
 ::: warning
-A regular expression does not make a route win. For `/orders/12`, the route `orders/:id` answers, not `orders/:number(\\d+)`. Do not use both for the same place in a path.
+A regular expression alone does not make a route win. Declare `orders/:number(\\d+)` before `orders/:id`, and `*(\\d+)` before `*`, or the general one answers. An expression that may match a slash, such as `(.+)`, is always tried after the plain parameters.
 :::
 
 Two methods with exactly the same route form a chain: the first one answers, and the next one runs only when the first throws.
