@@ -104,7 +104,7 @@ The result has two methods:
 |---|---|---|
 | `onNewBuild` | required | `(reload, { current, latest }) => void`, called once per new build. `reload()` returns `false` if it did not reload |
 | `interval` | `60000` | the shortest time between two checks, in milliseconds |
-| `reloadOnPreloadError` | `true` | reload when a file of the old release is missing |
+| `reloadOnPreloadError` | `true` | reload when the file of a lazy route cannot be loaded, once the server answers |
 
 `checkBuild()` takes no options and gives a promise of `{ current, latest }`, or of `null`.
 

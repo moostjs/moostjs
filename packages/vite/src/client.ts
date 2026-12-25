@@ -30,9 +30,11 @@ export interface TWatchBuildOptions {
   interval?: number
   /**
    * Reload the page (with the same once-a-minute guard) when a lazily loaded
-   * chunk fails to load (`vite:preloadError`) — usually because a deploy removed
-   * the files of the build the page runs. When the guard blocks the reload, the
-   * error is left to the app. Default: `true`.
+   * chunk fails to load (`vite:preloadError`): a deploy removed the files of the
+   * build the page runs, or the connection was lost, after which a browser never
+   * requests the chunk again. The page reloads only when the server answers, so
+   * a page without a connection stays usable. The `import()` fails in the app as
+   * well. Default: `true`.
    */
   reloadOnPreloadError?: boolean
 }
@@ -85,14 +87,29 @@ function pageBuild(): { current: string; url: string } | undefined {
   return { current, url: new URL(src, document.baseURI).href }
 }
 
-/** Requests the server's build file, never from cache. */
-function requestBuildFile(url: string): Promise<Response> {
-  const init: RequestInit = { cache: 'no-store' }
+/** A request hung on a dead connection gives up instead of hanging forever. */
+function fetchInit(init: RequestInit = {}): RequestInit {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-    // a request hung on a dead connection gives up instead of hanging the check forever
     init.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
   }
-  return fetch(url, init)
+  return init
+}
+
+/** Requests the server's build file, never from cache. */
+function requestBuildFile(url: string): Promise<Response> {
+  return fetch(url, fetchInit({ cache: 'no-store' }))
+}
+
+/**
+ * Requests every file that the page links for its chunks once more. WebKit keeps
+ * a failed preload even over a reload, until the file is fetched again.
+ */
+async function refetchLinkedFiles(): Promise<void> {
+  const links = document.querySelectorAll<HTMLLinkElement>(
+    'link[rel="modulepreload"], link[rel="stylesheet"]',
+  )
+  // a file that is gone (404) or on another origin does not matter: the reload follows
+  await Promise.allSettled([...links].map(({ href }) => fetch(href, fetchInit())))
 }
 
 /** The build id in the server's answer; none for an error status or an answer without one. */
@@ -200,11 +217,22 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
       void check() // restored from the back/forward cache
     }
   }
-  const onPreloadError = (event: Event) => {
-    // `true` also while the page is already reloading (a lazy route with CSS
-    // fails twice): no second reload, and no error thrown into the app meanwhile
-    if (reloadPage()) {
-      event.preventDefault()
+  let recovering = false
+  const onPreloadError = async () => {
+    if (recovering) {
+      return // a lazy route with CSS fails twice
+    }
+    recovering = true
+    try {
+      const { ok } = await requestBuildFile(url)
+      if (ok && !stopped) {
+        await refetchLinkedFiles()
+        reloadPage()
+      }
+    } catch {
+      // the server is away: a reload would replace the page with the browser's error page
+    } finally {
+      recovering = false
     }
   }
 

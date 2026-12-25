@@ -42,9 +42,13 @@ To switch at once, call `reload()` inside `onNewBuild`. Do that only when nothin
 
 It never throws, and it does nothing where there is no build id: in development and on the server. It returns a function that stops the watching.
 
-## When a file of the old release is missing
+## When a page of the app cannot be loaded
 
-If a page cannot be loaded because its file is gone, `watchBuild()` reloads the tab by itself. The visitor stays at the address where they were, now with the new release, and has to click again. Your router may still log an error just before.
+The code of a lazy route is a file of its own, loaded on the first visit. This can fail for two reasons: a deploy removed the file, or the connection was lost for a moment. In the second case the browser remembers the failure and never asks for the file again, even when the connection is back.
+
+`watchBuild()` handles both: when such a file cannot be loaded and the server answers, it reloads the tab. The visitor stays at the address where they were and has to click again. While the server does not answer, nothing is reloaded, so the open page stays usable. The next click tries again.
+
+The failed `import()` is an error in your app too, so your router reports it as usual. That is the place to show a message such as "No connection, try again".
 
 To handle this yourself, set `reloadOnPreloadError: false` and listen to [`vite:preloadError`](https://vite.dev/guide/build#load-error-handling).
 

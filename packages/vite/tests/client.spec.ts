@@ -23,6 +23,8 @@ let server: { id: string; fail?: 'network' | 'status' | 'json' }
 let doc: EventTarget & { visibilityState: string; baseURI: string; querySelector: Function }
 let win: EventTarget & { location: { reload: ReturnType<typeof vi.fn> } }
 let storage: Map<string, string>
+/** URLs of the `<link>`s that Vite adds for the chunks of a lazy import. */
+let linked: string[]
 let fetchMock: ReturnType<typeof vi.fn>
 const stops: (() => void)[] = []
 
@@ -37,6 +39,7 @@ async function page(
       selector === 'meta[name="moost-build"]' && meta
         ? { content: meta.content, dataset: { url: meta['data-url'] } }
         : null,
+    querySelectorAll: () => linked.map((href) => ({ href })),
   })
   win = Object.assign(new EventTarget(), { location: { reload: vi.fn() } })
   vi.stubGlobal('document', doc)
@@ -50,6 +53,7 @@ beforeEach(async () => {
   vi.setSystemTime(T0)
   server = { id: A }
   storage = new Map()
+  linked = []
   vi.stubGlobal('sessionStorage', {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => void storage.set(key, value),
@@ -87,10 +91,12 @@ async function show() {
   await settle()
 }
 
-function preloadError() {
+async function preloadError() {
   const event = new Event('vite:preloadError', { cancelable: true })
   win.dispatchEvent(event)
-  return event
+  await settle()
+  // the import fails in the app as well: it can tell the user what happened
+  expect(event.defaultPrevented).toBe(false)
 }
 
 function watch(options: Omit<TWatchBuildOptions, 'onNewBuild'> = {}) {
@@ -151,7 +157,8 @@ describe('watchBuild — without a build id', () => {
     win.dispatchEvent(new Event('online'))
     expect(fetchMock).not.toHaveBeenCalled()
     // preload errors are left to the app as well
-    expect(preloadError().defaultPrevented).toBe(false)
+    await preloadError()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(win.location.reload).not.toHaveBeenCalled()
     expect(calls).toEqual([])
   })
@@ -317,8 +324,8 @@ describe('watchBuild — checks', () => {
     await show()
     win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
     await settle()
+    await preloadError()
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(preloadError().defaultPrevented).toBe(false)
   })
 })
 
@@ -471,40 +478,88 @@ describe('watchBuild — reload', () => {
   })
 })
 
-describe('watchBuild — vite:preloadError (a chunk of the old build is gone)', () => {
-  it('reloads once and prevents the default, also for further errors while the page reloads (JS + CSS of one route)', () => {
+describe('watchBuild — vite:preloadError (a lazy chunk did not load)', () => {
+  const CHUNKS = ['https://app.test/assets/screen.js', 'https://app.test/assets/screen.css']
+
+  it('reloads once when the server answers, also for two errors of one route (JS + CSS)', async () => {
     watch()
-    expect(preloadError().defaultPrevented).toBe(true)
-    expect(preloadError().defaultPrevented).toBe(true)
+    win.dispatchEvent(new Event('vite:preloadError'))
+    await preloadError()
+    await preloadError()
     expect(win.location.reload).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves the error to the app when the guard blocks the reload (the reloaded page fails again)', async () => {
+  it.each(['network', 'status'] as const)(
+    'does not reload while the server is away (%s), and does on the next failure after it is back',
+    async (fail) => {
+      watch()
+      server.fail = fail
+      await preloadError()
+      expect(win.location.reload).not.toHaveBeenCalled()
+      server.fail = undefined
+      await preloadError()
+      expect(win.location.reload).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('requests the linked chunk files again before the reload (WebKit keeps failed ones over a reload)', async () => {
+    linked = CHUNKS
     watch()
-    preloadError()
+    let requested: string[] = []
+    win.location.reload.mockImplementation(() => {
+      requested = fetchMock.mock.calls.map(([url]) => url)
+    })
+    await preloadError()
+    expect(requested).toEqual([FILE_URL, ...CHUNKS])
+  })
+
+  it('reloads although a linked file cannot be fetched (another origin)', async () => {
+    linked = CHUNKS
+    watch()
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((url: string) =>
+      url === FILE_URL ? answer() : Promise.reject(new TypeError('Failed to fetch')),
+    )
+    await preloadError()
+    expect(win.location.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reload when the guard blocks it (the reloaded page fails again)', async () => {
+    watch()
+    await preloadError()
     await page()
     watch()
-    expect(preloadError().defaultPrevented).toBe(false)
+    await preloadError()
     expect(win.location.reload).not.toHaveBeenCalled()
   })
 
   it('shares the guard with reload() from onNewBuild', async () => {
     watch()
-    expect(preloadError().defaultPrevented).toBe(true)
+    await preloadError()
     await page()
     server.id = B
     const { calls } = watch()
     advance(30_000)
-    expect(preloadError().defaultPrevented).toBe(false)
+    await preloadError()
+    expect(win.location.reload).not.toHaveBeenCalled()
     advance(30_000)
     await show()
     expect(calls[0].reload()).toBe(true)
     expect(win.location.reload).toHaveBeenCalledTimes(1)
   })
 
-  it('reloadOnPreloadError: false leaves preload errors to the app', () => {
+  it('does not reload when the watching stops before the server answers', async () => {
+    const { stop } = watch()
+    win.dispatchEvent(new Event('vite:preloadError'))
+    stop()
+    await settle()
+    expect(win.location.reload).not.toHaveBeenCalled()
+  })
+
+  it('reloadOnPreloadError: false leaves preload errors to the app', async () => {
     watch({ reloadOnPreloadError: false })
-    expect(preloadError().defaultPrevented).toBe(false)
+    await preloadError()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(win.location.reload).not.toHaveBeenCalled()
   })
 })
