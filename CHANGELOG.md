@@ -1,3 +1,14 @@
+## [0.7.35](https://github.com/moostjs/moostjs/compare/v0.7.34...v0.7.35) (2026-12-25)
+
+
+### Bug Fixes
+
+* **vite:** stop() during the refetch also stops the reload; skill: the token cookie and a start ([802e3f0](https://github.com/moostjs/moostjs/commit/802e3f0182fcb4bbc7cfb51dcf8158b7e05644a0))
+* **vite:** the backend build bundles the packages named in ssr.noExternal ([e80c89a](https://github.com/moostjs/moostjs/commit/e80c89aae08dc5ba4268893b94b80e91855a8120))
+* **vite:** watchBuild recovers a lazy route that failed while the server was away ([afa937b](https://github.com/moostjs/moostjs/commit/afa937bb0e9d9c2e999bdf1402b3bf11ef4a1c7a))
+
+
+
 ## [0.7.34](https://github.com/moostjs/moostjs/compare/v0.7.33...v0.7.34) (2026-12-24)
 
 
