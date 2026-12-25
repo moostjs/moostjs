@@ -98,11 +98,12 @@ throw new StepRetriableError(new Error('The payment service does not answer'), [
 {
   "error": "The payment service does not answer",
   "errorList": [{ "code": "GATEWAY" }],
+  "resendInput": false,
   "wfs": "default.79352050-dc9b-4916-a645-973d973b59f6"
 }
 ```
 
-`wfs` is the [token](./forms#what-the-client-does) of the run. A request with it runs the failed step again. The token stays the same between tries. The status is the usual one, `201` for a POST, so the client has to look at `error`. The message is sent as it is: do not put internals into it.
+`wfs` is the [token](./forms#what-the-client-does) of the run. A request with it runs the failed step again. The token stays the same between tries. `resendInput` says whether to send the `input` of the failed request again: `true` when the failed step is the one that got it, `false` when an earlier step has used it or there was none. Then send only the token. The status is the usual one, `201` for a POST, so the client has to look at `error`. The message is sent as it is: do not put internals into it.
 
 Leave out the third argument there. It would have to be a form made with `outletHttp()`, any other value answers 500. For an input that is wrong, such as a declined card, do not throw at all: [show the form again](./forms#ask-again-when-the-input-is-wrong).
 

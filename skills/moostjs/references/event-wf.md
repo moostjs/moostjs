@@ -243,7 +243,7 @@ charge(@WorkflowParam('input') input?: TPayment) {
 }
 ```
 
-Under `handleOutlet` leave the third argument out. The client gets `{ error, errorList, wfs }` (token in the body or cookie as configured) and tries the failed step again with that token; the text of the wrapped error goes to the client. For invalid form input re-pause with `outletHttp(form, { error })` instead of throwing.
+Under `handleOutlet` leave the third argument out. The client gets `{ error, errorList, resendInput, wfs }` (token in the body or cookie as configured) and tries the failed step again with that token, with the same `input` only when `resendInput` is `true` (else an earlier step has used it); the text of the wrapped error goes to the client. For invalid form input re-pause with `outletHttp(form, { error })` instead of throwing.
 
 | Scenario                | Use                                                     |
 | ----------------------- | ------------------------------------------------------- |
