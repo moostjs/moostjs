@@ -51,9 +51,7 @@ class ChatController {
   }
 }
 
-new WsApp()
-  .controllers(ChatController)
-  .start(3000)
+new WsApp().controllers(ChatController).start(3000)
 ```
 
 ### HTTP-Integrated Mode
@@ -69,7 +67,9 @@ class AppController {
   constructor(@Inject('WooksWs') private ws: WooksWs) {}
 
   @Upgrade('ws')
-  upgrade() { return this.ws.upgrade() }
+  upgrade() {
+    return this.ws.upgrade()
+  }
 }
 
 @Controller('chat')

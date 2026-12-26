@@ -47,20 +47,6 @@
       "require": "./dist/client.cjs"
     }
   },
-  "build": [
-    {
-      "entries": [
-        "src/index.ts"
-      ],
-      "format": "esm"
-    },
-    {
-      "entries": [
-        "src/prod-server.ts",
-        "src/client.ts"
-      ]
-    }
-  ],
   "scripts": {
     "pub": "pnpm publish --access public",
     "test": "vitest"
@@ -76,5 +62,19 @@
     "@moostjs/event-http": "workspace:^",
     "moost": "workspace:^",
     "vite": "^8.0.0"
-  }
+  },
+  "build": [
+    {
+      "entries": [
+        "src/index.ts"
+      ],
+      "format": "esm"
+    },
+    {
+      "entries": [
+        "src/prod-server.ts",
+        "src/client.ts"
+      ]
+    }
+  ]
 }

@@ -27,15 +27,15 @@ npm create moost my-app -- --http
 
 ### Flags
 
-| Flag      | Effect                                                            |
-| --------- | ----------------------------------------------------------------- |
-| `--http`  | Scaffold an HTTP (Web) application                                |
-| `--ssr`   | Scaffold a Vue + Moost (SSR/SPA) application                      |
+| Flag      | Effect                                                                           |
+| --------- | -------------------------------------------------------------------------------- |
+| `--http`  | Scaffold an HTTP (Web) application                                               |
+| `--ssr`   | Scaffold a Vue + Moost (SSR/SPA) application                                     |
 | `--ws`    | Scaffold a WebSocket application (with `--http`: add WebSockets to the HTTP app) |
-| `--cli`   | Scaffold a CLI application                                        |
-| `--wf`    | Include the Moost Workflows example (applied to HTTP projects)    |
-| `--oxc`   | Add OXC lint and formatter (oxlint + oxfmt)                       |
-| `--force` | Overwrite a non-empty target directory without asking             |
+| `--cli`   | Scaffold a CLI application                                                       |
+| `--wf`    | Include the Moost Workflows example (applied to HTTP projects)                   |
+| `--oxc`   | Add OXC lint and formatter (oxlint + oxfmt)                                      |
+| `--force` | Overwrite a non-empty target directory without asking                            |
 
 ### Prompts
 

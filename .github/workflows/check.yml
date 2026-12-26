@@ -34,8 +34,6 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # `may-fail`: `main` fails it today. Remove the line once that is fixed.
-    continue-on-error: ${{ matrix.may-fail == true }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +44,6 @@ jobs:
             run: pnpm lint
           - name: format
             run: pnpm format:check
-            may-fail: true
           - name: docs
             run: pnpm docs-build
     steps:

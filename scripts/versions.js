@@ -22,7 +22,7 @@ function syncVersions(newVersion) {
     const packagePath = `./packages/${ws}/package.json`
     const packageData = JSON.parse(readFileSync(packagePath, 'utf8'))
     packageData.version = newVersion
-    writeFileSync(packagePath, JSON.stringify(packageData, null, 2))
+    writeFileSync(packagePath, `${JSON.stringify(packageData, null, 2)}\n`)
     done(`Updated ${ws} to version ${newVersion}`)
   }
 }

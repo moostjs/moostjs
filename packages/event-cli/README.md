@@ -29,10 +29,7 @@ import { CliApp, Cli, CliOption, Controller, Param } from '@moostjs/event-cli'
 @Controller()
 class Commands {
   @Cli('hello/:name')
-  greet(
-    @Param('name') name: string,
-    @CliOption('uppercase', 'u') uppercase: boolean,
-  ) {
+  greet(@Param('name') name: string, @CliOption('uppercase', 'u') uppercase: boolean) {
     const output = `Hello, ${name}!`
     return uppercase ? output.toUpperCase() : output
   }
