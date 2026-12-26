@@ -1,0 +1,64 @@
+{
+  "name": "@moostjs/event-mcp",
+  "version": "0.7.37",
+  "description": "MCP adapter for Moost: methods of controllers as tools for AI assistants",
+  "keywords": [
+    "ai",
+    "framework",
+    "mcp",
+    "model-context-protocol",
+    "moost",
+    "moostjs",
+    "prostojs",
+    "tools",
+    "wooksjs"
+  ],
+  "homepage": "https://github.com/moostjs/moostjs/tree/main/packages/event-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/moostjs/moostjs/issues"
+  },
+  "license": "MIT",
+  "author": "Artem Maltsev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moostjs/moostjs.git",
+    "directory": "packages/event-mcp"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.cjs",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "scripts": {
+    "pub": "pnpm publish --access public",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "@wooksjs/event-mcp": "catalog:"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@moostjs/swagger": "workspace:^",
+    "vitest": "4.1.12"
+  },
+  "peerDependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@moostjs/event-http": "workspace:^",
+    "@prostojs/infact": "^0.6.2",
+    "@wooksjs/event-core": "catalog:",
+    "@wooksjs/event-http": "catalog:",
+    "moost": "workspace:^"
+  }
+}
