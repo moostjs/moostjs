@@ -1,6 +1,6 @@
 # What is Moost
 
-Moost is a TypeScript framework for server-side apps. You write classes with decorators, and Moost calls their methods when something happens: an HTTP request, a WebSocket message, a command in the terminal, or a step of a workflow.
+Moost is a TypeScript framework for server-side apps. You write classes with decorators, and Moost calls their methods when something happens: an HTTP request, a WebSocket message, a command in the terminal, a step of a workflow, or a call of an AI assistant.
 
 ## A complete app
 
@@ -43,12 +43,12 @@ To build this step by step, follow the [Quick Start](/moost/quick-start).
 
 ## What it does for you
 
-- **Finds the method.** The decorator on the method says what it answers: `@Get()` a request, `@Message()` a WebSocket message, `@Cli()` a command, `@Step()` a workflow step.
+- **Finds the method.** The decorator on the method says what it answers: `@Get()` a request, `@Message()` a WebSocket message, `@Cli()` a command, `@Step()` a workflow step, `@McpTool()` a call of an AI assistant.
 - **Creates the classes** and passes them what their constructors ask for ([dependency injection](/moost/di/)).
 - **Prepares the arguments**: reads them from the event, converts and [validates](/validation/) them ([pipes](/moost/pipes/)).
 - **Runs shared code around the method**: access checks, logging, error formatting ([interceptors](/moost/interceptors)).
 
-These parts work the same for all four kinds of events.
+These parts work the same for all kinds of events.
 
 ## What it is not
 
@@ -71,6 +71,7 @@ These parts work the same for all four kinds of events.
 | [`@moostjs/event-ws`](/wsapp/) | WebSocket server |
 | [`@moostjs/event-cli`](/cliapp/) | Command-line apps |
 | [`@moostjs/event-wf`](/wf/) | Workflows that can pause and continue later |
+| [`@moostjs/event-mcp`](/mcp/) | Tools for AI assistants (MCP) |
 | [`@moostjs/swagger`](/swagger/) | OpenAPI document and Swagger UI |
 | [`@moostjs/otel`](/otel/) | OpenTelemetry traces and metrics |
 | [`@moostjs/vite`](/webapp/vite) | Dev server with hot reload, production build, server-side rendering |

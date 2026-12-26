@@ -104,6 +104,7 @@ export default defineConfig({
                     { text: 'WebSocket', link: '/wsapp/' },
                     { text: 'CLI App', link: '/cliapp/' },
                     { text: 'Workflows', link: '/wf/' },
+                    { text: 'AI Tools (MCP)', link: '/mcp/' },
                 ],
             },
             {

@@ -7,7 +7,7 @@
 </a>
 </p>
 
-`moost` is the core of [Moostjs](https://github.com/moostjs/moostjs) — a metadata-driven Event Processing Framework inspired by [NestJS](https://nestjs.com/) and powered by [Wooks](https://wooks.moost.org). This package provides the `Moost` application class, the decorator system (`@Controller`, `@Injectable`, `@Intercept`, `@Pipe`, ...), dependency injection, interceptors, and pipes shared by every event adapter (`@moostjs/event-http`, `@moostjs/event-cli`, `@moostjs/event-ws`, `@moostjs/event-wf`).
+`moost` is the core of [Moostjs](https://github.com/moostjs/moostjs) — a metadata-driven Event Processing Framework inspired by [NestJS](https://nestjs.com/) and powered by [Wooks](https://wooks.moost.org). This package provides the `Moost` application class, the decorator system (`@Controller`, `@Injectable`, `@Intercept`, `@Pipe`, ...), dependency injection, interceptors, and pipes shared by every event adapter (`@moostjs/event-http`, `@moostjs/event-cli`, `@moostjs/event-ws`, `@moostjs/event-wf`, `@moostjs/event-mcp`).
 
 ## Quick Start
 

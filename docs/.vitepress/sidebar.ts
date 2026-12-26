@@ -12,6 +12,7 @@ const http = at('/webapp/')
 const wf = at('/wf/')
 const ws = at('/wsapp/')
 const cli = at('/cliapp/')
+const mcp = at('/mcp/')
 const swagger = at('/swagger/')
 const otel = at('/otel/')
 
@@ -165,6 +166,7 @@ export const sidebar: DefaultTheme.SidebarMulti = {
         ),
         group('Reference', cli('API', 'api')),
     ],
+    '/mcp/': [mcp('Tools for AI Assistants'), mcp('Rights and Errors', 'rights')],
     '/swagger/': [
         swagger('Overview'),
         group('Describe Your API',

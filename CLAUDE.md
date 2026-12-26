@@ -26,17 +26,18 @@ To run a single test file: `pnpm vitest run -c ./vitest.config.js <path-to-spec>
 
 pnpm workspace with all packages under `packages/`. All packages share the same version number, use `"type": "module"`, and ship dual ESM/CJS outputs.
 
-| Package folder | npm name              | Purpose                                                          |
-| -------------- | --------------------- | ---------------------------------------------------------------- |
-| `moost`        | `moost`               | Core framework: Moost class, decorators, DI, pipes, interceptors |
-| `event-http`   | `@moostjs/event-http` | HTTP adapter wrapping `@wooksjs/event-http`                      |
-| `event-cli`    | `@moostjs/event-cli`  | CLI adapter wrapping `@wooksjs/event-cli`                        |
-| `event-wf`     | `@moostjs/event-wf`   | Workflow adapter wrapping `@wooksjs/event-wf`                    |
-| `event-ws`     | `@moostjs/event-ws`   | WebSocket adapter wrapping `@wooksjs/event-ws`                   |
-| `swagger`      | `@moostjs/swagger`    | Swagger/OpenAPI integration                                      |
-| `otel`         | `@moostjs/otel`       | OpenTelemetry tracing                                            |
-| `vite`         | `@moostjs/vite`       | Vite dev plugin                                                  |
-| `create-moost` | `create-moost`        | CLI scaffolding tool                                             |
+| Package folder | npm name              | Purpose                                                             |
+| -------------- | --------------------- | ------------------------------------------------------------------- |
+| `moost`        | `moost`               | Core framework: Moost class, decorators, DI, pipes, interceptors    |
+| `event-http`   | `@moostjs/event-http` | HTTP adapter wrapping `@wooksjs/event-http`                         |
+| `event-cli`    | `@moostjs/event-cli`  | CLI adapter wrapping `@wooksjs/event-cli`                           |
+| `event-wf`     | `@moostjs/event-wf`   | Workflow adapter wrapping `@wooksjs/event-wf`                       |
+| `event-ws`     | `@moostjs/event-ws`   | WebSocket adapter wrapping `@wooksjs/event-ws`                      |
+| `event-mcp`    | `@moostjs/event-mcp`  | MCP adapter (tools for AI assistants) wrapping `@wooksjs/event-mcp` |
+| `swagger`      | `@moostjs/swagger`    | Swagger/OpenAPI integration                                         |
+| `otel`         | `@moostjs/otel`       | OpenTelemetry tracing                                               |
+| `vite`         | `@moostjs/vite`       | Vite dev plugin                                                     |
+| `create-moost` | `create-moost`        | CLI scaffolding tool                                                |
 
 ## Architecture
 
