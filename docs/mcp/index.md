@@ -90,6 +90,17 @@ The assistant chooses a tool by its description. Write what the tool does and wh
 | description | the option `description`, else `@Description()` of the method, else `@meta.description` of the input model |
 | input | the type of the `@McpInput()` parameter. Without this parameter the tool has no input |
 
+`@meta.description` is also shown to people, for example in a form. A hint for the assistant alone comes from [an annotation of your own](https://atscript.dev/packages/typescript/json-schema-llm#describe):
+
+```ts
+new MoostMcp({
+  name: 'Vet practice',
+  path: '/mcp',
+  jsonSchema: (type, options) =>
+    buildJsonSchema(type, { ...options, describe: (field) => field.metadata.get('vet.ask') }),
+})
+```
+
 Hints tell the assistant how careful to be: `readOnly`, `destructive`, `idempotent` and `openWorld`. An assistant may ask its user before it calls a `destructive` tool. Hints protect nothing.
 
 ```ts
