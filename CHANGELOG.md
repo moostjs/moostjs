@@ -1,3 +1,18 @@
+## [0.7.38](https://github.com/moostjs/moostjs/compare/v0.7.37...v0.7.38) (2026-12-26)
+
+
+### Bug Fixes
+
+* **event-mcp:** no data and no file paths in messages, visible must be a function ([1556659](https://github.com/moostjs/moostjs/commit/1556659e4d97756027a081e82c62b1820d65c991))
+* **otel:** an event inside of a request keeps the route of the request in its metrics ([e1e9ac3](https://github.com/moostjs/moostjs/commit/e1e9ac3fb41046b07f296b710f3dee5409fdc13a))
+
+
+### Features
+
+* **event-mcp:** methods of controllers as tools for AI assistants ([ecc445c](https://github.com/moostjs/moostjs/commit/ecc445c8188a526449d5413a22c7e5f5cee66089))
+
+
+
 ## [0.7.37](https://github.com/moostjs/moostjs/compare/v0.7.36...v0.7.37) (2026-12-25)
 
 
