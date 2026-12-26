@@ -174,6 +174,15 @@ describe('createSSRServer (production) — build-time defines', () => {
     )
   })
 
+  it.each(['tsx', 'jsx', 'js', 'mts', 'mjs'])('names the built file of an entry.%s', (ext) => {
+    const defines = serverDefines({
+      entry: `/src/main.${ext}`,
+      ssrEntry: `/src/entry-server.${ext}`,
+    })
+    expect(defines.__MOOST_SSR_ENTRY__).toBe(JSON.stringify('./ssr/entry-server.js'))
+    expect(defines.__MOOST_ENTRY__).toBe(JSON.stringify('./main.js'))
+  })
+
   it('bakes the precompress and cache-control policies', () => {
     const baked = (options: Partial<TMoostViteDevOptions>, userConfig = {}) => {
       const defines = serverDefines(options, userConfig)

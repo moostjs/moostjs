@@ -272,8 +272,12 @@ export function sendSSRResponse(
   )
 }
 
+/** The file a build makes of `entry`: `/src/main.tsx` is `main.js`. */
 export function entryBasename(entry: string): string {
-  return entry.split('/').pop()!.replace(/\.ts$/, '.js')
+  return `${entry
+    .split('/')
+    .pop()!
+    .replace(/\.[cm]?[jt]sx?$/, '')}.js`
 }
 
 /** The API mounts the dev server gates Moost with (see the plugin's `prefix`). */
