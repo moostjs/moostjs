@@ -142,7 +142,10 @@ export interface TAuthGuardDef extends TInterceptorDef {
 }
 
 /** Auth guard class extending AuthGuard — carries transport declarations as static property. */
-export type TAuthGuardClass = TClassConstructor<AuthGuard> & {
+export type TAuthGuardClass = TClassConstructor<
+  // A guard reads what its own transports bring, whatever they are
+  Pick<AuthGuard, '__intercept'> & { handle(transports: never): unknown }
+> & {
   transports: TAuthTransportDeclaration
   priority: TInterceptorPriority
 }
