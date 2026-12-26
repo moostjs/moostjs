@@ -34,7 +34,7 @@ await app.init()
 
 | Symbol | Use |
 |---|---|
-| `new MoostMcp({ name, path?, jsonSchema?, version?, instructions?, allowedOrigins?, requireScope?, errorText?, logger? })` | `jsonSchema`: pass `buildJsonSchema`. `path`: the adapter registers the route, under `globalPrefix` |
+| `new MoostMcp({ name, path?, jsonSchema?, version?, instructions?, allowedOrigins?, requireScope?, errorText?, logger? })` | `jsonSchema`: pass `buildJsonSchema`. `path`: the adapter registers the route, under `globalPrefix`. `allowedOrigins`: web pages that may call; `'*'` = all, only when each call needs an `Authorization` token, never with cookies |
 | `mcp.handle()` | without `path`: return it from a method with `@All()` (not `@Post()`: other methods must get 405). Inject `MoostMcp` in the constructor |
 | `@McpTool(name?, { title?, description?, readOnly?, destructive?, idempotent?, openWorld?, output?, scope?, visible?, _meta? })` | name defaults to the method name; `@McpTool({...})` works too |
 | `@McpInput()` | the whole input; the parameter type is the `.as` model. No parameter = a tool without input |

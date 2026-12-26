@@ -208,7 +208,7 @@ An interceptor that writes errors to a log also sees those of your tools, and th
 | `path` | the path of the tools, under the `globalPrefix` of the app |
 | `jsonSchema` | `buildJsonSchema` of `@atscript/typescript/utils` |
 | `instructions` | a text for the assistant about the whole app. A function can depend on the user |
-| `allowedOrigins` | web pages that may call the tools. Other requests with an `Origin` header get 403, assistants send none |
+| `allowedOrigins` | web pages that may call the tools. Other requests with an `Origin` header get 403, assistants send none. `'*'` allows [every page](https://wooks.moost.org/mcp/#requests-from-web-pages): only when each call needs a token in the `Authorization` header |
 | `requireScope` | checks the `scope` of a tool, see [Rights and errors](./rights#oauth-scopes) |
 | `errorText` | the text for an error of your own |
 | `logger` | a logger in place of that of the HTTP adapter |
