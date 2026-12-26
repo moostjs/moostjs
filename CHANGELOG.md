@@ -1,3 +1,12 @@
+## [0.7.41](https://github.com/moostjs/moostjs/compare/v0.7.40...v0.7.41) (2026-12-26)
+
+
+### Bug Fixes
+
+* **event-http:** @Authenticate() takes a class guard with one declared transport ([0ea93eb](https://github.com/moostjs/moostjs/commit/0ea93eb8a1f9c854843af6503be085ee06261fe8))
+
+
+
 ## [0.7.40](https://github.com/moostjs/moostjs/compare/v0.7.39...v0.7.40) (2026-12-26)
 
 
