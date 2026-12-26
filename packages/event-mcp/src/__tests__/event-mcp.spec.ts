@@ -1,3 +1,6 @@
+import { readFile } from 'fs/promises'
+import { inspect } from 'util'
+
 import { All, Authenticate, defineAuthGuard, HttpError } from '@moostjs/event-http'
 import { useResponse } from '@wooksjs/event-http'
 import {
@@ -153,7 +156,9 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
         content: text('Internal error'),
       })
       expect(log.error).toHaveBeenCalledTimes(1)
-      expect(String(log.error.mock.calls[0][1])).toContain(`"${name}"`)
+      const [, error] = log.error.mock.calls[0]
+      expect(String(error)).toMatch(name === 'bad' ? /"bad".*: id/ : /"nothing"/)
+      expect(inspect(error)).not.toContain('hunter2')
     }
   })
 
@@ -246,6 +251,11 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
       replied() {}
 
       @McpTool()
+      files() {
+        return Promise.any([readFile('/no/secret-a'), readFile('/no/secret-b')])
+      }
+
+      @McpTool()
       broken() {
         throw new HttpError(500, { message: 'x', errors } as never)
       }
@@ -266,6 +276,9 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
     expect(log.error).not.toHaveBeenCalled()
     expect(await contentOf('broken')).toEqual(text('Internal error'))
     expect(log.error).toHaveBeenCalledTimes(1)
+    // errors of Node have a path and a message, too
+    expect(await contentOf('files')).toEqual(text('Internal error'))
+    expect(log.error).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -397,7 +410,8 @@ describe('the start of the app', () => {
     await expect(boot(NoModels, { jsonSchema: undefined })).resolves.toBeDefined()
   })
 
-  it('fails for an output or a scope that would not be checked', async () => {
+  it('fails for an output, a scope or a visible that would not be checked', async () => {
+    await refuses(toolWith(FindAnimals, { visible: undefined }), /Tools\.find\(\): visible/)
     await refuses(toolWith(FindAnimals, { output: undefined }), /Tools\.find\(\): output/)
     await refuses(toolWith(FindAnimals, { scope: 'x' }), /Tools\.find\(\).*requireScope/)
     await refuses(toolWith(FindAnimals, { scope: undefined }), /scope.*text/, {

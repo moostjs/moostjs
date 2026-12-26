@@ -152,6 +152,9 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
       const missing = scope ? 'MoostMcp needs the option "requireScope"' : 'it must be a text'
       throw new Error(`[moost-mcp] ${where} has a scope: ${missing}`)
     }
+    if ('visible' in handler && typeof handler.visible !== 'function') {
+      throw new Error(`[moost-mcp] ${where}: visible must be a function`)
+    }
     const check = output && resultChecker(output.model, name)
     const fromModel = (key: string) => input?.model.metadata.get(key) as string | undefined
     const annotations: ToolAnnotations = {

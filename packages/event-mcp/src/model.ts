@@ -47,10 +47,12 @@ export function resultChecker(model: TModel, tool: string): (result: unknown) =>
     try {
       validator.validate(sent)
     } catch (error) {
-      // an error of the app: as a validation error it would reach the assistant
+      // An error of the app: as a validation error it would reach the assistant. The log gets
+      // where it is wrong, and not the messages, which can quote the data
+      const errors = (error as { errors?: Array<{ path: string; code?: string }> }).errors
+      const places = errors?.map(({ path, code }) => `${path || 'the result'}${code ? ` (${code})` : ''}`)
       throw new Error(
-        `The result of the tool "${tool}" does not fit its model\n${validationText(error) ?? ''}`,
-        { cause: error },
+        `The result of the tool "${tool}" does not fit its model: ${places?.join(', ')}`,
       )
     }
     return sent
@@ -73,5 +75,6 @@ export function validationText(error: unknown): string | undefined {
 
 function isFieldError(error: unknown): error is { path: string; message: string } {
   const { path, message } = (error ?? {}) as { path?: unknown; message?: unknown }
-  return typeof path === 'string' && typeof message === 'string'
+  // an Error of Node has a `path` too, that of a file
+  return !(error instanceof Error) && typeof path === 'string' && typeof message === 'string'
 }

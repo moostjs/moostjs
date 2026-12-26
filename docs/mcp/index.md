@@ -110,6 +110,12 @@ delete(@McpInput() input: AnimalId) {
 }
 ```
 
+ChatGPT hands over a file only for fields that you name in `_meta`:
+
+```ts
+@McpTool('add_document', { _meta: { 'openai/fileParams': ['file'] } })
+```
+
 The other arguments of a method can read the HTTP request, for example with `@Header()` or `@Ip()`. Do not use `@Body()`: it is the message of the protocol.
 
 ## The result
@@ -127,7 +133,8 @@ get(@McpInput() input: AnimalId) {
 
 - The assistant learns the schema of the result.
 - Fields that the model does not declare are left out. So a new column of a table does not reach the assistant.
-- A result that does not fit the model is not sent. It is a mistake in your app: it is written to the log, and the assistant reads `Internal error`.
+- A result that does not fit the model is not sent. It is a mistake in your app: the log names the tool and the fields, not their values, and the assistant reads `Internal error`.
+- What you return with `mcpResult()` is sent as it is, unchecked.
 
 ## During a call
 
@@ -189,6 +196,8 @@ export class AssistantsController {
 ```
 
 Use `@All()`, not `@Post()`: a program that tries another method has to get the status 405.
+
+`handle()` reads the body, and nothing reads it before. So the interceptors of this route can check the headers first, and its [body limits](/webapp/security) count. The checks of the tool (`visible`, `scope`, its interceptors) run after the whole body is in. A request brings one call at most: a list of messages gets the status 400.
 
 ## Test a tool
 
