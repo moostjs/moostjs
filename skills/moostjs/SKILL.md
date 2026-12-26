@@ -78,6 +78,8 @@ Other entry points:
 
 ## Cross-cutting facts
 
+**With `.as` models** (`@atscript/*`) — a handler takes the model as the type of its parameter; do not write a second DTO, check or schema for the same data. What belongs in the model and what does not: https://atscript.dev/packages/typescript/idea
+
 **DI scopes** — `@Injectable()` / `@Injectable(true)` / `@Injectable('SINGLETON')` = one instance for app lifetime. `@Injectable('FOR_EVENT')` = fresh instance per event. `@Controller()` implicitly sets `@Injectable(true)` (SINGLETON). Use `'FOR_EVENT'` when class properties hold per-request state or when using property-level ref/resolver decorators. FOR_EVENT requires an active event context (composables don't work in SINGLETON constructors). Scope lifetime (HTTP response + handler, per-event ownership for workflow runs and WS messages): [di.md#scopes](references/di.md#scopes).
 
 **Wooks composables work inside handlers** — All `@wooksjs/*` composables (e.g., `useRequest`, `useResponse`, `useHeaders`) work directly in Moost handlers; they run in the same event context.
