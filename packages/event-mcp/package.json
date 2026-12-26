@@ -1,6 +1,6 @@
 {
   "name": "@moostjs/event-mcp",
-  "version": "0.7.37",
+  "version": "0.7.38",
   "description": "MCP adapter for Moost: methods of controllers as tools for AI assistants",
   "keywords": [
     "ai",
