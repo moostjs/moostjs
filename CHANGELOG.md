@@ -1,3 +1,17 @@
+## [0.7.39](https://github.com/moostjs/moostjs/compare/v0.7.38...v0.7.39) (2026-12-26)
+
+
+### Bug Fixes
+
+* **vite:** the production server finds a server entry with another ending than .ts ([91da4b9](https://github.com/moostjs/moostjs/commit/91da4b9ff819acce3bd33e8de7c9a98e320ee2ac))
+
+
+### Features
+
+* **event-mcp:** the error for a result that does not fit its model has a name ([081d8e1](https://github.com/moostjs/moostjs/commit/081d8e1a10766c5ce33943f02866147a76af4181))
+
+
+
 ## [0.7.38](https://github.com/moostjs/moostjs/compare/v0.7.37...v0.7.38) (2026-12-26)
 
 
