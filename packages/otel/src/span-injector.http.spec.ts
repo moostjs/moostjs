@@ -14,7 +14,9 @@ import { defineEventKind } from '@wooksjs/event-core'
 import {
   Controller,
   createEventContext,
+  current,
   defineErrorInterceptor,
+  getContextInjector,
   Intercept,
   Moost,
   replaceContextInjector,
@@ -77,6 +79,22 @@ class UsersController {
   async nested() {
     const res = await httpAdapter.getHttpApp().request('/users/inner')
     return { inner: (await res!.json()) as unknown }
+  }
+
+  @Get('tool/:id')
+  tool() {
+    // an event of another kind inside of the request: a tool call, a workflow
+    return createEventContext(
+      { logger: current().logger, parent: current() },
+      defineEventKind('mcp', {}),
+      {},
+      () => {
+        setControllerContext(new UsersController(), 'getUser', 'find_users')
+        getContextInjector()!.hook('MCP', 'Handler:routed', 'find_users')
+        getContextInjector()!.hook('MCP', 'Controller:registered' as 'Handler:routed')
+        return { ok: true }
+      },
+    )
   }
 
   // no lifecycle spans: the handler runs with the event's root span itself active
@@ -190,6 +208,22 @@ describe('SpanInjector — HTTP events', () => {
       'http.status_code': 200,
       'moost.is_error': 0,
     })
+  })
+
+  it('keeps the route of the request apart from an event inside of it', async () => {
+    await fetch(`${instrumentedBase}/users/tool/42`)
+    expect(await waitForSpan('GET /users/tool/:id')).toBeDefined()
+    expect(spanNamed('mcp find_users')).toBeDefined()
+    await vi.waitFor(() => expect(recordMetric).toHaveBeenCalledTimes(2))
+    expect(
+      recordMetric.mock.calls.map(([, attrs]) => {
+        const { route, 'moost.event_type': type } = attrs as Record<string, unknown>
+        return [type, route]
+      }),
+    ).toEqual([
+      ['mcp', 'find_users'],
+      ['http', '/users/tool/:id'],
+    ])
   })
 
   it('names the span after the method only when no route matched — never the raw URL', async () => {

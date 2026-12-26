@@ -323,7 +323,8 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
       }
     }
     if (name !== 'Controller:registered') {
-      ctx.set(otelRouteKey, route)
+      // its own: an event inside of a request must not change the route the request reports
+      ctx.setOwn(otelRouteKey, route)
     }
   }
 
@@ -363,7 +364,7 @@ export class SpanInjector extends ContextInjector<TContextInjectorHook> {
 
   // start event metrics
   startEventMetrics(a: Record<string, string | number | boolean | undefined>, route?: string) {
-    current().set(otelStartTimeKey, Date.now())
+    current().setOwn(otelStartTimeKey, Date.now())
   }
 
   // end event metrics
