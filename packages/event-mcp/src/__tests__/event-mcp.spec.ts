@@ -157,6 +157,7 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
       })
       expect(log.error).toHaveBeenCalledTimes(1)
       const [, error] = log.error.mock.calls[0]
+      expect(error.name).toBe('McpResultError')
       expect(String(error)).toMatch(name === 'bad' ? /"bad".*: id/ : /"nothing"/)
       expect(inspect(error)).not.toContain('hunter2')
     }

@@ -53,9 +53,11 @@ export function resultChecker(model: TModel, tool: string): (result: unknown) =>
       const places = errors?.map(
         ({ path, code }) => `${path || 'the result'}${code ? ` (${code})` : ''}`,
       )
-      throw new Error(
+      const mismatch = new Error(
         `The result of the tool "${tool}" does not fit its model: ${places?.join(', ')}`,
       )
+      mismatch.name = 'McpResultError'
+      throw mismatch
     }
     return sent
   }

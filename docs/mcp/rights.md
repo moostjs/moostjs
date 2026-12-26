@@ -98,7 +98,7 @@ new MoostMcp({
 })
 ```
 
-A text from `errorText` means that you have dealt with the error: it is not written to the log. Do that yourself if you need it.
+A text from `errorText` means that you have dealt with the error: it is not written to the log. Do that yourself if you need it. The error for a result that does not fit its model has the name `McpResultError`, and its message holds no data.
 
 An error that you did not expect is in the log as a whole, as in an HTTP handler. Its message can quote data, for example that of `JSON.parse()`. If your log must not hold any, catch such errors in the tool and throw an `McpToolError`.
 
