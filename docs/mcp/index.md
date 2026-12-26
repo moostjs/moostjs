@@ -79,6 +79,43 @@ A wrong input comes back as `name: Expected string, got number`, so the assistan
 The schema only tells the assistant what to send. Without `validatorPipe()` your method gets whatever comes.
 :::
 
+### `null` for a field that is left out
+
+Some assistants send `null` for an optional field, and the check allows it. But TypeScript says `page?: number`, and in `const { page = 1 } = input` a `null` stays `null`. This pipe removes it:
+
+```ts
+// src/drop-nulls.ts
+import { dropOptionalNulls, isAnnotatedType } from '@atscript/typescript/utils'
+import { definePipeFn, TPipePriority } from 'moost'
+
+export const dropNulls = definePipeFn((value, { targetMeta }) => {
+  const type = targetMeta?.type
+  return isAnnotatedType(type) ? dropOptionalNulls(type, value) : value
+}, TPipePriority.BEFORE_VALIDATE)
+```
+
+```ts
+find(@McpInput() @Pipe(dropNulls) input: FindAnimals) {
+```
+
+A field with the type `string | null` keeps its `null`.
+
+### A tool that checks its input itself
+
+For example, a tool that saves the good entries and names the bad ones. This decorator tells `validatorPipe()` to leave the argument alone:
+
+```ts
+import { getMoostMate } from 'moost'
+
+const Unchecked = () => getMoostMate().decorate('validated', true)
+```
+
+```ts
+save(@McpInput() @Unchecked() input: SaveAnimals) {
+```
+
+The assistant still learns the schema. Now nothing but your code checks the input.
+
 ## Describe a tool
 
 The assistant chooses a tool by its description. Write what the tool does and when to use it.
@@ -159,6 +196,8 @@ A call is an event of its own, inside the HTTP request that brings it. Pipes, in
 
 ::: tip Global interceptors run twice
 They run for the HTTP request, and again for the call of the tool. To do something only once, look at the kind of the event: `current().get(eventTypeKey)` is `'http'` or `'mcp'`.
+
+An interceptor that writes errors to a log also sees those of your tools, and their texts may hold private data, such as the name of a file. That there is a request, as in `current().has(httpKind.keys.req)`, does not tell the two apart: a call can read its request.
 :::
 
 ## Options of the adapter

@@ -7,6 +7,8 @@ A tool can do what a route can do, so it needs the same protection. The checks r
 3. `scope`: whether the connection has the right.
 4. The call: interceptors of the app, the controller and the method.
 
+[Aooth](https://aooth.moost.org/moost/mcp-tools) has all of this ready: the sign-in of assistants over OAuth, a guard, limits, scopes and permissions for tools. The rest of this page shows how to build it yourself.
+
 The examples use `useUser()` and `tokenGuard` from the [authentication page](/webapp/auth#_1-check-the-token-remember-the-user).
 
 ## Sign in
@@ -95,5 +97,9 @@ new MoostMcp({
   errorText: (error) => (error instanceof NameTakenError ? 'This name is taken' : undefined),
 })
 ```
+
+A text from `errorText` means that you have dealt with the error: it is not written to the log. Do that yourself if you need it.
+
+An error that you did not expect is in the log as a whole, as in an HTTP handler. Its message can quote data, for example that of `JSON.parse()`. If your log must not hold any, catch such errors in the tool and throw an `McpToolError`.
 
 An [error interceptor](/moost/interceptor-hooks) works too. Let it reply with an `McpToolError` or an `HttpError`.

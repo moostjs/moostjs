@@ -55,7 +55,7 @@ Title and description: option > `@Label()` / `@Description()` of the method > `@
 | 6 | Sign-in: a global guard, or `@Authenticate()` on a route of your own (without `path`). Refusing there gives 401; a guard on the tool gives a text to the assistant. |
 | 7 | `visible: () => boolean` runs in the HTTP request, for the list and before a call. It has no controller instance: use composables. |
 | 8 | `scope: 'x'` calls `requireScope('x', tool)` before the call. Throw `HttpError(403)` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="x"`. |
-| 9 | `HttpError` below 500 and `McpToolError` reach the assistant, any other error is logged and read as `Internal error`. `errorText(error)` maps own classes. |
+| 9 | `HttpError` below 500 and `McpToolError` reach the assistant, any other error is logged and read as `Internal error`. `errorText(error)` maps own classes; an error with such a text is not logged. Logged errors are whole and can quote data. |
 | 10 | The start fails for: no `MoostHttp`, an input or output that is no object model, `scope` without `requireScope`, two tools of one name. |
 | 11 | `readOnly`, `destructive`, ... are hints, no protection. |
 
