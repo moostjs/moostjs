@@ -1,6 +1,6 @@
 {
   "name": "moostjs",
-  "version": "0.7.39",
+  "version": "0.7.40",
   "description": "Metadata driven Event Framework inspired by nestjs and powered by wooksjs",
   "keywords": [
     "api",

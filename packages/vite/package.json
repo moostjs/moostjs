@@ -1,6 +1,6 @@
 {
   "name": "@moostjs/vite",
-  "version": "0.7.39",
+  "version": "0.7.40",
   "description": "Vite Dev plugin for moostjs",
   "keywords": [
     "composables",
