@@ -211,8 +211,21 @@ Write `changes: CreateOrder`, not `Partial<CreateOrder>`: only the plain name of
 | `partial` | `false` | `true` allows missing fields, `'deep'` in nested objects too |
 
 ::: warning A local pipe does not replace the global one
-Pipes add up. With `validatorPipe()` on the whole app, `@UseValidatorPipe({ partial: true })` on a handler does not help: the global pipe still refuses a body with missing fields.
+Pipes add up. With `validatorPipe()` on the whole app, `@UseValidatorPipe({ partial: true })` on a handler does not help: the global pipe still refuses a body with missing fields. Use `@ValidateWith()` there.
 :::
+
+### Other options for one argument
+
+`@ValidateWith(options)` changes how the pipe of the app checks one argument. A handler that changes an order gets only the fields that change:
+
+```ts
+import { ValidateWith } from '@atscript/moost-validator'
+
+@Patch(':id')
+change(@Param('id') id: string, @Body() @ValidateWith({ partial: true }) changes: CreateOrder) {
+  return { id, changes }
+}
+```
 
 ## Commands and workflows
 
