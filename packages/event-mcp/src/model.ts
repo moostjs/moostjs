@@ -49,8 +49,10 @@ export function resultChecker(model: TModel, tool: string): (result: unknown) =>
     } catch (error) {
       // An error of the app: as a validation error it would reach the assistant. The log gets
       // where it is wrong, and not the messages, which can quote the data
-      const errors = (error as { errors?: Array<{ path: string; code?: string }> }).errors
-      const places = errors?.map(({ path, code }) => `${path || 'the result'}${code ? ` (${code})` : ''}`)
+      const errors = (error as { errors?: { path: string; code?: string }[] }).errors
+      const places = errors?.map(
+        ({ path, code }) => `${path || 'the result'}${code ? ` (${code})` : ''}`,
+      )
       throw new Error(
         `The result of the tool "${tool}" does not fit its model: ${places?.join(', ')}`,
       )
