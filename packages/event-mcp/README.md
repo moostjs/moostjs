@@ -7,7 +7,7 @@
 </a>
 </p>
 
-`@moostjs/event-mcp` offers methods of your controllers to AI assistants as tools, over the Model Context Protocol. The input, its description and its checks come from an Atscript model. It is built on [@wooksjs/event-mcp](https://github.com/wooksjs/wooksjs/tree/main/packages/event-mcp) and the official package `@modelcontextprotocol/server`.
+`@moostjs/event-mcp` offers methods of your controllers to AI assistants as tools and prompts, over the Model Context Protocol. The input, its description and its checks come from an Atscript model. It is built on [@wooksjs/event-mcp](https://github.com/wooksjs/wooksjs/tree/main/packages/event-mcp) and the official package `@modelcontextprotocol/server`.
 
 ## Installation
 
