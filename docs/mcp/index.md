@@ -205,7 +205,7 @@ An interceptor that writes errors to a log also sees those of your tools, and th
 | Option | Meaning |
 |---|---|
 | `name`, `version` | the name and the version of the app, as the assistant sees them |
-| `path` | the path of the tools, under the `globalPrefix` of the app |
+| `path` | the path of the tools, under the `globalPrefix` of the app. Protected by the [global guard](#a-route-of-your-own) only |
 | `jsonSchema` | `buildJsonSchema` of `@atscript/typescript/utils` |
 | `instructions` | a text for the assistant about the whole app. A function can depend on the user |
 | `allowedOrigins` | web pages that may call the tools. Other requests with an `Origin` header get 403, assistants send none. `'*'` allows [every page](https://wooks.moost.org/mcp/#requests-from-web-pages): only when each call needs a token in the `Authorization` header |
@@ -215,28 +215,33 @@ An interceptor that writes errors to a log also sees those of your tools, and th
 
 ### A route of your own
 
-Leave out `path` when the route needs its own guard. Inject the adapter and call `handle()`:
+An assistant sends all its calls to one address of your app. With the option `path`, Moost makes this route for you. It has no guard of its own: the global guard of the app protects it, the one from `app.applyGlobalInterceptors()`. **Without a global guard, the route is open to everybody.**
+
+Write the route yourself when it needs something of its own, for example a login with a token that the rest of the app does not have. Leave out `path`, and pass the request on with `handle()`:
 
 ```ts
 import { All, Authenticate } from '@moostjs/event-http'
 import { MoostMcp } from '@moostjs/event-mcp'
 import { Controller } from 'moost'
 
-@Controller('assistants')
+@Controller('assistants') // the address is /assistants
 export class AssistantsController {
   constructor(private mcp: MoostMcp) {}
 
   @All('')
-  @Authenticate(tokenGuard)
+  @Authenticate(tokenGuard) // without a valid token: 401, no tool runs
   handle() {
-    return this.mcp.handle()
+    return this.mcp.handle() // finds the tool, calls it and answers
   }
 }
 ```
 
-Use `@All()`, not `@Post()`: a program that tries another method has to get the status 405.
+The method is only the door: `tokenGuard` decides who comes in, and `this.mcp.handle()` does all the rest. How to write such a guard is in [Authentication](/webapp/auth#_1-check-the-token-remember-the-user).
 
-`handle()` reads the body, and nothing reads it before. So the interceptors of this route can check the headers first, and its [body limits](/webapp/security) count. The checks of the tool (`visible`, `scope`, its interceptors) run after the whole body is in. A request brings one call at most: a list of messages gets the status 400.
+- **Use `@All()`, not `@Post()`.** Assistants send a `POST`. Some first try another method, and `handle()` gives them the status 405 that they expect.
+- **The guard runs before the body is read**, so a request without a login costs little. The [body limits](/webapp/security) of the route count.
+- **The checks of a tool come later**: `visible`, `scope` and its own interceptors run when the body is in.
+- **One call for each request.** A list of messages gets the status 400.
 
 ## Test a tool
 

@@ -10,7 +10,7 @@ import StartLinks from './StartLinks.vue'
                 <p class="name">Moost</p>
                 <h1>One controller. Every event.</h1>
                 <p class="line">
-                    <span>HTTP, WebSocket, CLI and workflows</span>
+                    <span>HTTP, WebSocket, CLI, workflows and MCP</span>
                     <span>{{ ' ' }}in one TypeScript framework, without module classes.</span>
                 </p>
                 <StartLinks also="GitHub" href="https://github.com/moostjs/moostjs" />
@@ -20,6 +20,7 @@ import StartLinks from './StartLinks.vue'
                 <i class="ws">ws://</i>
                 <i class="cli">$ _</i>
                 <i class="wf"><b></b><b></b><b></b></i>
+                <i class="mcp">MCP</i>
                 <!-- The chain of the logo. -->
                 <svg viewBox="4 40 142 69">
                     <defs>
@@ -109,7 +110,7 @@ h1 {
     background: #23408c;
 }
 
-/* The chain that holds the four events. */
+/* The chain that holds the five events. */
 .emblem {
     --width: 280px;
 
@@ -172,6 +173,10 @@ i {
     height: 0.75em;
     border-radius: 50%;
     background: #fff;
+}
+.mcp {
+    bottom: -5%;
+    left: 38%;
 }
 /* The step that waits. */
 .wf b:nth-child(2) {

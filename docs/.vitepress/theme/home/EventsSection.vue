@@ -32,6 +32,17 @@ export class OrdersController {
   }
 }`
 
+const tool = `
+@Controller('orders')
+export class OrdersController {
+  constructor(private orders: Orders) {}
+
+  ‹own|@McpTool('ship_order')›
+  shipOrder(@McpInput() input: OrderId) {
+    return this.orders.ship(input.id)
+  }
+}`
+
 const EVENTS = [
     {
         id: 'http',
@@ -77,6 +88,16 @@ const EVENTS = [
 }`,
         note: 'Paused, until somebody signs',
     },
+    {
+        id: 'mcp',
+        name: 'MCP',
+        text: 'an AI tool',
+        code: tool,
+        ask: `‹anno|You:› Ship order A-7, please.
+‹anno|Claude →› ship_order {"id":"A-7"}`,
+        answer: '{"id":"A-7","status":"shipped"}',
+        note: 'Claude reads the answer',
+    },
 ]
 </script>
 
@@ -86,7 +107,7 @@ const EVENTS = [
             <SectionHead
                 decorator="@Controller('orders')"
                 title="Pick an event."
-                line="One method answers three of them. The workflow step lives next to it."
+                line="One method answers three of them. The workflow step and the AI tool live next to it."
                 more="/moost/what"
                 about="controllers and events"
             />
@@ -153,6 +174,10 @@ label {
     line-height: 1.4;
     cursor: pointer;
 }
+/* Five of them on a phone: the first is wide, the others stand in pairs. */
+label:first-of-type {
+    grid-column: 1 / -1;
+}
 label b {
     color: var(--vp-c-text-1);
     font-family: var(--font-display);
@@ -176,10 +201,11 @@ label:has(:focus-visible) {
     outline-offset: 2px;
 }
 /* The state of the radio buttons: it works without JavaScript. */
-.stage:has([value='http']:checked) :is(.ws, .cli, .wf),
-.stage:has([value='ws']:checked) :is(.http, .cli, .wf),
-.stage:has([value='cli']:checked) :is(.http, .ws, .wf),
-.stage:has([value='wf']:checked) :is(.http, .ws, .cli) {
+.stage:has([value='http']:checked) :is(.ws, .cli, .wf, .mcp),
+.stage:has([value='ws']:checked) :is(.http, .cli, .wf, .mcp),
+.stage:has([value='cli']:checked) :is(.http, .ws, .wf, .mcp),
+.stage:has([value='wf']:checked) :is(.http, .ws, .cli, .mcp),
+.stage:has([value='mcp']:checked) :is(.http, .ws, .cli, .wf) {
     display: none;
 }
 .talk {
@@ -217,7 +243,10 @@ label:has(:focus-visible) {
 }
 @media (min-width: 720px) {
     fieldset {
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(5, 1fr);
+    }
+    label:first-of-type {
+        grid-column: auto;
     }
 }
 @media (min-width: 1000px) {

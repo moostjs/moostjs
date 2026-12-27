@@ -4,7 +4,7 @@ import { sidebar } from './sidebar'
 import { atscriptGrammar } from './theme/atscript-grammar'
 // import { configRu } from './config.ru'
 
-const ogDescription = 'Moost — TypeScript framework with NestJS-style controllers, DI, pipes, and interceptors, without module ceremony. HTTP, WebSocket, CLI, and workflows.'
+const ogDescription = 'Moost — TypeScript framework with NestJS-style controllers, DI, pipes, and interceptors, without module ceremony. HTTP, WebSocket, CLI, workflows, and tools for AI assistants (MCP).'
 const ogImage = 'https://moost.org/og-moost.png'
 const twitterImage = 'https://moost.org/moostjs-small.png'
 const ogTitle = 'Moost'
