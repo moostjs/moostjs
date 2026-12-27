@@ -3,12 +3,6 @@ import type { TWooksMcpOptions } from '@wooksjs/event-mcp'
 /** Options of {@link MoostMcp}. */
 export interface TMoostMcpOptions extends TWooksMcpOptions {
   /**
-   * The path of the HTTP route that serves the tools, under the `globalPrefix` of the app. Global
-   * interceptors run for its requests. Leave it out to write the route yourself: a method of a
-   * controller with `@All()` that returns `mcp.handle()`.
-   */
-  path?: string
-  /**
    * Makes the JSON Schema of a model: `buildJsonSchema` of `@atscript/typescript/utils`. Needed as
    * soon as a tool has an input or an `output` model.
    */
@@ -24,7 +18,7 @@ export type TMcpJsonSchemaBuilder = (
   // the parameter is the annotated type of `@atscript/typescript`, which depends on moost
   // oxlint-disable-next-line typescript/no-explicit-any
   type: any,
-  opts?: { closed?: boolean },
+  opts?: { closed?: boolean; optionalNull?: boolean },
 ) => Record<string, unknown>
 
 /** Options of {@link McpTool}. */
@@ -57,5 +51,18 @@ export interface TMoostMcpToolOptions {
   _meta?: Record<string, unknown>
 }
 
-/** Handler metadata of a tool. */
+/** Options of {@link McpPrompt}. */
+export interface TMoostMcpPromptOptions {
+  /** The name for people. Default: `@Label()` of the method. */
+  title?: string
+  /**
+   * What the prompt is for: a person chooses it by this text. Default: `@Description()` of the
+   * method.
+   */
+  description?: string
+  /** Whether the user of this HTTP request has the prompt. */
+  visible?: () => boolean | Promise<boolean>
+}
+
+/** Handler metadata of a tool, or of a prompt, which has some of the same options. */
 export type TMcpHandlerMeta = TMoostMcpToolOptions

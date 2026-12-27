@@ -2,7 +2,7 @@
 
 A tool can do what a route can do, so it needs the same protection. The checks run in this order:
 
-1. The HTTP request: global interceptors, or the guards of [your own route](./#a-route-of-your-own).
+1. The HTTP request: global interceptors, or the guards of [the route](./#the-route).
 2. `visible`: whether the user has the tool at all.
 3. `scope`: whether the connection has the right.
 4. The call: interceptors of the app, the controller and the method.
@@ -13,13 +13,13 @@ The examples use `useUser()` and `tokenGuard` from the [authentication page](/we
 
 ## Sign in
 
-Refuse a request without a login before any tool runs. A global guard covers the route that `path` creates:
+Refuse a request without a login before any tool runs. A global guard covers the route with `@Mcp()` too:
 
 ```ts
 app.applyGlobalInterceptors(tokenGuard)
 ```
 
-If only the tools need a login, write [the route yourself](./#a-route-of-your-own) with `@Authenticate(tokenGuard)`.
+If only the tools need a login, put `@Authenticate(tokenGuard)` on [the method with `@Mcp()`](./#the-route).
 
 ## Guard a tool
 
@@ -57,7 +57,6 @@ import { useResponse } from '@wooksjs/event-http'
 
 new MoostMcp({
   name: 'Vet practice',
-  path: '/mcp',
   jsonSchema: buildJsonSchema,
   requireScope: (scope) => {
     if (useUser().scopes.includes(scope)) return

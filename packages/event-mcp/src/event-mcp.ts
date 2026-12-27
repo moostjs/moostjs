@@ -1,30 +1,33 @@
 import type { MoostHttp } from '@moostjs/event-http'
 import { createProvideRegistry } from '@prostojs/infact'
 import { createMcpApp, WooksMcp } from '@wooksjs/event-mcp'
-import type { TMcpToolOptions, ToolAnnotations } from '@wooksjs/event-mcp'
+import type { TMcpPromptOptions, TMcpToolOptions, ToolAnnotations } from '@wooksjs/event-mcp'
 import type { Moost, TMoostAdapter, TMoostAdapterOptions } from 'moost'
 import { defineMoostEventHandler, getMoostMate, MOOST_ADAPTER_BRAND } from 'moost'
 
-import { MCP_INPUT } from './decorators'
-import { createEndpoint } from './endpoint'
+import { MCP_INPUT, MCP_PROMPT } from './decorators'
 import { readModel, resultChecker, validationText } from './model'
 import type { TMcpHandlerMeta, TMoostMcpOptions } from './types'
 
 const LOGGER_TITLE = 'moost-mcp'
 
+/** An assistant leaves an optional field out: "or null" in each schema would only be longer. */
+const INPUT_SCHEMA = { optionalNull: false }
+
 const NO_INPUT = { type: 'object', properties: {}, additionalProperties: false }
 
-interface TBoundTool {
+interface TBound<T> {
   /** The controller and the method, for messages. */
   where: string
-  options: TMcpToolOptions
+  options: T
   handler: () => unknown
 }
 
 /**
  * ## Moost MCP Adapter
  *
- * Offers methods of controllers to AI assistants as tools, over the HTTP server of the app.
+ * Offers methods of controllers to AI assistants as tools and prompts, over the HTTP server of the
+ * app.
  *
  * ```ts
  * │  import { buildJsonSchema } from '@atscript/typescript/utils'
@@ -33,8 +36,8 @@ interface TBoundTool {
  * │
  * │  const app = new Moost()
  * │  app.adapter(new MoostHttp()).listen(3000)
- * │  app.adapter(new MoostMcp({ name: 'Vet practice', path: '/mcp', jsonSchema: buildJsonSchema }))
- * │  app.registerControllers(AnimalTools)
+ * │  app.adapter(new MoostMcp({ name: 'Vet practice', jsonSchema: buildJsonSchema }))
+ * │  app.registerControllers(AnimalTools) // and a method with `@Mcp()`
  * │  await app.init()
  * ```
  */
@@ -46,11 +49,13 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
 
   protected mcpApp?: WooksMcp
 
-  private readonly tools = new Map<string, TBoundTool>()
+  private readonly tools = new Map<string, TBound<TMcpToolOptions>>()
+
+  private readonly prompts = new Map<string, TBound<TMcpPromptOptions>>()
 
   constructor(protected opts: TMoostMcpOptions) {}
 
-  /** The Wooks app with the tools. It exists once the app is initialized. */
+  /** The Wooks app with the tools and prompts. It exists once the app is initialized. */
   public getMcpApp(): WooksMcp {
     if (!this.mcpApp) {
       throw new Error('[moost-mcp] The tools are ready after app.init()')
@@ -59,27 +64,21 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
   }
 
   /**
-   * Answers the current HTTP request, for a route of your own:
-   *
-   * ```ts
-   * │  @All('assistants')
-   * │  assistants() {
-   * │      return this.mcp.handle()
-   * │  }
-   * ```
+   * Answers the current HTTP request. `@Mcp()` calls it; call it yourself only where the decorator
+   * does not fit.
    */
   public handle(): Promise<Response> {
     return this.getMcpApp().handle()
   }
 
-  async onInit(moost: Moost) {
+  onInit(moost: Moost) {
     const http = moost['adapters'].find(({ name }) => name === 'http') as MoostHttp | undefined
     if (!http) {
       throw new Error(
         '[moost-mcp] MoostMcp serves its tools over HTTP: attach MoostHttp to the app too',
       )
     }
-    const { path, errorText, ...opts } = this.opts
+    const { errorText, ...opts } = this.opts
     this.mcpApp = createMcpApp(
       { ...opts, errorText: (error) => errorText?.(error) ?? validationText(error) },
       http.getHttpApp(),
@@ -87,10 +86,8 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
     for (const [name, { options, handler }] of this.tools) {
       this.mcpApp.tool(name, options, handler)
     }
-    if (path !== undefined) {
-      // bound like any controller, so that the interceptors of the app run for the request
-      moost.registerControllers(createEndpoint(path, () => this.handle()))
-      await moost['bindControllers']()
+    for (const [name, { options, handler }] of this.prompts) {
+      this.mcpApp.prompt(name, options, handler)
     }
   }
 
@@ -103,16 +100,21 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
 
   bindHandler<T extends object = object>(opts: TMoostAdapterOptions<TMcpHandlerMeta, T>): void {
     for (const handler of opts.handlers) {
-      if (handler.type !== 'MCP') {
+      const isPrompt = handler.type === MCP_PROMPT
+      if (handler.type !== 'MCP' && !isPrompt) {
         continue
       }
       const name = handler.path || String(opts.method)
       const where = `${opts.controllerName}.${String(opts.method)}()`
-      const other = this.tools.get(name)
+      const other = (isPrompt ? this.prompts : this.tools).get(name)
       if (other) {
+        const kind = isPrompt ? 'prompts' : 'tools'
         throw new Error(
-          `[moost-mcp] Two tools have the name "${name}": ${other.where} and ${where}`,
+          `[moost-mcp] Two ${kind} have the name "${name}": ${other.where} and ${where}`,
         )
+      }
+      if ('visible' in handler && typeof handler.visible !== 'function') {
+        throw new Error(`[moost-mcp] ${where}: visible must be a function`)
       }
       const run = defineMoostEventHandler({
         loggerTitle: LOGGER_TITLE,
@@ -121,14 +123,19 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
         controllerMethod: opts.method,
         controllerName: opts.controllerName,
         resolveArgs: opts.resolveArgs,
-        targetPath: name,
+        // a tool may have the same name: no name has a colon
+        targetPath: isPrompt ? `prompt:${name}` : name,
         controllerPrefix: opts.prefix,
         handlerType: handler.type,
         throwErrorResponse: true,
       })
-      this.tools.set(name, { where, ...this.describeTool(name, where, opts, handler, run) })
+      if (isPrompt) {
+        this.prompts.set(name, { where, options: describePrompt(opts, handler), handler: run })
+      } else {
+        this.tools.set(name, { where, ...this.describeTool(name, where, opts, handler, run) })
+      }
 
-      opts.logHandler(`${__DYE_CYAN__}(MCP)${__DYE_GREEN__}${name}`)
+      opts.logHandler(`${__DYE_CYAN__}(${handler.type})${__DYE_GREEN__}${name}`)
       opts.register(handler, name, [])
     }
   }
@@ -139,11 +146,12 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
     { fakeInstance, method }: TMoostAdapterOptions<TMcpHandlerMeta, T>,
     handler: TMcpHandlerMeta,
     run: () => unknown,
-  ): Omit<TBoundTool, 'where'> {
+  ): Omit<TBound<TMcpToolOptions>, 'where'> {
     const { jsonSchema, requireScope } = this.opts
     const meta = getMoostMate().read(fakeInstance, method as string)
     const param = meta?.params?.find(({ paramSource }) => paramSource === MCP_INPUT)
-    const input = param && readModel(param.type, jsonSchema, `${where}: the type of @McpInput()`)
+    const input =
+      param && readModel(param.type, jsonSchema, `${where}: the type of @McpInput()`, INPUT_SCHEMA)
     // by its key: `undefined`, from a circular import for example, must not switch the check off
     const output =
       'output' in handler ? readModel(handler.output, jsonSchema, `${where}: output`) : undefined
@@ -151,9 +159,6 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
     if ('scope' in handler && !(scope && requireScope)) {
       const missing = scope ? 'MoostMcp needs the option "requireScope"' : 'it must be a text'
       throw new Error(`[moost-mcp] ${where} has a scope: ${missing}`)
-    }
-    if ('visible' in handler && typeof handler.visible !== 'function') {
-      throw new Error(`[moost-mcp] ${where}: visible must be a function`)
     }
     const check = output && resultChecker(output.model, name)
     const fromModel = (key: string) => input?.model.metadata.get(key) as string | undefined
@@ -176,5 +181,17 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
       },
       handler: check ? async () => check(await run()) : run,
     }
+  }
+}
+
+function describePrompt<T extends object>(
+  { fakeInstance, method }: TMoostAdapterOptions<TMcpHandlerMeta, T>,
+  handler: TMcpHandlerMeta,
+): TMcpPromptOptions {
+  const meta = getMoostMate().read(fakeInstance, method as string)
+  return {
+    title: handler.title ?? meta?.label,
+    description: handler.description ?? meta?.description,
+    visible: handler.visible,
   }
 }

@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises'
 import { inspect } from 'util'
 
-import { All, Authenticate, defineAuthGuard, HttpError } from '@moostjs/event-http'
+import { All, Authenticate, defineAuthGuard, Header, HttpError } from '@moostjs/event-http'
 import { useResponse } from '@wooksjs/event-http'
 import {
   Controller,
@@ -13,6 +13,7 @@ import {
   eventTypeKey,
   getHandlerPaths,
   getMoostMate,
+  Inherit,
   Injectable,
   Intercept,
   Label,
@@ -21,7 +22,16 @@ import {
 } from 'moost'
 import { describe, expect, it, vi } from 'vitest'
 
-import { McpInput, McpTool, McpToolError, mcpResult, MoostMcp, useMcpCall } from '..'
+import {
+  Mcp,
+  McpInput,
+  McpPrompt,
+  McpTool,
+  McpToolError,
+  mcpResult,
+  MoostMcp,
+  useMcpCall,
+} from '..'
 import { boot, callOf, connect, log, post, start, statusOf } from './app.artifacts'
 import { buildJsonSchema, model } from './model.artifacts'
 
@@ -283,6 +293,163 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
   })
 })
 
+describe.each(['2026-07-28', 'legacy'])('prompts, protocol %s', (mode) => {
+  const message = (value: string) => ({ role: 'user', content: { type: 'text', text: value } })
+  type TClient = Awaited<ReturnType<typeof connect>>
+  const listOf = async (client: TClient) => {
+    const { prompts } = await client.listPrompts()
+    return prompts
+  }
+  const messagesOf = async (client: TClient, name: string) => {
+    const { messages } = await client.getPrompt({ name })
+    return messages
+  }
+
+  it('describes a prompt by its method, and answers with its text', async () => {
+    @Injectable()
+    class Practice {
+      name = 'Vet practice'
+    }
+    @Controller('ignored')
+    class Prompts {
+      constructor(private practice: Practice) {}
+
+      @McpPrompt('check_up', { title: 'Check-up', description: 'Plans it.' })
+      @Label('From the method')
+      async plan() {
+        return `Plan a check-up at the ${this.practice.name}.`
+      }
+
+      @McpPrompt()
+      @Label('From the method')
+      @Description('Also from the method.')
+      byMethod() {
+        return 'text'
+      }
+
+      @McpPrompt({ description: 'Only for some.', visible: () => false })
+      hidden() {
+        return 'secret'
+      }
+    }
+    const { url } = await start(Prompts)
+    const client = await connect(url, mode)
+
+    expect(await listOf(client)).toEqual([
+      { name: 'check_up', title: 'Check-up', description: 'Plans it.' },
+      { name: 'byMethod', title: 'From the method', description: 'Also from the method.' },
+    ])
+    expect(await messagesOf(client, 'check_up')).toEqual([
+      message('Plan a check-up at the Vet practice.'),
+    ])
+    await expect(client.getPrompt({ name: 'hidden' })).rejects.toMatchObject({ code: -32602 })
+  })
+
+  it('runs interceptors, and keeps an unexpected error in the log', async () => {
+    const events: unknown[] = []
+    const ran = vi.fn(() => 'text')
+    @Controller()
+    class Prompts {
+      @McpPrompt()
+      @Intercept(
+        defineBeforeInterceptor(() => {
+          throw new HttpError(403, 'Not for you')
+        }, TInterceptorPriority.GUARD),
+      )
+      guarded() {
+        return ran()
+      }
+
+      @McpPrompt()
+      @Intercept(defineAfterInterceptor((response, reply) => reply(`${response as string}!`)))
+      changed() {
+        return ran()
+      }
+
+      @McpPrompt()
+      broken() {
+        throw new Error('hunter2')
+      }
+
+      @McpPrompt()
+      noText() {
+        return { password: 'hunter2' }
+      }
+    }
+    const { url } = await start(Prompts, {
+      setup: (app) =>
+        app.applyGlobalInterceptors(
+          defineBeforeInterceptor(() => {
+            events.push(current().get(eventTypeKey))
+          }),
+        ),
+    })
+    const client = await connect(url, mode)
+    const errorOf = (name: string) => client.getPrompt({ name }).catch((error) => error)
+
+    expect(await errorOf('guarded')).toMatchObject({ code: -32602, message: 'Not for you' })
+    expect(ran).not.toHaveBeenCalled()
+    expect(log.error).not.toHaveBeenCalled()
+
+    events.length = 0
+    expect(await messagesOf(client, 'changed')).toEqual([message('text!')])
+    expect(events).toEqual(['http', 'mcp'])
+
+    for (const name of ['broken', 'noText']) {
+      log.error.mockClear()
+      expect(await errorOf(name)).toMatchObject({ code: -32603, message: 'Internal error' })
+      expect(log.error).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('tells a prompt from a tool of the same name, also of the same method', async () => {
+    @Controller()
+    class Both {
+      @McpTool('same')
+      @McpPrompt('same')
+      same() {
+        const { tool, prompt } = useMcpCall()
+        return `tool "${tool}", prompt "${prompt}"`
+      }
+    }
+    const { app, url } = await start(Both)
+    const client = await connect(url, mode)
+
+    const { tools } = await client.listTools()
+    expect(tools).toHaveLength(1)
+    expect(await listOf(client)).toEqual([{ name: 'same' }])
+    const { content } = await client.callTool({ name: 'same' })
+    expect(content).toEqual(text('tool "same", prompt "undefined"'))
+    expect(await messagesOf(client, 'same')).toEqual([message('tool "", prompt "same"')])
+    const types = app.getControllersOverview().flatMap(({ handlers }) => handlers)
+    expect(types.map(({ type }) => type).filter((type) => type !== 'HTTP')).toEqual(
+      expect.arrayContaining(['MCP', 'MCP_PROMPT']),
+    )
+  })
+
+  it('takes prompts whose names are known only at the start of the app', async () => {
+    @Controller()
+    class Tools {
+      @McpTool()
+      ping() {}
+    }
+    const { mcp, url } = await start(Tools)
+    const before = await connect(url, mode)
+    expect(before.getServerCapabilities()).toEqual({ tools: {} })
+
+    for (const name of ['dogs', 'cats']) {
+      mcp.getMcpApp().prompt(name, { description: `About ${name}` }, () => `Tell me about ${name}.`)
+    }
+
+    const client = await connect(url, mode)
+    expect(await listOf(client)).toEqual([
+      { name: 'dogs', description: 'About dogs' },
+      { name: 'cats', description: 'About cats' },
+    ])
+    expect(await messagesOf(client, 'cats')).toEqual([message('Tell me about cats.')])
+  })
+})
+
 describe('the route', () => {
   @Controller()
   class Tools {
@@ -352,30 +519,114 @@ describe('the route', () => {
     expect(tools.map(({ name }) => name)).toEqual(['save', 'who'])
   })
 
-  it('can be a method of a controller of the app, with its own guard', async () => {
+  describe('@Mcp()', () => {
     const guard = defineAuthGuard({ bearer: {} }, ({ bearer }) => {
       if (bearer !== 'ada') {
         throw new HttpError(403)
       }
     })
+    const authorized = { authorization: 'Bearer ada' }
+    const list = { method: 'tools/list' }
+
+    it('is a route like any other: controller, path and guard', async () => {
+      @Controller('assistants')
+      class Entry {
+        @Mcp('')
+        @Authenticate(guard)
+        mcp() {}
+      }
+      const { origin } = await start(Tools, { requireScope, entry: Entry })
+      expect(await statusOf(`${origin}/mcp`, list)).toBe(404)
+      expect(await statusOf(`${origin}/assistants`, list)).toBe(401)
+      expect(await statusOf(`${origin}/assistants`, list, authorized)).toBe(200)
+      // the guard is one of the route, not of the tools
+      expect(await statusOf(`${origin}/assistants`, callOf('who'), authorized)).toBe(200)
+      const viaGet = await fetch(`${origin}/assistants`, { headers: authorized })
+      expect(viaGet.status).toBe(405)
+    })
+
+    it('runs the code of the method first; what it returns or throws is the answer', async () => {
+      const seen = vi.fn()
+      @Controller()
+      class Entry {
+        @Mcp()
+        async mcp(@Header('x-mode') mode?: string) {
+          await Promise.resolve()
+          seen(mode)
+          if (mode === 'closed') {
+            throw new HttpError(503, 'Closed')
+          }
+          return mode === 'own' ? { own: true } : undefined
+        }
+      }
+      const { url } = await start(Tools, { requireScope, entry: Entry })
+      expect(await statusOf(url, list)).toBe(200)
+      expect(await statusOf(url, list, { 'x-mode': 'closed' })).toBe(503)
+      const own = await post(url, list, { 'x-mode': 'own' })
+      expect(await own.json()).toEqual({ own: true })
+      expect(seen).toHaveBeenCalledTimes(3)
+    })
+
+    it('answers before the other interceptors look at the answer or an error', async () => {
+      const responses: unknown[] = []
+      const errors: unknown[] = []
+      @Controller()
+      class Entry {
+        @Intercept(
+          defineInterceptor(
+            {
+              after: (response) => {
+                responses.push(response)
+              },
+              error: (error) => {
+                errors.push(error)
+              },
+            },
+            TInterceptorPriority.AFTER_ALL,
+          ),
+        )
+        @Mcp()
+        mcp() {}
+      }
+      const { url } = await start(Tools, { requireScope, entry: Entry })
+      expect(await statusOf(url, list)).toBe(200)
+      expect(responses).toEqual([expect.any(Response)])
+      expect(await statusOf(url, callOf('save'))).toBe(403)
+      expect(errors).toEqual([expect.any(HttpError)])
+    })
+
+    it('is inherited, and the method of the subclass runs once', async () => {
+      const seen = vi.fn()
+      @Controller()
+      class Base {
+        @Mcp()
+        mcp() {}
+      }
+      @Inherit()
+      @Controller('v2')
+      class Entry extends Base {
+        mcp() {
+          seen()
+        }
+      }
+      const { origin } = await start(Tools, { requireScope, entry: Entry })
+      expect(await statusOf(`${origin}/v2/mcp`, list)).toBe(200)
+      expect(seen).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('answers with handle() in a route of your own', async () => {
     @Controller('assistants')
     class Route {
       constructor(private mcp: MoostMcp) {}
 
       @All('')
-      @Authenticate(guard)
       handle() {
         return this.mcp.handle()
       }
     }
-    const { origin } = await start([Tools, Route], { requireScope, path: undefined })
-    const list = { method: 'tools/list' }
-    expect(await statusOf(`${origin}/mcp`, list)).toBe(404)
-    expect(await statusOf(`${origin}/assistants`, list)).toBe(401)
-    const authorized = { authorization: 'Bearer ada' }
-    expect(await statusOf(`${origin}/assistants`, list, authorized)).toBe(200)
-    // the guard is one of the route, not of the tools
-    expect(await statusOf(`${origin}/assistants`, callOf('who'), authorized)).toBe(200)
+    const { origin } = await start([Tools, Route], { requireScope })
+    expect(await statusOf(`${origin}/assistants`, { method: 'tools/list' })).toBe(200)
   })
 })
 
@@ -429,11 +680,29 @@ describe('the start of the app', () => {
     await refuses([toolWith(FindAnimals), Other], /"find": Tools\.find\(\) and Other\.search\(\)/)
   })
 
+  it('fails for two prompts of one name, or a visible that would not be checked', async () => {
+    @Controller()
+    class Prompts {
+      @McpPrompt('plan')
+      first() {}
+
+      @McpPrompt('plan')
+      second() {}
+    }
+    await refuses(Prompts, /Two prompts .*"plan": Prompts\.first\(\) and Prompts\.second\(\)/)
+    @Controller()
+    class Unchecked {
+      @McpPrompt({ visible: undefined })
+      plan() {}
+    }
+    await refuses(Unchecked, /Unchecked\.plan\(\): visible/)
+  })
+
   it('builds each schema once', async () => {
     const jsonSchema = vi.fn(buildJsonSchema)
     const { url } = await start(toolWith(FindAnimals), { jsonSchema: jsonSchema as never })
     expect(jsonSchema).toHaveBeenCalledTimes(1)
-    expect(jsonSchema).toHaveBeenCalledWith(FindAnimals, { closed: true })
+    expect(jsonSchema).toHaveBeenCalledWith(FindAnimals, { closed: true, optionalNull: false })
     await statusOf(url, { method: 'tools/list' })
     expect(jsonSchema).toHaveBeenCalledTimes(1)
   })

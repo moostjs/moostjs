@@ -2,11 +2,12 @@ import type { AddressInfo } from 'node:net'
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { MoostHttp } from '@moostjs/event-http'
-import { clearGlobalWooks, definePipeFn, Moost, TPipePriority } from 'moost'
+import { clearGlobalWooks, Controller, definePipeFn, Moost, TPipePriority } from 'moost'
 import type { TMoostAdapter } from 'moost'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { Mock } from 'vitest'
 
+import { Mcp } from '../entry'
 import { MoostMcp } from '../event-mcp'
 import type { TMoostMcpOptions } from '../types'
 import { buildJsonSchema } from './model.artifacts'
@@ -46,22 +47,29 @@ afterEach(async () => {
   }
 })
 
+@Controller()
+class Entry {
+  @Mcp()
+  mcp() {}
+}
+
 export interface TBootOptions extends Partial<TMoostMcpOptions> {
   /** Before the app starts: global interceptors, more adapters. */
   setup?: (app: Moost) => unknown
   globalPrefix?: string
   /** Without the HTTP adapter. */
   noHttp?: boolean
+  /** The controller with `@Mcp()`. Default: one without guards, at `/mcp`. */
+  entry?: Function
 }
 
 /** An app with tools that is not listening. */
 export async function boot(controllers: Function | Function[], opts: TBootOptions = {}) {
-  const { setup, globalPrefix, noHttp, ...mcpOptions } = opts
+  const { setup, globalPrefix, noHttp, entry = Entry, ...mcpOptions } = opts
   const app = new Moost({ logger: log, globalPrefix })
   const http = new MoostHttp({ logger: log })
   const mcp = new MoostMcp({
     name: 'Test app',
-    path: '/mcp',
     jsonSchema: buildJsonSchema,
     ...mcpOptions,
   })
@@ -71,7 +79,7 @@ export async function boot(controllers: Function | Function[], opts: TBootOption
     app.adapter(http as TMoostAdapter<any>)
   }
   app.applyGlobalPipes(validatorPipe())
-  app.registerControllers(...[controllers].flat())
+  app.registerControllers(entry, ...[controllers].flat())
   await setup?.(app)
   await app.init()
   return { app, http, mcp }

@@ -21,9 +21,15 @@ npm install @moostjs/event-mcp @moostjs/event-http @modelcontextprotocol/server
 import { validatorPipe } from '@atscript/moost-validator'
 import { buildJsonSchema } from '@atscript/typescript/utils'
 import { MoostHttp } from '@moostjs/event-http'
-import { McpInput, McpTool, MoostMcp } from '@moostjs/event-mcp'
+import { Mcp, McpInput, McpTool, MoostMcp } from '@moostjs/event-mcp'
 import { Controller, Moost } from 'moost'
 import { FindAnimals } from './find-animals.as'
+
+@Controller()
+class AssistantsController {
+  @Mcp() // the route /mcp: put a guard here
+  mcp() {}
+}
 
 @Controller()
 class AnimalTools {
@@ -35,9 +41,9 @@ class AnimalTools {
 
 const app = new Moost()
 app.adapter(new MoostHttp()).listen(3000)
-app.adapter(new MoostMcp({ name: 'Vet practice', path: '/mcp', jsonSchema: buildJsonSchema }))
+app.adapter(new MoostMcp({ name: 'Vet practice', jsonSchema: buildJsonSchema }))
 app.applyGlobalPipes(validatorPipe())
-app.registerControllers(AnimalTools)
+app.registerControllers(AssistantsController, AnimalTools)
 await app.init()
 ```
 

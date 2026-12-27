@@ -1,16 +1,23 @@
 # @moostjs/event-mcp
 
-Methods of controllers as tools for AI assistants (Model Context Protocol), served by the HTTP adapter. The wire protocol comes from the peer `@modelcontextprotocol/server` (2.x); the Wooks layer is `@wooksjs/event-mcp`.
+Methods of controllers as tools and prompts for AI assistants (Model Context Protocol), served by the HTTP adapter. The wire protocol comes from the peer `@modelcontextprotocol/server` (2.x); the Wooks layer is `@wooksjs/event-mcp`.
 
 `npm i @moostjs/event-mcp @moostjs/event-http @modelcontextprotocol/server`
 
 ```ts
-import { validatorPipe } from '@atscript/moost-validator'
+import { dropNullsPipe, validatorPipe } from '@atscript/moost-validator'
 import { buildJsonSchema } from '@atscript/typescript/utils'
-import { MoostHttp } from '@moostjs/event-http'
-import { McpInput, McpTool, MoostMcp } from '@moostjs/event-mcp'
+import { Authenticate, MoostHttp } from '@moostjs/event-http'
+import { Mcp, McpInput, McpTool, MoostMcp } from '@moostjs/event-mcp'
 import { Controller, Moost } from 'moost'
 import { FindAnimals } from './find-animals.as' // never `import type`
+
+@Controller()
+class AssistantsController {
+  @Mcp() // the route /mcp, for all HTTP methods
+  @Authenticate(tokenGuard) // else open, unless the app has a global guard
+  mcp() {}
+}
 
 @Controller()
 class AnimalTools {
@@ -24,9 +31,9 @@ class AnimalTools {
 
 const app = new Moost()
 app.adapter(new MoostHttp()).listen(3000)
-app.adapter(new MoostMcp({ name: 'Vet practice', path: '/mcp', jsonSchema: buildJsonSchema }))
-app.applyGlobalPipes(validatorPipe())
-app.registerControllers(AnimalTools)
+app.adapter(new MoostMcp({ name: 'Vet practice', jsonSchema: buildJsonSchema }))
+app.applyGlobalPipes(dropNullsPipe(), validatorPipe())
+app.registerControllers(AssistantsController, AnimalTools)
 await app.init()
 ```
 
@@ -34,11 +41,14 @@ await app.init()
 
 | Symbol | Use |
 |---|---|
-| `new MoostMcp({ name, path?, jsonSchema?, version?, instructions?, allowedOrigins?, requireScope?, errorText?, logger? })` | `jsonSchema`: pass `buildJsonSchema`. `path`: the adapter registers the route, under `globalPrefix`. `allowedOrigins`: web pages that may call; `'*'` = all, only when each call needs an `Authorization` token, never with cookies |
-| `mcp.handle()` | without `path`: return it from a method with `@All()` (not `@Post()`: other methods must get 405). Inject `MoostMcp` in the constructor |
+| `new MoostMcp({ name, jsonSchema?, version?, instructions?, allowedOrigins?, requireScope?, errorText?, logger? })` | `jsonSchema`: pass `buildJsonSchema`. `allowedOrigins`: web pages that may call; `'*'` = all, only when each call needs an `Authorization` token, never with cookies |
+| `@Mcp(path?)` | the method answers the route with the tools and prompts. Contains `@All(path)`: do not add a route decorator; default path = method name. Prefixes, guards, limits as on any route. The method may be empty; its code runs first, a value it returns is the answer |
+| `mcp.handle()` | what `@Mcp()` calls; inject `MoostMcp` to call it in code of your own |
 | `@McpTool(name?, { title?, description?, readOnly?, destructive?, idempotent?, openWorld?, output?, scope?, visible?, _meta? })` | name defaults to the method name; `@McpTool({...})` works too |
+| `@McpPrompt(name?, { title?, description?, visible? })` | the method returns a string: a ready-made text that a person picks in the client (a slash command in Claude Code). No input. Name, title, description default to the method name, `@Label()`, `@Description()` |
+| `mcp.getMcpApp().prompt(name, { title?, description?, visible? }, () => text)` | after `app.init()`, for prompts whose names are known only at start. Moost interceptors run for the request, not for such a prompt |
 | `@McpInput()` | the whole input; the parameter type is the `.as` model. No parameter = a tool without input |
-| `useMcpCall()` | `{ tool, input, clientInfo?, signal, progress(done, total?, message?) }` |
+| `useMcpCall()` | `{ tool, prompt?, input, clientInfo?, signal, progress(done, total?, message?) }`. In a prompt: `prompt` = its name, `tool` = `''` |
 | `McpToolError(message, { code?, data? })`, `mcpResult({ content })` | error for the assistant; a result sent as is (images, links) |
 
 Title and description: option > `@Label()` / `@Description()` of the method > `@meta.label` / `@meta.description` of the input model.
@@ -52,12 +62,15 @@ Title and description: option > `@Label()` / `@Description()` of the method > `@
 | 3 | `output: Model` checks the result as JSON: undeclared fields are left out, a mismatch is logged and the assistant reads `Internal error`. Without `output` everything returned is sent. |
 | 4 | A call is an event of kind `'mcp'`, child of the HTTP request: `FOR_EVENT` scopes are per call, `useAuthorization()`, `@Header()` read the request. `@Body()` is the protocol message, not the input. |
 | 5 | Global interceptors run twice: for the request (`eventTypeKey` = `'http'`) and for each call (`'mcp'`). |
-| 6 | Sign-in: a global guard, or `@Authenticate()` on a route of your own (without `path`). Refusing there gives 401; a guard on the tool gives a text to the assistant. |
+| 6 | Sign-in: a global guard, or `@Authenticate()` on the method with `@Mcp()`; without both the tools are open to everybody. Refusing there gives 401; a guard on the tool gives a text to the assistant. |
 | 7 | `visible: () => boolean` runs in the HTTP request, for the list and before a call. It has no controller instance: use composables. |
 | 8 | `scope: 'x'` calls `requireScope('x', tool)` before the call. Throw `HttpError(403)` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="x"`. |
 | 9 | `HttpError` below 500 and `McpToolError` reach the assistant, any other error is logged and read as `Internal error`. `errorText(error)` maps own classes; an error with such a text is not logged. Logged errors are whole and can quote data. |
-| 10 | The start fails for: no `MoostHttp`, an input or output that is no object model, `scope` without `requireScope`, two tools of one name. |
+| 10 | The start fails for: no `MoostHttp`, an input or output that is no object model, `scope` without `requireScope`, two tools or two prompts of one name. A tool and a prompt may share one. |
 | 11 | `readOnly`, `destructive`, ... are hints, no protection. |
+| 12 | A prompt runs like a call: event kind `'mcp'`, guards, interceptors, `FOR_EVENT`. An error answers the request as a JSON-RPC error, with the texts of rule 9. A result that is no string is logged and read as `Internal error`. |
+| 13 | Assistants see optional fields as "may be left out", never "or null" (`null` only where the model names it). Some send `null` anyway: `dropNullsPipe()` of `@atscript/moost-validator` removes it from `@McpInput()`. |
+| 14 | Handler type (`getHandlerPaths`, controllers overview): `'MCP'` for a tool, `'MCP_PROMPT'` for a prompt. `useControllerContext().getRoute()` and traces: `find_animals`, `prompt:plan_check_up`. |
 
 ## See also
 

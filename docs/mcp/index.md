@@ -47,7 +47,23 @@ export class AnimalTools {
 }
 ```
 
-**3. The app:**
+**3. The route.** An assistant sends all its calls to one address of your app. A method with `@Mcp()` answers there:
+
+```ts
+// src/assistants.controller.ts
+import { Mcp } from '@moostjs/event-mcp'
+import { Controller } from 'moost'
+
+@Controller()
+export class AssistantsController {
+  @Mcp()
+  mcp() {} // the address is /mcp
+}
+```
+
+The method stays empty: `@Mcp()` finds the tool, calls it and answers.
+
+**4. The app:**
 
 ```ts
 // src/main.ts
@@ -57,12 +73,13 @@ import { MoostHttp } from '@moostjs/event-http'
 import { MoostMcp } from '@moostjs/event-mcp'
 import { Moost } from 'moost'
 import { AnimalTools } from './animal.tools'
+import { AssistantsController } from './assistants.controller'
 
 const app = new Moost()
 const http = app.adapter(new MoostHttp())
-app.adapter(new MoostMcp({ name: 'Vet practice', path: '/mcp', jsonSchema: buildJsonSchema }))
+app.adapter(new MoostMcp({ name: 'Vet practice', jsonSchema: buildJsonSchema }))
 app.applyGlobalPipes(validatorPipe())
-app.registerControllers(AnimalTools)
+app.registerControllers(AssistantsController, AnimalTools)
 await app.init()
 http.listen(3000)
 ```
@@ -79,26 +96,21 @@ A wrong input comes back as `name: Expected string, got number`, so the assistan
 The schema only tells the assistant what to send. Without `validatorPipe()` your method gets whatever comes.
 :::
 
+::: warning Everybody can call this address
+The route has no guard yet. It is protected like any other route, see [The route](#the-route).
+:::
+
 ### `null` for a field that is left out
 
-Some assistants send `null` for an optional field, and the check allows it. But TypeScript says `page?: number`, and in `const { page = 1 } = input` a `null` stays `null`. This pipe removes it:
+Some assistants send `null` for an optional field, and the check allows it. But TypeScript says `page?: number`, and in `const { page = 1 } = input` a `null` stays `null`. This pipe removes it, for the input of all tools:
 
 ```ts
-// src/drop-nulls.ts
-import { dropOptionalNulls, isAnnotatedType } from '@atscript/typescript/utils'
-import { definePipeFn, TPipePriority } from 'moost'
+import { dropNullsPipe, validatorPipe } from '@atscript/moost-validator'
 
-export const dropNulls = definePipeFn((value, { targetMeta }) => {
-  const type = targetMeta?.type
-  return isAnnotatedType(type) ? dropOptionalNulls(type, value) : value
-}, TPipePriority.BEFORE_VALIDATE)
+app.applyGlobalPipes(dropNullsPipe(), validatorPipe())
 ```
 
-```ts
-find(@McpInput() @Pipe(dropNulls) input: FindAnimals) {
-```
-
-A field with the type `string | null` keeps its `null`.
+A field with the type `string | null` keeps its `null`. The bodies of your other routes are not touched.
 
 ### A tool that checks its input itself
 
@@ -116,6 +128,33 @@ save(@McpInput() @Unchecked() input: SaveAnimals) {
 
 The assistant still learns the schema. Now nothing but your code checks the input.
 
+## The route
+
+`@Mcp()` makes a normal route. The prefix of the controller counts, and without a path the address is the name of the method: `@Mcp('assistants')` or `@Mcp()`.
+
+It is protected like any other route: by the global guard of the app, or by a guard on the controller or the method. Here it asks for a token, and the rest of the app does not:
+
+```ts
+import { Authenticate } from '@moostjs/event-http'
+import { Mcp } from '@moostjs/event-mcp'
+import { Controller } from 'moost'
+
+@Controller()
+export class AssistantsController {
+  @Mcp()
+  @Authenticate(tokenGuard) // without a valid token: 401, no tool runs
+  mcp() {}
+}
+```
+
+How to write such a guard is in [Authentication](/webapp/auth#_1-check-the-token-remember-the-user).
+
+- **The guard runs before the body is read**, so a request without a login costs little. The [body limits](/webapp/security) of the route count.
+- **The checks of a tool come later**: `visible`, `scope` and its own interceptors run when the body is in.
+- **Code in the method runs first**, for a check of your own. What it returns is the answer; without a return value `@Mcp()` answers.
+- **The route takes every HTTP method.** Assistants send a `POST`. Some first try another method, and get the status 405 that they expect.
+- **One call for each request.** A list of messages gets the status 400.
+
 ## Describe a tool
 
 The assistant chooses a tool by its description. Write what the tool does and when to use it.
@@ -132,7 +171,6 @@ The assistant chooses a tool by its description. Write what the tool does and wh
 ```ts
 new MoostMcp({
   name: 'Vet practice',
-  path: '/mcp',
   jsonSchema: (type, options) =>
     buildJsonSchema(type, { ...options, describe: (field) => field.metadata.get('vet.ask') }),
 })
@@ -200,48 +238,59 @@ They run for the HTTP request, and again for the call of the tool. To do somethi
 An interceptor that writes errors to a log also sees those of your tools, and their texts may hold private data, such as the name of a file. That there is a request, as in `current().has(httpKind.keys.req)`, does not tell the two apart: a call can read its request.
 :::
 
+## Prompts
+
+A **prompt** is a ready-made text that a person picks in the program of the assistant, so nobody has to type it again. The assistant chooses a tool, a person chooses a prompt.
+
+In Moost it is a method that returns the text:
+
+```ts
+import { McpPrompt } from '@moostjs/event-mcp'
+import { Controller } from 'moost'
+
+@Controller()
+export class AnimalPrompts {
+  @McpPrompt('plan_check_up', {
+    title: 'Plan a check-up',
+    description: 'Finds an animal and suggests days for its yearly check-up.',
+  })
+  planCheckUp() {
+    return 'Ask me for the name of my animal. Find it, then suggest three days for its check-up.'
+  }
+}
+```
+
+In Claude Code this is the command `/mcp__vet__plan_check_up`, if you added the server with the name `vet`.
+
+- The name is that of the method if you leave it out. `@Label()` and `@Description()` of the method also give the title and the description.
+- A prompt has no input, so do not use `@McpInput()`.
+- Interceptors, guards and `visible` work [as for a tool](./rights#guard-a-tool). There is no `scope`. The program of the assistant shows an error to the person, with the texts of [these rules](./rights#what-the-assistant-reads).
+- If the method returns anything but a text, that is an error of your app: it is in the log, and the person reads `Internal error`.
+
+If the names are known only when the app starts, for example from a folder with texts, add the prompts after `app.init()`:
+
+```ts
+const mcp = app.adapter(new MoostMcp({ name: 'Vet practice' }))
+await app.init()
+for (const { name, description, text } of await loadPrompts()) {
+  mcp.getMcpApp().prompt(name, { description }, () => text)
+}
+http.listen(3000)
+```
+
+`loadPrompts()` is your own function. Interceptors run for the HTTP request, but not for the call of such a prompt.
+
 ## Options of the adapter
 
 | Option | Meaning |
 |---|---|
 | `name`, `version` | the name and the version of the app, as the assistant sees them |
-| `path` | the path of the tools, under the `globalPrefix` of the app. Protected by the [global guard](#a-route-of-your-own) only |
 | `jsonSchema` | `buildJsonSchema` of `@atscript/typescript/utils` |
 | `instructions` | a text for the assistant about the whole app. A function can depend on the user |
 | `allowedOrigins` | web pages that may call the tools. Other requests with an `Origin` header get 403, assistants send none. `'*'` allows [every page](https://wooks.moost.org/mcp/#requests-from-web-pages): only when each call needs a token in the `Authorization` header |
 | `requireScope` | checks the `scope` of a tool, see [Rights and errors](./rights#oauth-scopes) |
 | `errorText` | the text for an error of your own |
 | `logger` | a logger in place of that of the HTTP adapter |
-
-### A route of your own
-
-An assistant sends all its calls to one address of your app. With the option `path`, Moost makes this route for you. It has no guard of its own: the global guard of the app protects it, the one from `app.applyGlobalInterceptors()`. **Without a global guard, the route is open to everybody.**
-
-Write the route yourself when it needs something of its own, for example a login with a token that the rest of the app does not have. Leave out `path`, and pass the request on with `handle()`:
-
-```ts
-import { All, Authenticate } from '@moostjs/event-http'
-import { MoostMcp } from '@moostjs/event-mcp'
-import { Controller } from 'moost'
-
-@Controller('assistants') // the address is /assistants
-export class AssistantsController {
-  constructor(private mcp: MoostMcp) {}
-
-  @All('')
-  @Authenticate(tokenGuard) // without a valid token: 401, no tool runs
-  handle() {
-    return this.mcp.handle() // finds the tool, calls it and answers
-  }
-}
-```
-
-The method is only the door: `tokenGuard` decides who comes in, and `this.mcp.handle()` does all the rest. How to write such a guard is in [Authentication](/webapp/auth#_1-check-the-token-remember-the-user).
-
-- **Use `@All()`, not `@Post()`.** Assistants send a `POST`. Some first try another method, and `handle()` gives them the status 405 that they expect.
-- **The guard runs before the body is read**, so a request without a login costs little. The [body limits](/webapp/security) of the route count.
-- **The checks of a tool come later**: `visible`, `scope` and its own interceptors run when the body is in.
-- **One call for each request.** A list of messages gets the status 400.
 
 ## Test a tool
 

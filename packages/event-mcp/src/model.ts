@@ -15,6 +15,7 @@ export function readModel(
   type: unknown,
   jsonSchema: TMcpJsonSchemaBuilder | undefined,
   where: string,
+  options?: { optionalNull?: boolean },
 ): { model: TModel; schema: Record<string, unknown> } {
   if (!(type as TModel | undefined)?.__is_atscript_annotated_type) {
     throw new Error(
@@ -28,7 +29,7 @@ export function readModel(
         `buildJsonSchema of @atscript/typescript/utils`,
     )
   }
-  const schema = jsonSchema(type, { closed: true })
+  const schema = jsonSchema(type, { closed: true, ...options })
   if (schema.type !== 'object') {
     throw new Error(`[moost-mcp] ${where} must be an object, for example an interface`)
   }

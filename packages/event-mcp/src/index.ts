@@ -1,4 +1,5 @@
-export { McpInput, McpTool } from './decorators'
+export { McpInput, McpPrompt, McpTool } from './decorators'
+export { Mcp } from './entry'
 export * from './event-mcp'
 export * from './types'
 export {
