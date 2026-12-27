@@ -39,6 +39,8 @@ export function readModel(
 /**
  * A copy of `schema` in which a tuple has its items in `prefixItems`. MCP reads a schema as JSON
  * Schema 2020-12, and there a client refuses the whole tool for the older form, a list in `items`.
+ * `maxItems` ends the list, and not `items: false`: a client that reads draft-07 does not know
+ * `prefixItems`, and would refuse every tuple.
  */
 function withPrefixItems(schema: unknown): unknown {
   if (Array.isArray(schema)) {
@@ -52,7 +54,7 @@ function withPrefixItems(schema: unknown): unknown {
   )
   if (Array.isArray(copy.items) && copy.additionalItems === false) {
     const { additionalItems: _, items, ...rest } = copy
-    return { ...rest, prefixItems: items, items: false }
+    return { maxItems: items.length, ...rest, prefixItems: items }
   }
   return copy
 }

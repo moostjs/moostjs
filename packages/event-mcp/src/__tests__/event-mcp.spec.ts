@@ -126,7 +126,7 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
     expect(log.error).not.toHaveBeenCalled()
   })
 
-  it('writes a tuple as JSON Schema 2020-12 does, so that a client takes the tool', async () => {
+  it('writes a tuple so that clients of JSON Schema 2020-12 and of draft-07 take it', async () => {
     const number = { type: 'number' }
     // what buildJsonSchema of Atscript writes for `lines: [number, number]`
     const tuple = {
@@ -154,7 +154,6 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
     const written = {
       type: 'array',
       prefixItems: [number, number],
-      items: false,
       minItems: 2,
       maxItems: 2,
     }
