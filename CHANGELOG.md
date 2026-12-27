@@ -1,3 +1,23 @@
+## [0.7.45](https://github.com/moostjs/moostjs/compare/v0.7.44...v0.7.45) (2026-12-27)
+
+
+### Bug Fixes
+
+* **vite:** an installed app never keeps the page of another build, nor data below the prefix ([8d0eb49](https://github.com/moostjs/moostjs/commit/8d0eb49d030c7422c0f551b790a1c26c9094409a))
+* **vite:** pwa below a base with other letters ([bd4e613](https://github.com/moostjs/moostjs/commit/bd4e6133dc1e8f524c88ff1db0742ddf84695567))
+
+
+### Features
+
+* **vite:** an app that can be installed and opens without a network ([5b725d0](https://github.com/moostjs/moostjs/commit/5b725d00f1650788e2a0507cf760a2336c502ebf))
+
+
+### Performance Improvements
+
+* **vite:** a build skips the transform of the dev server ([ea0de9c](https://github.com/moostjs/moostjs/commit/ea0de9c0ead7054a4c353be0729a5329edcacc53))
+
+
+
 ## [0.7.44](https://github.com/moostjs/moostjs/compare/v0.7.43...v0.7.44) (2026-12-27)
 
 
