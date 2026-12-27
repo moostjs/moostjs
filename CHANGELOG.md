@@ -1,3 +1,12 @@
+## [0.7.42](https://github.com/moostjs/moostjs/compare/v0.7.41...v0.7.42) (2026-12-27)
+
+
+### Features
+
+* **event-mcp:** @Mcp() makes the route in place of the option path, @McpPrompt() for prompts ([35050d9](https://github.com/moostjs/moostjs/commit/35050d9ed7b78b1c674225b968e1d633d70476f8))
+
+
+
 ## [0.7.41](https://github.com/moostjs/moostjs/compare/v0.7.40...v0.7.41) (2026-12-26)
 
 
