@@ -12,6 +12,11 @@ export interface TMoostMcpOptions extends TWooksMcpOptions {
    * answers the request itself: throw an `HttpError(403)` with a `WWW-Authenticate` header.
    */
   requireScope?: (scope: string, tool: string) => void | Promise<void>
+  /**
+   * The hint `openWorld` for all tools that do not have their own. `false`: they reach only the app
+   * itself. Without any hint a client takes a tool for one that reaches the outside world.
+   */
+  openWorld?: boolean
 }
 
 export type TMcpJsonSchemaBuilder = (
@@ -36,7 +41,7 @@ export interface TMoostMcpToolOptions {
   destructive?: boolean
   /** Hint: a second call with the same input changes nothing more. */
   idempotent?: boolean
-  /** Hint: the tool reaches the world outside of the app, for example the web. */
+  /** Hint: the tool reaches the world outside of the app, for example the web. Default: the option of `MoostMcp`. */
   openWorld?: boolean
   /**
    * The model of the result. The assistant learns it, and the result is checked against it before

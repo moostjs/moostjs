@@ -97,6 +97,24 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
     expect(tools[0]).not.toHaveProperty('outputSchema')
   })
 
+  it('has openWorld for all tools, and a tool that says otherwise', async () => {
+    @Controller()
+    class Tools {
+      @McpTool()
+      own() {}
+
+      @McpTool({ openWorld: true })
+      web() {}
+    }
+    const { url } = await start(Tools, { openWorld: false })
+    const client = await connect(url, mode)
+    const { tools } = await client.listTools()
+    expect(tools.map(({ name, annotations }) => [name, annotations?.openWorldHint])).toEqual([
+      ['own', false],
+      ['web', true],
+    ])
+  })
+
   it('passes the checked input, and tells the assistant what is wrong with it', async () => {
     const seen = vi.fn()
     @Controller()

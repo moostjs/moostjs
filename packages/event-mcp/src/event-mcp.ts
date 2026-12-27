@@ -166,7 +166,7 @@ export class MoostMcp implements TMoostAdapter<TMcpHandlerMeta> {
       readOnlyHint: handler.readOnly,
       destructiveHint: handler.destructive,
       idempotentHint: handler.idempotent,
-      openWorldHint: handler.openWorld,
+      openWorldHint: handler.openWorld ?? this.opts.openWorld,
     }
     return {
       options: {

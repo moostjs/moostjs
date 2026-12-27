@@ -197,7 +197,16 @@ new MoostMcp({
 })
 ```
 
-Hints tell the assistant how careful to be: `readOnly`, `destructive`, `idempotent` and `openWorld`. An assistant may ask its user before it calls a `destructive` tool. Hints protect nothing.
+Hints tell the assistant how careful to be. An assistant may ask its user before it calls a tool that can do harm. Hints protect nothing.
+
+| Hint | Meaning | Without it |
+|---|---|---|
+| `readOnly` | the tool changes nothing | it may change something |
+| `destructive` | it may delete or overwrite something | it may. Write `destructive: false` for a tool that only adds |
+| `idempotent` | a second call with the same input changes nothing more | it may change more |
+| `openWorld` | it reaches the world outside of your app, for example the web | it may |
+
+With `readOnly: true` the next two have no meaning. For `openWorld` there is an option for all tools: `new MoostMcp({ openWorld: false })`.
 
 ```ts
 @McpTool('delete_animal', { destructive: true, description: 'Deletes an animal for good.' })
@@ -310,7 +319,9 @@ http.listen(3000)
 | `instructions` | a text for the assistant about the whole app. A function can depend on the user |
 | `allowedOrigins` | web pages that may call the tools. Other requests with an `Origin` header get 403, assistants send none. `'*'` allows [every page](https://wooks.moost.org/mcp/#requests-from-web-pages): only when each call needs a token in the `Authorization` header |
 | `requireScope` | checks the `scope` of a tool, see [Rights and errors](./rights#oauth-scopes) |
+| `openWorld` | the [hint](#describe-a-tool) `openWorld` for all tools that do not have their own |
 | `errorText` | the text for an error of your own |
+| `logError` | writes an unexpected error to [a log of your own](./rights#what-the-assistant-reads) |
 | `logger` | a logger in place of that of the HTTP adapter |
 
 ## Test a tool

@@ -41,7 +41,7 @@ await app.init()
 
 | Symbol | Use |
 |---|---|
-| `new MoostMcp({ name, jsonSchema?, version?, instructions?, allowedOrigins?, requireScope?, errorText?, logger? })` | `jsonSchema`: pass `buildJsonSchema`. `allowedOrigins`: web pages that may call; `'*'` = all, only when each call needs an `Authorization` token, never with cookies |
+| `new MoostMcp({ name, jsonSchema?, version?, instructions?, allowedOrigins?, requireScope?, openWorld?, errorText?, logError?, logger? })` | `jsonSchema`: pass `buildJsonSchema`. `allowedOrigins`: web pages that may call; `'*'` = all, only when each call needs an `Authorization` token, never with cookies |
 | `@Mcp(path?)` | the method answers the route with the tools and prompts. Contains `@All(path)`: do not add a route decorator; default path = method name. Prefixes, guards, limits as on any route. The method may be empty; its code runs first, a value it returns is the answer |
 | `mcp.handle()` | what `@Mcp()` calls; inject `MoostMcp` to call it in code of your own |
 | `@McpTool(name?, { title?, description?, readOnly?, destructive?, idempotent?, openWorld?, output?, scope?, visible?, _meta? })` | name defaults to the method name; `@McpTool({...})` works too |
@@ -65,9 +65,9 @@ Title and description: option > `@Label()` / `@Description()` of the method > `@
 | 6 | Sign-in: a global guard, or `@Authenticate()` on the method with `@Mcp()`; without both the tools are open to everybody. Refusing there gives 401; a guard on the tool gives a text to the assistant. |
 | 7 | `visible: () => boolean` runs in the HTTP request, for the list and before a call. It has no controller instance: use composables. |
 | 8 | `scope: 'x'` calls `requireScope('x', tool)` before the call. Throw `HttpError(403)` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="x"`. |
-| 9 | `HttpError` below 500 and `McpToolError` reach the assistant, any other error is logged and read as `Internal error`. `errorText(error)` maps own classes; an error with such a text is not logged. Logged errors are whole and can quote data. |
+| 9 | `HttpError` below 500 and `McpToolError` reach the assistant, any other error is logged and read as `Internal error`. `errorText(error)` maps own classes; an error with such a text is not logged. Logged errors are whole and can quote data: `logError(error, message)` writes the line instead. |
 | 10 | The start fails for: no `MoostHttp`, an input or output that is no object model, `scope` without `requireScope`, two tools or two prompts of one name. A tool and a prompt may share one. |
-| 11 | `readOnly`, `destructive`, ... are hints, no protection. |
+| 11 | `readOnly`, `destructive`, ... are hints, no protection. Without them clients assume: writes, destructive, open world. `readOnly: true` makes `destructive` and `idempotent` meaningless. `new MoostMcp({ openWorld: false })` = default for all tools. |
 | 12 | A prompt runs like a call: event kind `'mcp'`, guards, interceptors, `FOR_EVENT`. An error answers the request as a JSON-RPC error, with the texts of rule 9. A result that is no string is logged and read as `Internal error`. |
 | 13 | Assistants see optional fields as "may be left out", never "or null" (`null` only where the model names it). Some send `null` anyway: `dropNullsPipe()` of `@atscript/moost-validator` removes it from `@McpInput()`. |
 | 14 | Handler type (`getHandlerPaths`, controllers overview): `'MCP'` for a tool, `'MCP_PROMPT'` for a prompt. `useControllerContext().getRoute()` and traces: `find_animals`, `prompt:plan_check_up`. |
