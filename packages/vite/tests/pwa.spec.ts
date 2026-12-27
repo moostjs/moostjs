@@ -169,6 +169,16 @@ describe('the build', () => {
     expect(online).toEqual(['/api', '/auth', '/.well-known', '/invoices', '/login/callback'])
   })
 
+  it('takes a base with other letters as the browser and the folder do', async () => {
+    const { config, read } = await build(makeApp(), {}, {}, '/büro 1/')
+    const { scope, assets, keep } = config()
+    expect({ scope, assets }).toEqual({ scope: '/büro 1/', assets: '/büro 1/assets/' })
+    expect(keep.every((path: string) => path.startsWith(scope))).toBe(true)
+    expect(read('moost-pwa.js')).toContain('"worker":"/b%C3%BCro%201/sw.js"')
+    const removed = await build(makeApp(), { remove: true }, {}, '/büro 1/')
+    expect(removed.config()).toEqual({ scope: '/büro 1/' })
+  })
+
   it('compresses the worker with the other files', async () => {
     const { has } = await build(makeApp(), {}, { precompress: true })
     expect(has('sw.js.br')).toBe(true)

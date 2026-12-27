@@ -109,7 +109,7 @@ Typical cases are a download, the way back from a sign-in at another company, an
 Two cases that are easy to miss:
 
 - **Another app below this one,** such as `/admin/` next to an app at `/`. Without `online: ['/admin']` the first app answers for it, and the second never opens.
-- **A sign-in in front of the whole server,** by a proxy or your company. The app still opens when that sign-in has ended, and the API gets the sign-in page in place of data. Name the address of the sign-in in `online`, and go there with `location.href = '/oauth/start'` when an answer of the API is no JSON.
+- **A sign-in in front of the whole server,** by a proxy or your company. The app still opens when that sign-in has ended, and the API gets the sign-in page in place of data. Name the address of the sign-in in `online`, and go there with `location.href = '/oauth/start'` when an answer of the API is no JSON, or when a request fails while `navigator.onLine` is true.
 
 ## Tell the user about a new version
 
@@ -182,7 +182,7 @@ Every device deletes the files at its next visit, and loads the open pages again
 
 - **The browser does not offer to install.** It needs HTTPS. In Chrome, *Application*, then *Manifest* names the reason. Chrome also waits until the user has clicked once and stayed for half a minute.
 - **The app does not open offline.** Look for a warning in the console. The page and all scripts and styles must load once: if one is missing, or if your server sends the visitor to a sign-in page, nothing is kept, and the version before stays.
-- **The devices stay on an old version.** A CDN or proxy keeps `/sw.js`. The server sends it with `Cache-Control: no-cache`, whatever you set for [other files](./assets): make sure that they respect it.
+- **The devices stay on an old version.** A CDN or proxy keeps `/sw.js`. The server sends it with `Cache-Control: no-cache`, also with a longer time for [other files](./assets) (only `cacheControl: false` turns it off): make sure that they respect it.
 - **The build says that it writes `sw.js`.** You have a service worker of your own in `public`. An address can have only one, so choose one of the two.
 - **A page shows the app in place of a download.** Name the address in [`online`](#addresses-that-only-the-server-knows).
 

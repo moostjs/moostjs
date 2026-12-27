@@ -255,7 +255,7 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
         }
         res.setHeader('content-type', 'text/javascript')
         res.setHeader('cache-control', 'no-cache')
-        res.end(renderRemover(devBase))
+        res.end(renderRemover(decodeURI(devBase)))
       })
     },
   }
@@ -265,17 +265,19 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
     async writeWorker(config) {
       const dir = resolve(config.root, config.build.outDir)
       const target = join(dir, WORKER_FILE)
+      // the worker compares names as they are in the folder: `/büro/`, not `/b%C3%BCro/`
+      const scope = decodeURI(config.base)
       if (pwa.remove) {
-        await writeFile(target, renderRemover(config.base))
+        await writeFile(target, renderRemover(scope))
         return
       }
-      const keep: string[] = [config.base]
+      const keep: string[] = [scope]
       const extra: string[] = []
       const others: string[] = []
       const large: string[] = []
       const html = await readFile(join(dir, 'index.html'), 'utf8')
       const { id } = JSON.parse(await readFile(join(dir, BUILD_ID_FILE), 'utf8')) as { id: string }
-      const assets = `${config.base}${config.build.assetsDir}/`
+      const assets = `${scope}${config.build.assetsDir}/`
       const hashes = [sha256(html)]
       let size = 0
       const files = await collectFiles(dir)
@@ -288,7 +290,7 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
         if (rel === 'index.html' || rel === WORKER_FILE || isOnline) {
           continue
         }
-        const path = config.base + rel
+        const path = scope + rel
         const { size: fileSize } = await stat(file)
         const isNeeded = path.startsWith(assets) || CODE_RE.test(rel)
         const isLarge = fileSize > MAX_FILE_SIZE && !CODE_RE.test(rel)
@@ -306,7 +308,7 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
       }
       const worker = (buildId: string) =>
         renderWorker({
-          scope: config.base,
+          scope,
           buildId,
           page: html.includes(id) ? id : '',
           keep,
