@@ -1,3 +1,12 @@
+## [0.7.44](https://github.com/moostjs/moostjs/compare/v0.7.43...v0.7.44) (2026-12-27)
+
+
+### Bug Fixes
+
+* **event-mcp:** older clients take a tuple in the schema of a tool ([6f82577](https://github.com/moostjs/moostjs/commit/6f82577b22ab74701ef53909bb5168a2fc32ddd5))
+
+
+
 ## [0.7.43](https://github.com/moostjs/moostjs/compare/v0.7.42...v0.7.43) (2026-12-27)
 
 
