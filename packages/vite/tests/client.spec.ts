@@ -102,8 +102,9 @@ function device() {
     worker.dispatchEvent(new Event('statechange'))
     await settle()
   }
-  vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => registration } })
-  return { registration, become }
+  const serviceWorker = { getRegistration: async () => registration, controller: null as unknown }
+  vi.stubGlobal('navigator', { serviceWorker })
+  return { registration, become, serviceWorker }
 }
 
 /** Lets the pending fetch chain settle (only `Date` is faked). */
@@ -601,6 +602,18 @@ describe('with the option pwa: a reload shows what is on the device', () => {
     expect(calls).toHaveLength(0)
     await pwa.become('activated')
     expect(calls).toMatchObject([{ info: { current: A, latest: B } }])
+  })
+
+  it('checks at once when the page came from the device: it can be one version behind', async () => {
+    pwa = device()
+    pwa.serviceWorker.controller = {}
+    server.id = B
+    const { calls } = watch()
+    await settle()
+    await pwa.become('activated')
+    expect(calls).toMatchObject([{ info: { current: A, latest: B } }])
+    await show()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('loads nothing while the build is the same', async () => {

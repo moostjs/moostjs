@@ -51,7 +51,9 @@ Build and start it as always. The app needs no code for it, and the server no se
 | Opens it without a network | the app opens, in place of the error page of the browser |
 | You deploy a new version | it is loaded in the background, and used from the next start or reload |
 
-The files of your build are kept on the device, except those over 2 MB. The build says how many there are.
+All files of your build are kept on the device, also those that you have put into `public`. Pictures, films and other files over 2 MB are not, and the build names them. To leave out a folder, write it into [`online`](#addresses-that-only-the-server-knows).
+
+A kept file is loaded again with the next build only. So do not change one on the server by itself, such as a `config.json`: put such settings into a route below `prefix`.
 
 **Your data is not kept.** Requests below `prefix` always go to the server. Without a network they fail, as they do without `pwa`, so tell the user:
 
@@ -104,6 +106,11 @@ pwa: {
 
 Typical cases are a download, the way back from a sign-in at another company, and a link from an e-mail that a route of your server handles. Everything below the address counts too, such as `/invoices/42.pdf`.
 
+Two cases that are easy to miss:
+
+- **Another app below this one,** such as `/admin/` next to an app at `/`. Without `online: ['/admin']` the first app answers for it, and the second never opens.
+- **A sign-in in front of the whole server,** by a proxy or your company. The app still opens when that sign-in has ended, and the API gets the sign-in page in place of data. Name the address of the sign-in in `online`, and go there with `location.href = '/oauth/start'` when an answer of the API is no JSON.
+
 ## Tell the user about a new version
 
 Somebody may keep the app open for days. [`watchBuild()`](./update-open-pages) tells the page about a new version, also in an installed app. It calls `onNewBuild` once the new files are on the device, so `reload()` shows them at once:
@@ -119,7 +126,7 @@ watchBuild({
 })
 ```
 
-An open page goes on with the files of its own version until then.
+An app that opens from the device can be one version behind, so `watchBuild()` also checks at the start. An open page goes on with the files of its own version until the reload, also after one more deployment. After a second one, a part that it has not loaded yet is gone, and [the page is loaded again](./update-open-pages).
 
 ## An install button
 
@@ -166,16 +173,16 @@ Safari and Firefox do not have this offer, and neither has an app that is instal
 Do not just delete the option: the devices keep what they have, and would never see your next version. Deploy this first:
 
 ```ts
-pwa: { name: 'My Shop', icons: [], remove: true }
+pwa: { remove: true }
 ```
 
-Every device deletes the files at its next visit and loads the app from the server again. Leave it in for as long as somebody may come back with an old version.
+Every device deletes the files at its next visit, and loads the open pages again from the server, without a question. It works with server rendering too. Leave it in for as long as somebody may come back with an old version.
 
 ## If it does not work
 
 - **The browser does not offer to install.** It needs HTTPS. In Chrome, *Application*, then *Manifest* names the reason. Chrome also waits until the user has clicked once and stayed for half a minute.
-- **The app does not open offline.** Look for a warning in the console. All files must load once: if one is missing, or if your server sends the visitor to a sign-in page, nothing is kept.
-- **The devices stay on an old version.** A CDN or proxy keeps `/sw.js`. The server sends it with `Cache-Control: no-cache`: make sure that they respect it.
+- **The app does not open offline.** Look for a warning in the console. The page and all scripts and styles must load once: if one is missing, or if your server sends the visitor to a sign-in page, nothing is kept, and the version before stays.
+- **The devices stay on an old version.** A CDN or proxy keeps `/sw.js`. The server sends it with `Cache-Control: no-cache`, whatever you set for [other files](./assets): make sure that they respect it.
 - **The build says that it writes `sw.js`.** You have a service worker of your own in `public`. An address can have only one, so choose one of the two.
 - **A page shows the app in place of a download.** Name the address in [`online`](#addresses-that-only-the-server-knows).
 

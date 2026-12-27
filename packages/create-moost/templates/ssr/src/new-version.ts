@@ -4,7 +4,9 @@ import { watchBuild } from '@moostjs/vite/client'
 export function showNewVersion() {
   watchBuild({
     onNewBuild: (reload) => {
+      document.querySelector('#new-version')?.remove()
       const bar = document.createElement('button')
+      bar.id = 'new-version'
       bar.textContent = 'There is a new version. Reload'
       bar.style.cssText =
         'position: fixed; inset: auto 1rem 1rem; padding: 0.75rem; border: 0; border-radius: 8px; ' +

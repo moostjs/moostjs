@@ -47,6 +47,10 @@ export async function scaffold(data: TPrompts) {
     ...data,
     // a question that was not asked leaves no answer, and the templates need one
     pwa: Boolean(data.pwa),
+    // for a text in the source: a name can hold an apostrophe
+    quotedName: /['\\]/.test(data.projectName)
+      ? JSON.stringify(data.projectName)
+      : `'${data.projectName}'`,
     version,
   }
 

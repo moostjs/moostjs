@@ -9,9 +9,16 @@ export interface TWorkerData {
   scope: string
   /** A hash over the content of all files. */
   buildId: string
-  /** Paths to keep on the device; `scope` itself stands for the page. */
+  /** The build id in the page (`moost-build.json`), `''` when it has none. */
+  page: string
+  /**
+   * Paths that the app cannot run without; `scope` itself stands for the page. All paths are
+   * as in the folder of the build: `/a b@2x.png`.
+   */
   keep: string[]
-  /** Paths of the other files of the build: the server answers them. */
+  /** More paths to keep: when one does not load, the server answers it. */
+  extra: string[]
+  /** Paths of the files that are not kept: the server answers them. */
   others: string[]
   /** The folder of the files with a hash in their name: `/assets/`. */
   assets: string
@@ -22,21 +29,35 @@ export interface TWorkerData {
 const WORKER = `
 const PREFIX = 'moost-pwa:' + CONFIG.scope + ':'
 const CACHE = PREFIX + CONFIG.buildId
-const KEEP = new Set(CONFIG.keep)
+const KEEP = new Set([...CONFIG.keep, ...CONFIG.extra])
 const OTHERS = new Set(CONFIG.others)
 
 const isOwn = (name) => name.startsWith(PREFIX)
+
+// Browsers write the same address in more than one way: /a@2x.png or /a%402x.png
+function pathOf(url) {
+  try {
+    return decodeURIComponent(url.pathname)
+  } catch {
+    return url.pathname
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(install())
 })
 
-// All files or none: a build with a missing file would open as a broken page.
+// All files of the app or none: with a missing one it would open as a broken page.
 async function install() {
   const old = (await caches.keys()).filter(isOwn)
   const cache = await caches.open(CACHE)
   try {
-    await Promise.all(CONFIG.keep.map((path) => keep(cache, path, old)))
+    await Promise.all([
+      ...CONFIG.keep.map((path) => keep(cache, path, old)),
+      ...CONFIG.extra.map((path) =>
+        keep(cache, path, old).catch((error) => console.warn(error.message)),
+      ),
+    ])
   } catch (error) {
     await caches.delete(CACHE)
     throw error
@@ -49,21 +70,25 @@ async function keep(cache, path, old) {
   // a name with a hash never changes its content
   const known = path.startsWith(CONFIG.assets) && (await find(old, path))
   if (known) {
-    return cache.put(path, known)
+    return cache.put(encodeURI(path), known)
   }
-  const response = await fetch(path, { cache: 'reload' })
+  const response = await fetch(encodeURI(path), { cache: 'reload' })
   const type = response.headers.get('content-type') || ''
   const isPage = path === CONFIG.scope || path.endsWith('.html')
   // The server answers an unknown path with the page: that is a file that is gone.
   if (!response.ok || response.redirected || (!isPage && type.startsWith('text/html'))) {
-    throw new Error('The offline files are not complete: ' + path + ' ' + response.status)
+    throw new Error('Not kept for offline use: ' + path + ' ' + response.status)
   }
-  return cache.put(path, response)
+  // During a deployment another server, or a cache, can still have the page of the build before.
+  if (path === CONFIG.scope && !(await response.clone().text()).includes(CONFIG.page)) {
+    throw new Error('Not kept for offline use: ' + path + ' is of another build')
+  }
+  return cache.put(encodeURI(path), response)
 }
 
 async function find(names, path) {
   for (const name of names) {
-    const hit = await (await caches.open(name)).match(path, { ignoreVary: true })
+    const hit = await (await caches.open(name)).match(encodeURI(path), { ignoreVary: true })
     if (hit) {
       return hit
     }
@@ -85,7 +110,7 @@ async function activate() {
 self.addEventListener('fetch', (event) => {
   const { request } = event
   const url = new URL(request.url)
-  const path = url.pathname
+  const path = pathOf(url)
   if (
     request.method !== 'GET' ||
     url.origin !== self.location.origin ||
@@ -160,6 +185,17 @@ const REGISTER = `
     try {
       const options = { scope: CONFIG.scope, updateViaCache: 'none' }
       const registration = await workers.register(CONFIG.worker, options)
+      const watch = (worker) => {
+        let isNew = true
+        worker?.addEventListener('statechange', () => {
+          if (worker.state === 'redundant' && isNew) {
+            console.warn('This version of the app was not kept for offline use: a file did not load.')
+          }
+          isNew = isNew && worker.state === 'installing'
+        })
+      }
+      watch(registration.installing)
+      registration.addEventListener('updatefound', () => watch(registration.installing))
       // The browser looks for a new version by itself, but late. So ask at the start, and when
       // the app is shown again: an installed app stays open for days.
       let last = workers.controller ? 0 : Date.now()

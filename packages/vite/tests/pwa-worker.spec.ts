@@ -54,6 +54,7 @@ class Device {
       status,
       redirected,
       ok: status < 300,
+      clone: () => ({ text: async () => body }),
       headers: new Headers({ 'content-type': contentType }),
     }
   }
@@ -71,7 +72,11 @@ class Device {
       clients: { claim: async () => this.log('claim'), matchAll: async () => [page] },
       registration: { unregister: async () => this.log('unregister') },
     }
-    runInContext(source, createContext({ self, caches: this.caches, fetch: this.fetch, URL }))
+    const console = { warn: (text: string) => this.log('warn', text) }
+    runInContext(
+      source,
+      createContext({ self, caches: this.caches, fetch: this.fetch, URL, console }),
+    )
     const run = async (type: string) => {
       let done: Promise<void> | undefined
       listeners[type]({ waitUntil: (promise: Promise<void>) => (done = promise) })
@@ -98,7 +103,9 @@ class Device {
 const data = (over: Partial<TWorkerData> = {}): TWorkerData => ({
   scope: '/',
   buildId: 'one',
-  keep: ['/', '/assets/app-1.js', '/logo.svg'],
+  page: '',
+  keep: ['/', '/assets/app-1.js'],
+  extra: ['/logo.svg'],
   others: ['/moost-build.json', '/film.mp4'],
   assets: '/assets/',
   online: ['/api', '/.well-known', '/invoice.pdf'],
@@ -118,7 +125,7 @@ describe('install', () => {
     const device = new Device()
     await installed(device)
     const kept = [...device.stores.get('moost-pwa:/:one')!.keys()]
-    expect(kept.toSorted()).toEqual(data().keep.toSorted())
+    expect(kept.toSorted()).toEqual([...data().keep, ...data().extra].toSorted())
     expect(device.calls).toEqual(['skipWaiting', 'claim'])
   })
 
@@ -135,6 +142,44 @@ describe('install', () => {
     await expect(device.start(renderWorker(next)).install()).rejects.toThrow('/assets/app-2.js')
     expect([...device.stores.keys()]).toEqual(['moost-pwa:/:one'])
     expect(await old.go('/')).toBe('server /')
+  })
+
+  it('refuses the page of another build: a server that is not replaced yet still has it', async () => {
+    const device = new Device()
+    const old = await installed(device)
+    const next = renderWorker(data({ buildId: 'two', page: 'id-two' }))
+    await expect(device.start(next).install()).rejects.toThrow('/ is of another build')
+    expect(await old.go('/')).toBe('server /')
+    device.server = () => ({ body: '<meta content="id-two">' })
+    const worker = device.start(next)
+    await worker.install()
+    expect(await worker.go('/orders')).toBe('<meta content="id-two">')
+  })
+
+  it('goes on without a file that the app can do without', async () => {
+    const device = new Device()
+    device.server = (path) => ({ body: path, status: path === '/logo.svg' ? 404 : 200 })
+    const worker = await installed(device)
+    expect(device.calls[0]).toBe('warn Not kept for offline use: /logo.svg 404')
+    expect(await worker.go('/')).toBe('/')
+    expect(await worker.get('/logo.svg')).toBe('/logo.svg')
+    expect(device.asked).toEqual(['/logo.svg'])
+  })
+
+  it('knows a file under every way to write its name', async () => {
+    const device = new Device()
+    const names = ['/logo@2x.png', '/[id] photo.png', '/a+b&c.txt', '/ä 100%.txt']
+    const worker = await installed(device, { extra: names, others: ['/a#b.txt'] })
+    for (const name of names) {
+      const full = name.split('/').map(encodeURIComponent).join('/')
+      for (const path of [encodeURI(name), full]) {
+        expect(await worker.get(path)).toBe(`server ${encodeURI(name)}`)
+      }
+    }
+    expect(await worker.get('/[id]%20photo.png')).toBe('server /%5Bid%5D%20photo.png')
+    expect(device.asked).toEqual([])
+    expect(await worker.go('/a%23b.txt')).toBe('browser')
+    expect(await worker.go('/%E0%A4%A')).toBe('server /')
   })
 
   it('loads a file with a hash in its name only once, and every other file again', async () => {
@@ -200,6 +245,7 @@ describe('requests', () => {
     const worker = await installed(new Device(), {
       scope: '/app/',
       keep: ['/app/', '/app/assets/app-1.js'],
+      extra: [],
       assets: '/app/assets/',
     })
     expect(await worker.go('/app/orders')).toBe('server /app/')
@@ -243,7 +289,10 @@ describe('the script in the page', () => {
       visibilityState: 'visible',
     })
     const update = vi.fn(async () => {})
-    const register = vi.fn(async () => ({ update }))
+    const installing = Object.assign(new EventTarget(), { state: 'installing' })
+    const registration = Object.assign(new EventTarget(), { update, installing })
+    const register = vi.fn(async () => registration)
+    const warn = vi.fn()
     const context = createContext({
       window,
       document,
@@ -252,12 +301,16 @@ describe('the script in the page', () => {
       dispatchEvent: window.dispatchEvent.bind(window),
       Date,
       Event,
-      console,
+      console: { warn },
     })
     runInContext(renderRegister('/app/', '/app/sw.js'), context)
     await new Promise((resolve) => setTimeout(resolve, 0))
     const show = () => document.dispatchEvent(new Event('visibilitychange'))
-    return { window, register, update, show }
+    const become = (state: string) => {
+      installing.state = state
+      installing.dispatchEvent(new Event('statechange'))
+    }
+    return { window, register, update, show, become, warn }
   }
 
   it('starts the worker, and looks for a new version at the start and when the app is shown', async () => {
@@ -269,6 +322,17 @@ describe('the script in the page', () => {
     vi.setSystemTime(Date.now() + 600_001)
     show()
     expect(update).toHaveBeenCalledTimes(2)
+  })
+
+  it('says in the console when a version could not be kept', async () => {
+    const failed = await open(null)
+    failed.become('redundant')
+    expect(failed.warn).toHaveBeenCalledTimes(1)
+    const replaced = await open(null)
+    replaced.become('installed')
+    replaced.become('activated')
+    replaced.become('redundant')
+    expect(replaced.warn).not.toHaveBeenCalled()
   })
 
   it('has nothing to look for at the first visit', async () => {

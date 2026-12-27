@@ -205,11 +205,11 @@ The moost/wooks runtime relies on per-module `Symbol` slot keys (`cached()`/`key
 | 1 | Needs `middleware: true` + `prefix`; an error with `ssrEntry` (SPA only). `base` must start with `/`. |
 | 2 | `icons`: files in `public/`, square PNG 192 and 512 required (size read from the file), SVG extra, `{ src, maskable: true }` extra (does not count for the two). Missing or wrong → the build fails with the reason. |
 | 3 | The build writes `manifest.webmanifest`, `sw.js`, `moost-pwa.js` (registers the worker) and the head tags; own `theme-color` / `apple-touch-icon` tags in `index.html` win. More manifest fields: `manifest: { lang, shortcuts }`. |
-| 4 | Kept on the device: all files of the client build up to 2 MB. **No data**: requests below `prefix` and non-GET requests never touch the worker, they fail offline as without it. |
+| 4 | Kept on the device: all files of the client build with `public`; a file over 2 MB that is no script or style, and everything below `prefix` and `online`, comes from the server. A kept file changes with a build only: no `config.json` edited on the server. **No data**: requests below `prefix` and non-GET requests never touch the worker, they fail offline as without it. |
 | 5 | Every navigation is answered with the app. A URL the browser opens that the SERVER must answer outside `prefix` (download, OAuth callback, mail link) → `online: ['/invoices', '/login/callback']` (covers everything below). |
 | 6 | New deploy: loaded in the background, used from the next start or reload; open pages keep the files of their own version. `watchBuild()` / `checkBuild()` report a new build only when it is on the device, so `reload()` shows it. |
 | 7 | `onInstallable((install) => …)` from `@moostjs/vite/client`: own install button (Chrome, Edge). `install()` opens the browser's question, resolves `true` when accepted, works once: hide the button after the click. Returns `stop()`. Never called in Safari / Firefox or when installed. |
-| 8 | Removing: deleting the option leaves the old app on devices. Deploy `pwa: { name, icons: [], remove: true }` and keep it. |
+| 8 | Removing: deleting the option leaves the old app on devices. Deploy `pwa: { remove: true }` and keep it (allowed with `ssrEntry` too). |
 | 9 | Dev (`vite`): off, and a worker of an earlier build on the same port is removed. Test with `vite build` + `node dist/server/server.js`; other hosts than `localhost` need HTTPS. |
 
 ## Key imports

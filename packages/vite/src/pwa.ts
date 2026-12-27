@@ -41,21 +41,27 @@ export interface TPwaOptions {
   manifest?: Record<string, unknown>
   /**
    * More paths that only the server can answer, next to `prefix`: a page or a file that is not
-   * part of the client build, such as `['/invoices', '/login/callback']`.
+   * part of the client build, such as `['/invoices', '/login/callback']`. Files of the build
+   * below such a path are not kept on the device.
    */
   online?: string[]
-  /**
-   * Takes the app off the devices again: the pages load from the server as before. Keep it for as
-   * long as somebody may come back with an old version. Leaving out `pwa` is not enough, because
-   * a device keeps what it has.
-   */
+  /** See {@link TPwaRemove}. */
   remove?: boolean
 }
+
+/**
+ * Takes the app off the devices again: the pages load from the server as before. Keep it for as
+ * long as somebody may come back with an old version. Leaving out `pwa` is not enough, because
+ * a device keeps what it has. The other options have no effect then.
+ */
+export type TPwaRemove = Partial<TPwaOptions> & { remove: true }
 
 const WORKER_FILE = 'sw.js'
 const MANIFEST_FILE = 'manifest.webmanifest'
 const REGISTER_FILE = 'moost-pwa.js'
-/** A larger file is not worth the space on every device: the server answers it. */
+/** The app does not run without these. */
+const CODE_RE = /\.(?:m?js|css|wasm)$/
+/** Another file that is larger is not worth the space on every device: the server answers it. */
 const MAX_FILE_SIZE = 2 * 1024 * 1024
 
 const fail = (message: string): never => {
@@ -69,9 +75,15 @@ interface TPwaContext {
   ssrEntry?: string
 }
 
-function checkOptions(pwa: TPwaOptions, { middleware, prefix, ssrEntry }: TPwaContext): void {
+function checkOptions(
+  pwa: TPwaOptions | TPwaRemove,
+  { middleware, prefix, ssrEntry }: TPwaContext,
+): void {
   if (!middleware) {
     fail('needs `middleware: true`, a build with a frontend.')
+  }
+  if (pwa.remove) {
+    return // an app that gives it up may have got server rendering
   }
   if (ssrEntry) {
     fail('works without `ssrEntry` only: with server rendering every page comes from the server.')
@@ -79,7 +91,10 @@ function checkOptions(pwa: TPwaOptions, { middleware, prefix, ssrEntry }: TPwaCo
   if (!prefix) {
     fail("needs `prefix`, such as '/api': requests below it always go to the server.")
   }
-  if (!pwa.remove && !pwa.name) {
+  if ([...prefix!, ...(normalizePrefixes(pwa.online) ?? [])].includes('')) {
+    fail('`prefix` and `online` cannot be "/": then nothing is left for the device.')
+  }
+  if (!pwa.name) {
     fail('needs the `name` of the app.')
   }
 }
@@ -187,9 +202,14 @@ export interface TPwa {
 }
 
 /** The option `pwa`: an app that can be installed and opens without a network. */
-export function createPwa(pwa: TPwaOptions, context: TPwaContext): TPwa {
-  checkOptions(pwa, context)
-  const online = [...context.prefix!, '/.well-known', ...(normalizePrefixes(pwa.online) ?? [])]
+export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContext): TPwa {
+  checkOptions(options, context)
+  const pwa = options as TPwaOptions
+  const online = [
+    ...(context.prefix ?? []),
+    '/.well-known',
+    ...(normalizePrefixes(pwa.online) ?? []),
+  ]
   let base = '/'
   let icons: TIcon[] = []
 
@@ -201,7 +221,7 @@ export function createPwa(pwa: TPwaOptions, context: TPwaContext): TPwa {
       if (!base.startsWith('/') || base.startsWith('//')) {
         fail(`needs a \`base\` that starts with "/", such as "/app/". It is "${base}".`)
       }
-      for (const file of [WORKER_FILE, MANIFEST_FILE, REGISTER_FILE]) {
+      for (const file of pwa.remove ? [WORKER_FILE] : [WORKER_FILE, MANIFEST_FILE, REGISTER_FILE]) {
         if (existsSync(join(config.publicDir, file))) {
           fail(`the build writes "${file}": take it out of ${config.publicDir}.`)
         }
@@ -250,24 +270,37 @@ export function createPwa(pwa: TPwaOptions, context: TPwaContext): TPwa {
         return
       }
       const keep: string[] = [config.base]
+      const extra: string[] = []
       const others: string[] = []
-      const hashes = [sha256(await readFile(join(dir, 'index.html')))]
+      const large: string[] = []
+      const html = await readFile(join(dir, 'index.html'), 'utf8')
+      const { id } = JSON.parse(await readFile(join(dir, BUILD_ID_FILE), 'utf8')) as { id: string }
+      const assets = `${config.base}${config.build.assetsDir}/`
+      const hashes = [sha256(html)]
       let size = 0
       const files = await collectFiles(dir)
       for (const file of files.toSorted()) {
         const rel = relative(dir, file).split(sep).join('/')
-        // the worker leaves `.well-known` to the server
-        if (/^(?:index\.html|sw\.js|\.well-known\/.*)$|\.(?:map|br|gz)$/.test(rel)) {
+        // What the worker leaves to the server is never loaded: a route may have the same address.
+        const isOnline = online.some(
+          (mount) => `/${rel}`.startsWith(`${mount}/`) || `/${rel}` === mount,
+        )
+        if (rel === 'index.html' || rel === WORKER_FILE || isOnline) {
           continue
         }
-        const path = config.base + rel.split('/').map(encodeURIComponent).join('/')
+        const path = config.base + rel
         const { size: fileSize } = await stat(file)
-        // the page asks the server for the build id
-        if (rel === BUILD_ID_FILE || fileSize > MAX_FILE_SIZE) {
+        const isNeeded = path.startsWith(assets) || CODE_RE.test(rel)
+        const isLarge = fileSize > MAX_FILE_SIZE && !CODE_RE.test(rel)
+        // The page asks the server for the build id. No server finds a file with # or ? in its name.
+        if (isLarge || rel === BUILD_ID_FILE || /[#?]|\.(?:map|br|gz)$/.test(rel)) {
           others.push(path)
+          if (isLarge) {
+            large.push(rel)
+          }
           continue
         }
-        keep.push(path)
+        ;(isNeeded ? keep : extra).push(path)
         hashes.push(`${path} ${sha256(await readFile(file))}`)
         size += fileSize
       }
@@ -275,17 +308,22 @@ export function createPwa(pwa: TPwaOptions, context: TPwaContext): TPwa {
         renderWorker({
           scope: config.base,
           buildId,
+          page: html.includes(id) ? id : '',
           keep,
+          extra,
           others,
-          assets: `${config.base}${config.build.assetsDir}/`,
+          assets,
           online,
         })
       // over the script too: a new version of this plugin is a new build
       const buildId = sha256([worker(''), ...hashes].join('\n')).slice(0, 12)
       await writeFile(target, worker(buildId))
       config.logger.info(
-        `[${PLUGIN_NAME}] pwa: ${keep.length} files for offline use, ${(size / 1024 / 1024).toFixed(1)} MB`,
+        `[${PLUGIN_NAME}] pwa: ${keep.length + extra.length} files for offline use, ${(size / 1024 / 1024).toFixed(1)} MB`,
       )
+      if (large.length > 0) {
+        config.logger.info(`[${PLUGIN_NAME}] pwa: over 2 MB, only online: ${large.join(', ')}`)
+      }
     },
   }
 }

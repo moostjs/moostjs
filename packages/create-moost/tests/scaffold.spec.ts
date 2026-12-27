@@ -65,6 +65,8 @@ describe('create-moost scaffold', () => {
     expect(read('vite.config.ts')).toContain("name: 'pwa',")
     expect(read('src/entry-client.ts')).toContain('showNewVersion()')
     expect(has('pwa')).toEqual([true, true, true])
+    const quoted = await project('bob', { type: 'ssr', pwa: true, projectName: "Bob's shop" })
+    expect(quoted('vite.config.ts')).toContain(`name: "Bob's shop",`)
     // the pictures are copied as they are
     const icon = 'public/icons/512.png'
     expect(readFileSync(join(dir, 'pwa', icon))).toEqual(

@@ -112,6 +112,8 @@ async function refetchLinkedFiles(): Promise<void> {
   await Promise.allSettled([...links].map(({ href }) => fetch(href, fetchInit())))
 }
 
+const hasPwaScript = () => document.querySelector('script[data-moost-pwa]') !== null
+
 /** How long a new version may take to load; after that the next check tries again. */
 const LOAD_TIMEOUT_MS = 60_000
 
@@ -120,7 +122,7 @@ const LOAD_TIMEOUT_MS = 60_000
  * version onto it; `false` when that failed.
  */
 async function loadNewVersion(): Promise<boolean> {
-  if (!document.querySelector('script[data-moost-pwa]') || !navigator.serviceWorker) {
+  if (!hasPwaScript() || !navigator.serviceWorker) {
     return true
   }
   try {
@@ -196,7 +198,8 @@ export async function checkBuild(): Promise<TNewBuildInfo | null> {
  * `interval`), it fetches the server's id and calls `onNewBuild` when the two
  * differ. Failed checks are ignored; a network error is retried once after a
  * few seconds. With the option `pwa` the new version is loaded onto the device
- * first, so that `reload()` shows it at once.
+ * first, so that `reload()` shows it at once, and an app that opened from the
+ * device checks at the start too.
  *
  * Does nothing without a build id: in dev (`vite serve`), on the server, or on
  * a page not built by `@moostjs/vite`. Never throws. Returns a function that
@@ -209,8 +212,10 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
   }
   const { current, url } = page
   const interval = options.interval ?? 60_000
-  // the page was just loaded, so it is current: the first check waits one interval
-  let lastCheck = Date.now()
+  // With the option `pwa` the page came from the device, and may be one version behind. Else it
+  // was just loaded, so it is current: the first check waits one interval.
+  const isFromDevice = hasPwaScript() && Boolean(navigator.serviceWorker?.controller)
+  let lastCheck = isFromDevice ? 0 : Date.now()
   let checking = false
   let stopped = false
   let notified = current
@@ -290,6 +295,9 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
   window.addEventListener('pageshow', onPageShow)
   if (options.reloadOnPreloadError !== false) {
     window.addEventListener('vite:preloadError', onPreloadError)
+  }
+  if (isFromDevice) {
+    void check()
   }
   return () => {
     stopped = true

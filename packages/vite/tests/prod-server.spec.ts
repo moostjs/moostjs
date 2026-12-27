@@ -252,6 +252,7 @@ async function makeStaticDir(indexHtml: string): Promise<string> {
   writeFileSync(join(dir, 'assets/app-abc123.js'), BIG_JS)
   writeFileSync(join(dir, 'robots.txt'), 'User-agent: *\n')
   writeFileSync(join(dir, BUILD_ID_FILE), BUILD_ID_JSON)
+  writeFileSync(join(dir, 'sw.js'), '// a service worker')
   await precompressDir(dir)
   return dir
 }
@@ -378,6 +379,9 @@ describe('createSSRServer (production) — static files', () => {
     expect(await check(cached)).toEqual(expected)
     const robots = await get(cached, '/robots.txt')
     expect(robots.headers['cache-control']).toBe('public, max-age=3600')
+    // an old service worker would keep the devices on an old version
+    const worker = await get(cached, '/sw.js')
+    expect(worker.headers['cache-control']).toBe('no-cache')
   })
 
   it('serves the SPA fallback as no-cache, precompressed when accepted', async () => {

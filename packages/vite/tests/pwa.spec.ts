@@ -131,27 +131,41 @@ describe('the build', () => {
   it('lists the files for the device, and leaves large ones to the server', async () => {
     const root = makeApp({
       'public/film.mp4': Buffer.alloc(3 * 1024 * 1024),
-      'public/a b.txt': 'x',
+      'public/a b@2x.txt': 'x',
+      'public/a#b.txt': 'x',
+      'public/files/report.tar.gz': 'x',
       'public/.well-known/x.json': '{}',
+      'public/api/me.json': '{}',
+      'public/tool.js': Buffer.alloc(3 * 1024 * 1024, ' '),
     })
-    const { config } = await build(
+    const { config, html } = await build(
       root,
       { online: ['invoices', '/login/callback'] },
       { prefix: ['/api', '/auth'], precompress: true, sourcemap: true },
     )
-    const { keep, others, online, scope, assets } = config()
+    const { keep, extra, others, online, scope, assets, page: id } = config()
+    expect(html).toContain(`content="${id}"`)
+    expect(id).toMatch(/^[\da-f]{12}$/)
     expect({ scope, assets }).toEqual({ scope: '/', assets: '/assets/' })
     expect(keep).toEqual([
       '/',
-      '/a%20b.txt',
       expect.stringMatching(/^\/assets\/index-.*\.js$/),
       expect.stringMatching(/^\/assets\/lazy-.*\.js$/),
+      '/moost-pwa.js',
+      '/tool.js',
+    ])
+    expect(extra).toEqual([
+      '/a b@2x.txt',
       '/icons/192.png',
       '/icons/512.png',
       '/manifest.webmanifest',
-      '/moost-pwa.js',
     ])
-    expect(others).toEqual(['/film.mp4', '/moost-build.json'])
+    expect(others.filter((path: string) => !path.endsWith('.map'))).toEqual([
+      '/a#b.txt',
+      '/files/report.tar.gz',
+      '/film.mp4',
+      '/moost-build.json',
+    ])
     expect(online).toEqual(['/api', '/auth', '/.well-known', '/invoices', '/login/callback'])
   })
 
@@ -177,9 +191,11 @@ describe('the build', () => {
   })
 
   it('remove: a worker that removes the app, and no tags', async () => {
-    const { html, has, read } = await build(makeApp(), { remove: true, icons: [] })
+    const root = makeApp({ 'public/manifest.webmanifest': '{}' })
+    const options = { pwa: { remove: true as const }, prefix: undefined }
+    const { html, has, read } = await build(root, {}, options)
     expect(html).not.toMatch(/manifest|moost-pwa/)
-    expect(has('manifest.webmanifest')).toBe(false)
+    expect(has('moost-pwa.js')).toBe(false)
     expect(read('sw.js')).toContain('unregister()')
   })
 
@@ -191,11 +207,17 @@ describe('the build', () => {
 })
 
 describe('mistakes stop the build with a sentence', () => {
+  it('an app that has got server rendering can still take it off the devices', () => {
+    const ssr = { entry: './src/main.ts', middleware: true, ssrEntry: './src/ssr.ts' }
+    expect(() => moostVite({ ...ssr, pwa: { remove: true } })).not.toThrow()
+  })
+
   const base = { entry: './src/main.ts', middleware: true, prefix: '/api', pwa: PWA }
   it.each<[string, Partial<TMoostViteDevOptions>, RegExp]>([
     ['no frontend', { middleware: false }, /`middleware: true`/],
     ['no prefix', { prefix: undefined }, /`prefix`, such as '\/api'/],
     ['server rendering', { ssrEntry: './src/ssr.ts' }, /without `ssrEntry` only/],
+    ['everything is for the server', { prefix: '/' }, /cannot be "\/"/],
     ['no name', { pwa: { ...PWA, name: '' } }, /`name` of the app/],
   ])('%s', (_, options, message) => {
     expect(() => moostVite({ ...base, ...options })).toThrow(message)

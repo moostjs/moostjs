@@ -29,7 +29,7 @@ export default defineConfig({
 //=IF (pwa)
       // The app can be installed and opens without a network: https://moost.org/webapp/pwa
       pwa: {
-        name: '{{ projectName }}',
+        name: {{ quotedName }},
         themeColor: '#151e38',
         backgroundColor: '#151e38',
         // your own pictures go here: public/icons

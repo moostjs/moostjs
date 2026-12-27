@@ -8,6 +8,7 @@ import type { TMoostHttpServerHost } from './utils'
 /** The build-id file at the client build root (see `buildIdPlugin`): `{ "id": "<id>" }`. */
 export const BUILD_ID_FILE = 'moost-build.json'
 const BUILD_ID_PATH = `/${BUILD_ID_FILE}`
+const WORKER_PATH = '/sw.js'
 
 type THandler = (req: IncomingMessage, res: ServerResponse) => void
 
@@ -37,7 +38,8 @@ export interface TCacheControlOptions {
   /**
    * Every other static file (files copied from `public/`, `favicon.ico`, …).
    * Revalidated through the `ETag`. Default: `'no-cache'`. The build-id file
-   * (`moost-build.json`) gets `'no-store'` whatever this says.
+   * (`moost-build.json`) gets `'no-store'` whatever this says, and a service worker
+   * (`sw.js`) `'no-cache'`: with an old one the devices stay on an old version.
    */
   files?: string | false
   /** HTML pages: the SPA fallback and SSR-rendered pages. Default: `'no-cache'`. */
@@ -321,9 +323,11 @@ export async function createStaticHandler(
       cache &&
       (pathname === BUILD_ID_PATH
         ? 'no-store'
-        : cache.assetsPrefix && pathname.startsWith(cache.assetsPrefix)
-          ? cache.assets
-          : cache.files)
+        : pathname === WORKER_PATH
+          ? DEFAULT_REVALIDATE_CACHE_CONTROL
+          : cache.assetsPrefix && pathname.startsWith(cache.assetsPrefix)
+            ? cache.assets
+            : cache.files)
     if (cacheControl) {
       restore.push(presetHeader(res, 'Cache-Control', cacheControl))
     }

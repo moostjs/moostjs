@@ -35,7 +35,7 @@ import { findDevSplitPackages, formatDevSplitPackagesWarning } from './ssr-exter
 import { precompressDir } from './precompress'
 import type { TPrecompressOptions } from './precompress'
 import { createPwa } from './pwa'
-import type { TPwaOptions } from './pwa'
+import type { TPwaOptions, TPwaRemove } from './pwa'
 import { apiMountNoMatch, frontendNoMatch, isPublicFile, resolvePrecompressed } from './prod-static'
 import type { TCacheControlOptions, TPrecompressedOptions } from './prod-static'
 import {
@@ -236,7 +236,7 @@ export interface TMoostViteDevOptions {
    *
    * Needs `middleware: true` and `prefix`, and works without `ssrEntry` only.
    */
-  pwa?: TPwaOptions
+  pwa?: TPwaOptions | TPwaRemove
   /**
    * HTML placeholder for SSR-rendered content.
    * Default: `'<!--ssr-outlet-->'`
