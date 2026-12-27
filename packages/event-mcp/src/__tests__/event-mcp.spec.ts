@@ -120,7 +120,8 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
       },
     })
     const client = await connect(url, mode)
-    expect((await client.callTool({ name: 'fail' })).content).toEqual(text('Internal error'))
+    const { content } = await client.callTool({ name: 'fail' })
+    expect(content).toEqual(text('Internal error'))
     expect(lines).toEqual(['Uncaught error in the tool "fail": RangeError'])
     expect(log.error).not.toHaveBeenCalled()
   })
@@ -148,7 +149,8 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
     }
     const { url } = await start(withInput(Tools, ['find'], FindAnimals), { jsonSchema })
     const client = await connect(url, mode)
-    const [tool] = (await client.listTools()).tools
+    const { tools } = await client.listTools()
+    const [tool] = tools
     const written = {
       type: 'array',
       prefixItems: [number, number],
@@ -839,10 +841,9 @@ describe('a limit for the size of a call', () => {
 
   it('is that of the route: a larger one is refused before it is read', async () => {
     const { url } = await start(Tools, { entry: Route })
-    const small = await post(url, callOf('find'))
-    expect(small.status).toBe(200)
+    expect(await statusOf(url, callOf('find'))).toBe(200)
     const many = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, 1]))
-    expect((await post(url, callOf('find', many))).status).toBe(413)
+    expect(await statusOf(url, callOf('find', many))).toBe(413)
   })
 })
 
