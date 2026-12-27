@@ -149,7 +149,8 @@ export class AssistantsController {
 
 How to write such a guard is in [Authentication](/webapp/auth#_1-check-the-token-remember-the-user).
 
-- **The guard runs before the body is read**, so a request without a login costs little. The [body limits](/webapp/security) of the route count.
+- **The guard runs before the body is read**, so a request without a login costs little.
+- **Set a limit for the size of a call**, if your tools take no files: `@BodySizeLimit(200_000)` of `@moostjs/event-http` beside `@Mcp()`. A larger one gets the status 413 before it is read. The [normal limit](/webapp/security) is 10 MB, and a call of that size can keep the server busy for seconds.
 - **The checks of a tool come later**: `visible`, `scope` and its own interceptors run when the body is in.
 - **The route takes every HTTP method.** Assistants send a `POST`. Some first try another method, and get the status 405 that they expect.
 - **One call for each request.** A list of messages gets the status 400.

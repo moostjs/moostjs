@@ -62,7 +62,7 @@ Title and description: option > `@Label()` / `@Description()` of the method > `@
 | 3 | `output: Model` checks the result as JSON: undeclared fields are left out, a mismatch is logged and the assistant reads `Internal error`. Without `output` everything returned is sent. |
 | 4 | A call is an event of kind `'mcp'`, child of the HTTP request: `FOR_EVENT` scopes are per call, `useAuthorization()`, `@Header()` read the request. `@Body()` is the protocol message, not the input. |
 | 5 | Global interceptors run twice: for the request (`eventTypeKey` = `'http'`) and for each call (`'mcp'`). |
-| 6 | Sign-in: a global guard, or `@Authenticate()` on the method with `@Mcp()`; without both the tools are open to everybody. Refusing there gives 401; a guard on the tool gives a text to the assistant. |
+| 6 | Sign-in: a global guard, or `@Authenticate()` on the method with `@Mcp()`; without both the tools are open to everybody. Refusing there gives 401; a guard on the tool gives a text to the assistant. Put `@BodySizeLimit(200_000)` beside `@Mcp()` when no tool takes a file (default 10 MB). |
 | 7 | `visible: () => boolean` runs in the HTTP request, for the list and before a call. It has no controller instance: use composables. |
 | 8 | `scope: 'x'` calls `requireScope('x', tool)` before the call. Throw `HttpError(403)` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="x"`. |
 | 9 | `HttpError` below 500 and `McpToolError` reach the assistant, any other error is logged and read as `Internal error`. `errorText(error)` maps own classes; an error with such a text is not logged. Logged errors are whole and can quote data: `logError(error, message)` writes the line instead. |

@@ -1,7 +1,15 @@
 import { readFile } from 'fs/promises'
 import { inspect } from 'util'
 
-import { All, Authenticate, Body, defineAuthGuard, Header, HttpError } from '@moostjs/event-http'
+import {
+  All,
+  Authenticate,
+  Body,
+  BodySizeLimit,
+  defineAuthGuard,
+  Header,
+  HttpError,
+} from '@moostjs/event-http'
 import { useResponse } from '@wooksjs/event-http'
 import {
   Controller,
@@ -811,6 +819,30 @@ describe('the start of the app', () => {
     expect(jsonSchema).toHaveBeenCalledWith(FindAnimals, { closed: true, optionalNull: false })
     await statusOf(url, { method: 'tools/list' })
     expect(jsonSchema).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a limit for the size of a call', () => {
+  @Controller()
+  class Route {
+    @Mcp()
+    @BodySizeLimit(100_000)
+    mcp() {}
+  }
+  @Controller()
+  class Tools {
+    @McpTool()
+    find() {
+      return 'found'
+    }
+  }
+
+  it('is that of the route: a larger one is refused before it is read', async () => {
+    const { url } = await start(Tools, { entry: Route })
+    const small = await post(url, callOf('find'))
+    expect(small.status).toBe(200)
+    const many = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, 1]))
+    expect((await post(url, callOf('find', many))).status).toBe(413)
   })
 })
 
