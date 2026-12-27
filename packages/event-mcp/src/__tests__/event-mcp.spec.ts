@@ -97,6 +97,26 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
     expect(tools[0]).not.toHaveProperty('outputSchema')
   })
 
+  it('hands an unexpected error to logError in place of the log', async () => {
+    @Controller()
+    class Tools {
+      @McpTool()
+      fail() {
+        throw new RangeError('hunter2')
+      }
+    }
+    const lines: string[] = []
+    const { url } = await start(Tools, {
+      logError: (error, message) => {
+        lines.push(`${message}: ${(error as Error).name}`)
+      },
+    })
+    const client = await connect(url, mode)
+    expect((await client.callTool({ name: 'fail' })).content).toEqual(text('Internal error'))
+    expect(lines).toEqual(['Uncaught error in the tool "fail": RangeError'])
+    expect(log.error).not.toHaveBeenCalled()
+  })
+
   it('writes a tuple as JSON Schema 2020-12 does, so that a client takes the tool', async () => {
     const number = { type: 'number' }
     // what buildJsonSchema of Atscript writes for `lines: [number, number]`
