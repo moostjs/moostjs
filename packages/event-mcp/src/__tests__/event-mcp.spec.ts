@@ -97,6 +97,45 @@ describe.each(['2026-07-28', 'legacy'])('tools, protocol %s', (mode) => {
     expect(tools[0]).not.toHaveProperty('outputSchema')
   })
 
+  it('writes a tuple as JSON Schema 2020-12 does, so that a client takes the tool', async () => {
+    const number = { type: 'number' }
+    // what buildJsonSchema of Atscript writes for `lines: [number, number]`
+    const tuple = {
+      type: 'array',
+      items: [number, number],
+      additionalItems: false,
+      minItems: 2,
+      maxItems: 2,
+    }
+    const jsonSchema = () => ({
+      type: 'object',
+      properties: { lines: tuple, more: { type: 'array', items: tuple }, items: number },
+    })
+    @Controller()
+    class Tools {
+      @McpTool({ output: Animal })
+      find(@McpInput() _input: any) {
+        return { id: 1, name: 'Rex' }
+      }
+    }
+    const { url } = await start(withInput(Tools, ['find'], FindAnimals), { jsonSchema })
+    const client = await connect(url, mode)
+    const [tool] = (await client.listTools()).tools
+    const written = {
+      type: 'array',
+      prefixItems: [number, number],
+      items: false,
+      minItems: 2,
+      maxItems: 2,
+    }
+    const properties = { lines: written, more: { type: 'array', items: written }, items: number }
+    expect(tool.inputSchema.properties).toEqual(properties)
+    expect(tool.outputSchema?.properties).toEqual(properties)
+    // the client reads the schema of the output here
+    const { structuredContent } = await client.callTool({ name: 'find', arguments: { name: 'x' } })
+    expect(structuredContent).toEqual({ id: 1, name: 'Rex' })
+  })
+
   it('has openWorld for all tools, and a tool that says otherwise', async () => {
     @Controller()
     class Tools {

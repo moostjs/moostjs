@@ -33,7 +33,28 @@ export function readModel(
   if (schema.type !== 'object') {
     throw new Error(`[moost-mcp] ${where} must be an object, for example an interface`)
   }
-  return { model: type as TModel, schema }
+  return { model: type as TModel, schema: withPrefixItems(schema) as Record<string, unknown> }
+}
+
+/**
+ * A copy of `schema` in which a tuple has its items in `prefixItems`. MCP reads a schema as JSON
+ * Schema 2020-12, and there a client refuses the whole tool for the older form, a list in `items`.
+ */
+function withPrefixItems(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map(withPrefixItems)
+  }
+  if (typeof schema !== 'object' || schema === null) {
+    return schema
+  }
+  const copy = Object.fromEntries(
+    Object.entries(schema).map(([key, value]) => [key, withPrefixItems(value)]),
+  )
+  if (Array.isArray(copy.items) && copy.additionalItems === false) {
+    const { additionalItems: _, items, ...rest } = copy
+    return { ...rest, prefixItems: items, items: false }
+  }
+  return copy
 }
 
 /** Checks a result against its model and leaves out what the model does not declare. */

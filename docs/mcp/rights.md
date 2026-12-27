@@ -111,4 +111,6 @@ new MoostMcp({
 })
 ```
 
+`logError` is called for tools, prompts and their `visible`. An error in a guard or in `requireScope` belongs to the HTTP request: it is logged there like that of any route.
+
 An [error interceptor](/moost/interceptor-hooks) works too. Let it reply with an `McpToolError` or an `HttpError`.
