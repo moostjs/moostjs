@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises'
 import { inspect } from 'util'
 
-import { All, Authenticate, defineAuthGuard, Header, HttpError } from '@moostjs/event-http'
+import { All, Authenticate, Body, defineAuthGuard, Header, HttpError } from '@moostjs/event-http'
 import { useResponse } from '@wooksjs/event-http'
 import {
   Controller,
@@ -565,6 +565,35 @@ describe('the route', () => {
       const own = await post(url, list, { 'x-mode': 'own' })
       expect(await own.json()).toEqual({ own: true })
       expect(seen).toHaveBeenCalledTimes(3)
+    })
+
+    it('calls the method for each request, with resolvers: the message, headers, a service', async () => {
+      const seen = vi.fn()
+      @Injectable()
+      class Audit {
+        write = seen
+      }
+      @Controller()
+      class Entry {
+        constructor(private audit: Audit) {}
+
+        @Mcp()
+        mcp(@Body() message: any, @Header('user-agent') agent: string) {
+          this.audit.write(agent, message.method, message.params?.name)
+        }
+      }
+      const { url } = await start(Tools, { requireScope, entry: Entry })
+      const agent = { 'user-agent': 'test' }
+      expect(await statusOf(url, list, agent)).toBe(200)
+      const called = await post(url, callOf('who'), agent)
+      expect(called.status).toBe(200)
+      expect(await called.text()).toContain('"result"')
+      expect(await statusOf(url, callOf('save'), agent)).toBe(403)
+      expect(seen.mock.calls).toEqual([
+        ['test', 'tools/list', undefined],
+        ['test', 'tools/call', 'who'],
+        ['test', 'tools/call', 'save'],
+      ])
     })
 
     it('answers before the other interceptors look at the answer or an error', async () => {

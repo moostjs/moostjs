@@ -151,9 +151,30 @@ How to write such a guard is in [Authentication](/webapp/auth#_1-check-the-token
 
 - **The guard runs before the body is read**, so a request without a login costs little. The [body limits](/webapp/security) of the route count.
 - **The checks of a tool come later**: `visible`, `scope` and its own interceptors run when the body is in.
-- **Code in the method runs first**, for a check of your own. What it returns is the answer; without a return value `@Mcp()` answers.
 - **The route takes every HTTP method.** Assistants send a `POST`. Some first try another method, and get the status 405 that they expect.
 - **One call for each request.** A list of messages gets the status 400.
+
+### Code in the method
+
+The method is called for every request of an assistant, before `@Mcp()` answers. Its arguments work as in any route, so you can write a log or make a check of your own:
+
+```ts
+import { Authenticate, Body, Ip } from '@moostjs/event-http'
+import { Mcp } from '@moostjs/event-mcp'
+import { Controller, useLogger } from 'moost'
+
+@Controller()
+export class AssistantsController {
+  @Mcp()
+  @Authenticate(tokenGuard)
+  mcp(@Body() message: any, @Ip() ip: string) {
+    // 10.0.0.7 tools/call find_animals
+    useLogger('mcp').log(`${ip} ${message?.method} ${message?.params?.name ?? ''}`)
+  }
+}
+```
+
+`message` is the message of the protocol, unchecked: `initialize` when an assistant connects, `tools/list` for the list, `tools/call` for a call. An error that you throw refuses the request. If you return something, that is the answer, and no tool runs.
 
 ## Describe a tool
 
