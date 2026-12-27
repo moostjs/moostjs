@@ -1,3 +1,17 @@
+## [0.7.43](https://github.com/moostjs/moostjs/compare/v0.7.42...v0.7.43) (2026-12-27)
+
+
+### Bug Fixes
+
+* **event-mcp:** a tuple in the schema of a tool is written as JSON Schema 2020-12 ([8fd90ad](https://github.com/moostjs/moostjs/commit/8fd90adb8fc8bc98aef62bdde2f2e23e650e6a21))
+
+
+### Features
+
+* **event-mcp:** openWorld for all tools, logError in the docs ([57e9149](https://github.com/moostjs/moostjs/commit/57e9149928ae326a1052cb8390069f280a31dd75))
+
+
+
 ## [0.7.42](https://github.com/moostjs/moostjs/compare/v0.7.41...v0.7.42) (2026-12-27)
 
 
