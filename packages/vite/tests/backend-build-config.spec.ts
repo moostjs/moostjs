@@ -59,3 +59,17 @@ describe('backend mode — what stays out of the bundle', () => {
     expect(isExternal('node:fs')).toBe(true)
   })
 })
+
+describe('the transform of the source', () => {
+  async function transformed(command: 'build' | 'serve'): Promise<string | undefined> {
+    const [plugin] = moostVite({ entry: './src/main.ts' }) as Plugin[]
+    await (plugin.configResolved as Function)({ command, plugins: [] })
+    const result = await (plugin.transform as Function)(`@Injectable()\nclass A {}\n`, 'a.ts')
+    return result?.code
+  }
+
+  it('marks the classes for the dev server only: a build keeps the source', async () => {
+    expect(await transformed('serve')).toContain('@__VITE_ID(import.meta.filename)')
+    expect(await transformed('build')).toBeUndefined()
+  })
+})

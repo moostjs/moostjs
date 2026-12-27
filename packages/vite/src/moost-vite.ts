@@ -1023,7 +1023,8 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
      * - Inject `__VITE_ID(import.meta.filename)` for classes.
      */
     async transform(code, id) {
-      if (underVitest || !id.endsWith('.ts')) {
+      // only the dev server captures the app and ejects classes: a build has no use for it
+      if (underVitest || resolvedConfig?.command === 'build' || !id.endsWith('.ts')) {
         return null
       }
 
