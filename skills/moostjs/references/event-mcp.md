@@ -70,7 +70,8 @@ Title and description: option > `@Label()` / `@Description()` of the method > `@
 | 11 | `readOnly`, `destructive`, ... are hints, no protection. Without them clients assume: writes, destructive, open world. `readOnly: true` makes `destructive` and `idempotent` meaningless. `new MoostMcp({ openWorld: false })` = default for all tools. |
 | 12 | A prompt runs like a call: event kind `'mcp'`, guards, interceptors, `FOR_EVENT`. An error answers the request as a JSON-RPC error, with the texts of rule 9. A result that is no string is logged and read as `Internal error`. |
 | 13 | Assistants see optional fields as "may be left out", never "or null" (`null` only where the model names it). Some send `null` anyway: `dropNullsPipe()` of `@atscript/moost-validator` removes it from `@McpInput()`. |
-| 14 | Handler type (`getHandlerPaths`, controllers overview): `'MCP'` for a tool, `'MCP_PROMPT'` for a prompt. `useControllerContext().getRoute()` and traces: `find_animals`, `prompt:plan_check_up`. |
+| 14 | A tool that lists needs `limit` (with a maximum) and `skip` in its input, and returns `{ rows, total }`. A whole table breaks at some size: assistants close the connection after a few MB. |
+| 15 | Handler type (`getHandlerPaths`, controllers overview): `'MCP'` for a tool, `'MCP_PROMPT'` for a prompt. `useControllerContext().getRoute()` and traces: `find_animals`, `prompt:plan_check_up`. |
 
 ## See also
 

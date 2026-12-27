@@ -242,6 +242,16 @@ get(@McpInput() input: AnimalId) {
 - A result that does not fit the model is not sent. It is a mistake in your app: the log names the tool and the fields, not their values, and the assistant reads `Internal error`.
 - What you return with `mcpResult()` is sent as it is, unchecked.
 
+**Never return a whole list.** It works with ten rows, and stops when the table has grown: assistants close the connection after a few megabytes, and long before that the rows fill up what the model can read. Give the tool a `limit` and return the total too, so that the assistant knows that there is more:
+
+```ts
+@McpTool('list_animals', { readOnly: true, output: AnimalList })
+async list(@McpInput() { search, skip = 0, limit = 20 }: ListAnimals) {
+  const { rows, total } = await this.animals.find(search, skip, Math.min(limit, 50))
+  return { rows, total }
+}
+```
+
 ## During a call
 
 `useMcpCall()` has more about the current call:
