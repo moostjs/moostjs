@@ -196,12 +196,28 @@ The moost/wooks runtime relies on per-module `Symbol` slot keys (`cached()`/`key
 | `port`/`host`/`outDir`/`format`/`externals` | —                                                | —                                                            | **backend mode only**; middleware mode uses `vite.config`                                                                                                                                                                                                                                                                                                                             |
 | `onEject`                                   | `function`                                       | —                                                            | veto hook per HMR ejection candidate `(instance, dependency)`, `dependency` = the ctor param's class, or its `@Inject` key (string \| symbol) when not typed with a class; ejection only when absent or returning `true` — return `false` to keep the instance (kept ⇒ not ejected and not disposed)                                                                                                                                                                                                |
 
+## Installable app (PWA)
+
+`moostVite({ entry, middleware: true, prefix: '/api', pwa: { name: 'My Shop', themeColor: '#1f6feb', icons: ['icons/192.png', 'icons/512.png'] } })`. No client code, no server change. New project: `npm create moost@latest my-shop -- --pwa`.
+
+| # | Rule |
+| --- | --- |
+| 1 | Needs `middleware: true` + `prefix`; an error with `ssrEntry` (SPA only). `base` must start with `/`. |
+| 2 | `icons`: files in `public/`, square PNG 192 and 512 required (size read from the file), SVG extra, `{ src, maskable: true }` extra (does not count for the two). Missing or wrong → the build fails with the reason. |
+| 3 | The build writes `manifest.webmanifest`, `sw.js`, `moost-pwa.js` (registers the worker) and the head tags; own `theme-color` / `apple-touch-icon` tags in `index.html` win. More manifest fields: `manifest: { lang, shortcuts }`. |
+| 4 | Kept on the device: all files of the client build up to 2 MB. **No data**: requests below `prefix` and non-GET requests never touch the worker, they fail offline as without it. |
+| 5 | Every navigation is answered with the app. A URL the browser opens that the SERVER must answer outside `prefix` (download, OAuth callback, mail link) → `online: ['/invoices', '/login/callback']` (covers everything below). |
+| 6 | New deploy: loaded in the background, used from the next start or reload; open pages keep the files of their own version. `watchBuild()` / `checkBuild()` report a new build only when it is on the device, so `reload()` shows it. |
+| 7 | `onInstallable((install) => …)` from `@moostjs/vite/client`: own install button (Chrome, Edge). `install()` opens the browser's question, resolves `true` when accepted, works once: hide the button after the click. Returns `stop()`. Never called in Safari / Firefox or when installed. |
+| 8 | Removing: deleting the option leaves the old app on devices. Deploy `pwa: { name, icons: [], remove: true }` and keep it. |
+| 9 | Dev (`vite`): off, and a worker of an earlier build on the same port is removed. Test with `vite build` + `node dist/server/server.js`; other hosts than `localhost` need HTTPS. |
+
 ## Key imports
 
 ```ts
 import { moostVite } from '@moostjs/vite' // vite.config.ts plugin
 import { createSSRServer } from '@moostjs/vite/server' // custom dev/prod server entry
-import { watchBuild, checkBuild } from '@moostjs/vite/client' // browser entry: notice a newer deploy, reload when the app decides; check on demand
+import { watchBuild, checkBuild, onInstallable } from '@moostjs/vite/client' // browser entry: notice a newer deploy, reload when the app decides; check on demand; install button (PWA)
 import type { TWatchBuildOptions, TNewBuildInfo } from '@moostjs/vite/client'
 import type { TCacheControlOptions, TPrecompressOptions } from '@moostjs/vite' // plugin option shapes
 import type { TSSRRender, TSSRRenderContext, TSSRRenderResult } from '@moostjs/vite/server' // render(url, ctx?) contract

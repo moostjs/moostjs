@@ -112,6 +112,45 @@ async function refetchLinkedFiles(): Promise<void> {
   await Promise.allSettled([...links].map(({ href }) => fetch(href, fetchInit())))
 }
 
+/** How long a new version may take to load; after that the next check tries again. */
+const LOAD_TIMEOUT_MS = 60_000
+
+/**
+ * With the option `pwa` a reload shows the version that is on the device. Loads the server's
+ * version onto it; `false` when that failed.
+ */
+async function loadNewVersion(): Promise<boolean> {
+  if (!document.querySelector('script[data-moost-pwa]') || !navigator.serviceWorker) {
+    return true
+  }
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    if (!registration) {
+      return true
+    }
+    await registration.update()
+    const worker = registration.installing ?? registration.waiting
+    return !worker || (await isActivated(worker))
+  } catch {
+    return false
+  }
+}
+
+function isActivated(worker: ServiceWorker): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, LOAD_TIMEOUT_MS, false)
+    const onChange = () => {
+      if (worker.state === 'activated' || worker.state === 'redundant') {
+        clearTimeout(timer)
+        worker.removeEventListener('statechange', onChange)
+        resolve(worker.state === 'activated')
+      }
+    }
+    worker.addEventListener('statechange', onChange)
+    onChange()
+  })
+}
+
 /** The build id in the server's answer; none for an error status or an answer without one. */
 async function readBuildId(res: Response): Promise<string | undefined> {
   if (!res.ok) {
@@ -130,7 +169,8 @@ async function readBuildId(res: Response): Promise<string | undefined> {
  * error, 10 s timeout, error status, an answer without an id). Never rejects.
  *
  * It neither reloads nor calls the `onNewBuild` of a running `watchBuild()`:
- * on a new build, reload yourself (`location.reload()`).
+ * on a new build, reload yourself (`location.reload()`). With the option `pwa` it resolves
+ * when the new version is on the device, or `null` when that failed.
  */
 export async function checkBuild(): Promise<TNewBuildInfo | null> {
   const page = pageBuild()
@@ -139,7 +179,10 @@ export async function checkBuild(): Promise<TNewBuildInfo | null> {
   }
   try {
     const latest = await readBuildId(await requestBuildFile(page.url))
-    return latest ? { current: page.current, latest } : null
+    if (!latest || (latest !== page.current && !(await loadNewVersion()))) {
+      return null
+    }
+    return { current: page.current, latest }
   } catch {
     return null
   }
@@ -152,7 +195,8 @@ export async function checkBuild(): Promise<TNewBuildInfo | null> {
  * back/forward cache or the device comes back online (at most once per
  * `interval`), it fetches the server's id and calls `onNewBuild` when the two
  * differ. Failed checks are ignored; a network error is retried once after a
- * few seconds.
+ * few seconds. With the option `pwa` the new version is loaded onto the device
+ * first, so that `reload()` shows it at once.
  *
  * Does nothing without a build id: in dev (`vite serve`), on the server, or on
  * a page not built by `@moostjs/vite`. Never throws. Returns a function that
@@ -184,6 +228,9 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
       const res = await requestBuildFile(url)
       lastCheck = Date.now()
       latest = await readBuildId(res)
+      if (latest && latest !== current && latest !== notified && !(await loadNewVersion())) {
+        return
+      }
     } catch {
       // A network error does not count as a check: retry once shortly (a resumed
       // device often has no network for the first seconds), then on the next trigger.
@@ -226,7 +273,7 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
     try {
       const { ok } = await requestBuildFile(url)
       if (ok && !stopped) {
-        await refetchLinkedFiles()
+        await Promise.all([refetchLinkedFiles(), loadNewVersion()])
         if (!stopped) {
           reloadPage()
         }
@@ -252,4 +299,42 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
     window.removeEventListener('pageshow', onPageShow)
     window.removeEventListener('vite:preloadError', onPreloadError)
   }
+}
+
+/** The event of Chrome and Edge, kept by the script that the option `pwa` adds to the page. */
+interface TInstallEvent {
+  prompt(): Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+type TInstallWindow = Window & { __moostInstall?: TInstallEvent }
+
+/**
+ * For an "Install" button of your own (with the option `pwa`). Calls `callback` once the browser
+ * can install the app, with a function to call on the press of the button: it opens the question
+ * of the browser and resolves whether the user has said yes. It works once; hide the button then.
+ *
+ * Only Chrome, Edge and other browsers of their family offer this. In Safari and Firefox, and
+ * when the app is installed already, `callback` is not called: there the menu of the browser
+ * installs the app. Returns a function that stops waiting.
+ */
+export function onInstallable(callback: (install: () => Promise<boolean>) => void): () => void {
+  if (typeof window === 'undefined') {
+    return noop
+  }
+  const page = window as TInstallWindow
+  const offer = () => {
+    callback(async () => {
+      const event = page.__moostInstall
+      if (!event) {
+        return false
+      }
+      delete page.__moostInstall
+      const { outcome } = await event.prompt()
+      return outcome === 'accepted'
+    })
+  }
+  if (page.__moostInstall) {
+    offer()
+  }
+  window.addEventListener('moost:installable', offer)
+  return () => window.removeEventListener('moost:installable', offer)
 }

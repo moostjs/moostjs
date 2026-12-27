@@ -97,6 +97,7 @@ export const sidebar: DefaultTheme.SidebarMulti = {
             http('Production Server', 'production-server'),
             http('File Compression and Caching', 'assets'),
             http('Update Open Pages', 'update-open-pages'),
+            http('Installable App (PWA)', 'pwa'),
             http('Bundling', 'bundling'),
         ),
         group('Reference',

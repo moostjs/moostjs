@@ -19,12 +19,15 @@ const FILE_URL = 'https://app.test/moost-build.json'
 
 let watchBuild: typeof import('../src/client').watchBuild
 let checkBuild: typeof import('../src/client').checkBuild
+let onInstallable: typeof import('../src/client').onInstallable
 let server: { id: string; fail?: 'network' | 'status' | 'json' }
 let doc: EventTarget & { visibilityState: string; baseURI: string; querySelector: Function }
 let win: EventTarget & { location: { reload: ReturnType<typeof vi.fn> } }
 let storage: Map<string, string>
 /** URLs of the `<link>`s that Vite adds for the chunks of a lazy import. */
 let linked: string[]
+/** The option `pwa` was on: its worker on the device. */
+let pwa: ReturnType<typeof device> | undefined
 let fetchMock: ReturnType<typeof vi.fn>
 const stops: (() => void)[] = []
 
@@ -38,14 +41,16 @@ async function page(
     querySelector: (selector: string) =>
       selector === 'meta[name="moost-build"]' && meta
         ? { content: meta.content, dataset: { url: meta['data-url'] } }
-        : null,
+        : selector === 'script[data-moost-pwa]' && pwa
+          ? {}
+          : null,
     querySelectorAll: () => linked.map((href) => ({ href })),
   })
   win = Object.assign(new EventTarget(), { location: { reload: vi.fn() } })
   vi.stubGlobal('document', doc)
   vi.stubGlobal('window', win)
   vi.resetModules()
-  ;({ watchBuild, checkBuild } = await import('../src/client'))
+  ;({ watchBuild, checkBuild, onInstallable } = await import('../src/client'))
 }
 
 beforeEach(async () => {
@@ -54,6 +59,7 @@ beforeEach(async () => {
   server = { id: A }
   storage = new Map()
   linked = []
+  pwa = undefined
   vi.stubGlobal('sessionStorage', {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => void storage.set(key, value),
@@ -80,6 +86,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
+
+/** The service worker of the page; `update()` finds the new version `next`. */
+function device() {
+  const worker = Object.assign(new EventTarget(), { state: 'installing' })
+  const registration = {
+    installing: null as typeof worker | null,
+    waiting: null,
+    update: vi.fn(async () => {
+      registration.installing = worker
+    }),
+  }
+  const become = async (state: string) => {
+    worker.state = state
+    worker.dispatchEvent(new Event('statechange'))
+    await settle()
+  }
+  vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => registration } })
+  return { registration, become }
+}
 
 /** Lets the pending fetch chain settle (only `Date` is faked). */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -561,5 +586,94 @@ describe('watchBuild — vite:preloadError (a lazy chunk did not load)', () => {
     await preloadError()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(win.location.reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('with the option pwa: a reload shows what is on the device', () => {
+  it('reports a new build when its files are on the device', async () => {
+    pwa = device()
+    const { calls } = watch()
+    server.id = B
+    advance(MINUTE)
+    await show()
+    expect(pwa.registration.update).toHaveBeenCalledTimes(1)
+    await pwa.become('installed')
+    expect(calls).toHaveLength(0)
+    await pwa.become('activated')
+    expect(calls).toMatchObject([{ info: { current: A, latest: B } }])
+  })
+
+  it('loads nothing while the build is the same', async () => {
+    pwa = device()
+    watch()
+    advance(MINUTE)
+    await show()
+    expect(pwa.registration.update).not.toHaveBeenCalled()
+  })
+
+  it('tries again at the next check when the files could not be loaded', async () => {
+    pwa = device()
+    const { calls } = watch()
+    server.id = B
+    advance(MINUTE)
+    await show()
+    await pwa.become('redundant')
+    expect(calls).toHaveLength(0)
+    expect(await checkBuild()).toBeNull()
+    pwa.registration.update.mockImplementation(async () => {
+      pwa!.registration.installing = null // the version is there already
+    })
+    advance(MINUTE)
+    await show()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('checkBuild() resolves when the files are there, so a plain reload shows them', async () => {
+    pwa = device()
+    server.id = B
+    const result = checkBuild()
+    await settle()
+    await pwa.become('activated')
+    expect(await result).toEqual({ current: A, latest: B })
+  })
+
+  it('leaves a worker of the app itself alone', async () => {
+    const own = device()
+    server.id = B
+    expect(await checkBuild()).toEqual({ current: A, latest: B })
+    expect(own.registration.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('onInstallable', () => {
+  const event = (outcome: string) => ({ prompt: vi.fn(async () => ({ outcome })) })
+  const offer = (value: object) => {
+    Object.assign(win, { __moostInstall: value })
+    win.dispatchEvent(new Event('moost:installable'))
+  }
+
+  it('hands over a function that asks the user, whether the offer comes before or after', async () => {
+    const offers: (() => Promise<boolean>)[] = []
+    stops.push(onInstallable((install) => offers.push(install)))
+    expect(offers).toHaveLength(0)
+    const first = event('accepted')
+    offer(first)
+    onInstallable((install) => offers.push(install))
+    expect(offers).toHaveLength(2)
+    expect(first.prompt).not.toHaveBeenCalled()
+    expect(await offers[1]()).toBe(true)
+    // the offer of the browser works once
+    expect(await offers[0]()).toBe(false)
+    expect(first.prompt).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells when the user said no, and stops', async () => {
+    const callback = vi.fn()
+    const stop = onInstallable(callback)
+    offer(event('dismissed'))
+    expect(await callback.mock.calls[0][0]()).toBe(false)
+    stop()
+    offer(event('accepted'))
+    expect(callback).toHaveBeenCalledTimes(1)
   })
 })

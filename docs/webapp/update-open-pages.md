@@ -92,5 +92,6 @@ async function checkForUpdates() {
 
 ## Next steps
 
+- [Installable App](./pwa): `watchBuild()` works there too
 - [Compression and caching](./assets)
 - [Options of `watchBuild`](./vite-options#watchbuild)

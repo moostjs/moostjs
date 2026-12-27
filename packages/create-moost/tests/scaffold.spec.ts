@@ -58,6 +58,24 @@ describe('create-moost scaffold', () => {
     expect((await project('plain', {}))('src/main.ts')).toContain('.listen(3000')
   })
 
+  it('adds the option, the icons and the bar for a new version to an installable app only', async () => {
+    const files = ['src/new-version.ts', 'public/icons/192.png', 'public/icons/maskable.png']
+    const has = (name: string) => files.map((file) => existsSync(join(dir, name, file)))
+    const read = await project('pwa', { type: 'ssr', pwa: true })
+    expect(read('vite.config.ts')).toContain("name: 'pwa',")
+    expect(read('src/entry-client.ts')).toContain('showNewVersion()')
+    expect(has('pwa')).toEqual([true, true, true])
+    // the pictures are copied as they are
+    const icon = 'public/icons/512.png'
+    expect(readFileSync(join(dir, 'pwa', icon))).toEqual(
+      readFileSync(new URL(`../templates/ssr/${icon}`, import.meta.url)),
+    )
+    const plain = await project('spa', { type: 'ssr' })
+    expect(plain('vite.config.ts')).not.toContain('pwa')
+    expect(plain('src/entry-client.ts')).not.toContain('showNewVersion')
+    expect(has('spa')).toEqual([false, false, false])
+  })
+
   it('imports only what the moost packages export', async () => {
     const packages = join(import.meta.dirname, '../..')
     const templates = join(import.meta.dirname, '../templates')

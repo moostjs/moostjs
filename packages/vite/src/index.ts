@@ -1,5 +1,6 @@
 export { moostVite } from './moost-vite'
 export type { TEjectDependency, TMoostViteDevOptions } from './moost-vite'
 export type { TPrecompressOptions } from './precompress'
+export type { TPwaIcon, TPwaOptions } from './pwa'
 export type { TCacheControlOptions } from './prod-static'
 export type { TSSRRender, TSSRRenderContext, TSSRRenderResult } from './utils'

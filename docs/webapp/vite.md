@@ -11,8 +11,9 @@
 |---|---|
 | `npm create moost@latest my-app -- --http` | backend only, see the [Quick Start](/moost/quick-start) |
 | `npm create moost@latest my-app -- --ssr` | a Vue front end with server rendering, see the [SSR Quick Start](./ssr) |
+| `npm create moost@latest my-app -- --pwa` | a Vue front end that people can install, see [Installable App](./pwa) |
 
-The plugin is set up in both. The rest of this page is for a project that you already have, and for the settings.
+The plugin is set up in all of them. The rest of this page is for a project that you already have, and for the settings.
 
 ## Prepare an existing project
 
@@ -180,5 +181,6 @@ When the front end and the API are built together, every package is put into `di
 - <a id="custom-server-entry"></a>[Production Server](./production-server): start it, ship it, add middleware
 - <a id="compression-and-caching"></a>[Compression and caching](./assets) of the files
 - <a id="reloading-open-pages-after-a-deploy"></a>[Update open pages](./update-open-pages) after a deploy
+- [Installable App](./pwa): people install your app, and it opens without a network
 - <a id="dev-server-one-runtime-copy"></a>[Bundling](./bundling): keep packages out of the build
 - <a id="options"></a>[Vite plugin options](./vite-options): all of them, with their defaults

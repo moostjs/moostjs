@@ -31,6 +31,7 @@ npm create moost my-app -- --http
 | --------- | -------------------------------------------------------------------------------- |
 | `--http`  | Scaffold an HTTP (Web) application                                               |
 | `--ssr`   | Scaffold a Vue + Moost (SSR/SPA) application                                     |
+| `--pwa`   | Scaffold a Vue + Moost application without SSR that can be installed (PWA)       |
 | `--ws`    | Scaffold a WebSocket application (with `--http`: add WebSockets to the HTTP app) |
 | `--cli`   | Scaffold a CLI application                                                       |
 | `--wf`    | Include the Moost Workflows example (applied to HTTP projects)                   |
@@ -42,7 +43,8 @@ npm create moost my-app -- --http
 Depending on the chosen project type, the CLI asks:
 
 - **Project name** and **package name** — skipped when a valid name is passed as an argument
-- **Enable SSR (Server-Side Rendering)?** — `ssr` projects only (answering No produces an SPA-only setup); skipped when `--ssr` is passed
+- **Enable SSR (Server-Side Rendering)?** — `ssr` projects only (answering No produces an SPA-only setup); skipped when `--ssr` or `--pwa` is passed
+- **Make it installable (PWA)?** — `ssr` projects without SSR only; skipped when `--pwa` is passed
 - **Add WebSockets?** — `http` projects only; skipped when `--ws` is passed
 - **Add Moost Workflows Example?** — `http` projects only; skipped when `--wf` is passed
 - **Add OXC lint and formatter (oxlint + oxfmt)?** — asked for every project type unless `--oxc` is passed

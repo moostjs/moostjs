@@ -27,6 +27,7 @@ class Commands extends CliApp {
       ws: !!useCliOption('ws'),
       wf: !!useCliOption('wf'),
       ssr: !!useCliOption('ssr'),
+      pwa: !!useCliOption('pwa'),
       oxc: !!useCliOption('oxc'),
       force: !!useCliOption('force'),
     })
@@ -80,6 +81,11 @@ export function run() {
       { keys: ['ws'], description: 'Use Moost WebSocket', type: Boolean },
       { keys: ['wf'], description: 'Add Workflow Adapter', type: Boolean },
       { keys: ['ssr'], description: 'Vue + Moost (SSR/SPA)', type: Boolean },
+      {
+        keys: ['pwa'],
+        description: 'Vue + Moost without SSR, installable (PWA)',
+        type: Boolean,
+      },
       {
         keys: ['oxc'],
         description: 'Add OXC lint and formatter (oxlint + oxfmt)',

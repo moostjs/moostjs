@@ -26,6 +26,20 @@ export default defineConfig({
 //=IF (ssr)
       ssrEntry: '/src/entry-server.ts',
 //=END IF
+//=IF (pwa)
+      // The app can be installed and opens without a network: https://moost.org/webapp/pwa
+      pwa: {
+        name: '{{ projectName }}',
+        themeColor: '#151e38',
+        backgroundColor: '#151e38',
+        // your own pictures go here: public/icons
+        icons: [
+          'icons/192.png',
+          'icons/512.png',
+          { src: 'icons/maskable.png', maskable: true },
+        ],
+      },
+//=END IF
     }),
   ],
 })

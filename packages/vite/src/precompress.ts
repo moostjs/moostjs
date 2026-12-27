@@ -45,7 +45,7 @@ export interface TPrecompressStats {
 }
 
 /** Collects every file under `dir`, skipping dot entries except `.well-known` (as sirv serves them). */
-async function collectFiles(dir: string, out: string[] = []): Promise<string[]> {
+export async function collectFiles(dir: string, out: string[] = []): Promise<string[]> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.') && entry.name !== '.well-known') {
       continue

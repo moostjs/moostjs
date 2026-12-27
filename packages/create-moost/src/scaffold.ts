@@ -43,7 +43,12 @@ export async function scaffold(data: TPrompts) {
   const wfPath = join(__dirname, '../templates/wf')
   const wsAddonPath = join(__dirname, '../templates/ws-addon')
 
-  const context: Record<string, unknown> = { ...data, version }
+  const context: Record<string, unknown> = {
+    ...data,
+    // a question that was not asked leaves no answer, and the templates need one
+    pwa: Boolean(data.pwa),
+    version,
+  }
 
   const excludeCommon: string[] = []
 
@@ -70,6 +75,9 @@ export async function scaffold(data: TPrompts) {
   if (data.type === 'ssr' && !data.ssr) {
     // matched by file name: a pattern with a folder would have to match the whole path
     excludeTemplate.push('entry-server.ts')
+  }
+  if (!data.pwa) {
+    excludeTemplate.push('new-version.ts', '192.png', '512.png', 'maskable.png')
   }
 
   await rw.rewriteDir(

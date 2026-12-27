@@ -1,11 +1,11 @@
 # Vite Plugin Options
 
-All options of `moostVite()`, `createSSRServer()`, `watchBuild()` and `checkBuild()`.
+All options of `moostVite()`, `createSSRServer()`, `watchBuild()`, `checkBuild()` and `onInstallable()`.
 
 ```ts
 import { moostVite } from '@moostjs/vite'
 import { createSSRServer } from '@moostjs/vite/server'
-import { checkBuild, watchBuild } from '@moostjs/vite/client'
+import { checkBuild, onInstallable, watchBuild } from '@moostjs/vite/client'
 ```
 
 ## `moostVite()`
@@ -45,6 +45,7 @@ These need `middleware: true`.
 | `serverEntry` | none | [your own server file](./production-server#custom-server-entry) for the build |
 | `precompress` | `true` | write compressed copies of the files. `false`, or [an object](#precompress) |
 | `cacheControl` | `true` | send `Cache-Control` for files and pages. `false`, or [an object](#cachecontrol) |
+| `pwa` | none | an [app that people can install](./pwa) and that opens without a network. An object: [its options](./pwa#options) |
 | `ssrExternal` | none | `string[]`: packages to [keep out](./bundling#keep-a-package-out) of `dist/server`, added to `ssr.external` |
 | `ssrEntry` | none | the file with [`render`](./ssr-render). Without it, pages are not rendered on the server |
 | `ssrFetchForwarding` | `true` | `fetch` calls during rendering act [for the visitor](./ssr-data#the-signed-in-user) |
@@ -108,10 +109,12 @@ The result has two methods:
 
 `checkBuild()` takes no options and gives a promise of `{ current, latest }`, or of `null`.
 
+`onInstallable(callback)` is for an [install button](./pwa#an-install-button) in an installable app.
+
 ## Types
 
 | Import from | Types |
 |---|---|
-| `@moostjs/vite` | `TMoostViteDevOptions`, `TPrecompressOptions`, `TCacheControlOptions`, `TEjectDependency`, `TSSRRender`, `TSSRRenderContext`, `TSSRRenderResult` |
+| `@moostjs/vite` | `TMoostViteDevOptions`, `TPwaOptions`, `TPwaIcon`, `TPrecompressOptions`, `TCacheControlOptions`, `TEjectDependency`, `TSSRRender`, `TSSRRenderContext`, `TSSRRenderResult` |
 | `@moostjs/vite/server` | `TSSRServerOptions`, `TSSRServer`, `TPrecompressedOptions`, `TCacheControlOptions`, `TSSRRender`, `TSSRRenderContext`, `TSSRRenderResult` |
 | `@moostjs/vite/client` | `TWatchBuildOptions`, `TNewBuildInfo` |

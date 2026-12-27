@@ -5,6 +5,7 @@ export interface TInputs {
   ws: boolean
   wf: boolean
   ssr: boolean
+  pwa: boolean
   oxc: boolean
   force: boolean
 }
@@ -17,6 +18,7 @@ export interface TPrompts {
   ws: boolean
   wf: boolean
   ssr: boolean
+  pwa: boolean
   oxc: boolean
   overwrite?: boolean
 }

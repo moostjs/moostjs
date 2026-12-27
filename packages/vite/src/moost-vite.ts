@@ -34,6 +34,8 @@ import {
 import { findDevSplitPackages, formatDevSplitPackagesWarning } from './ssr-externals-dev-check'
 import { precompressDir } from './precompress'
 import type { TPrecompressOptions } from './precompress'
+import { createPwa } from './pwa'
+import type { TPwaOptions } from './pwa'
 import { apiMountNoMatch, frontendNoMatch, isPublicFile, resolvePrecompressed } from './prod-static'
 import type { TCacheControlOptions, TPrecompressedOptions } from './prod-static'
 import {
@@ -225,6 +227,16 @@ export interface TMoostViteDevOptions {
    * Example: `'/src/entry-server.ts'`
    */
   ssrEntry?: string
+  /**
+   * An app that can be installed and opens without a network (a PWA). `vite build` writes a web
+   * app manifest and a service worker that keeps the files of the client build on the device.
+   * It stores no data, and requests below `prefix` always go to the server. A new version is
+   * loaded in the background and used from the next start or reload: see `watchBuild()` and
+   * `onInstallable()` of `@moostjs/vite/client`.
+   *
+   * Needs `middleware: true` and `prefix`, and works without `ssrEntry` only.
+   */
+  pwa?: TPwaOptions
   /**
    * HTML placeholder for SSR-rendered content.
    * Default: `'<!--ssr-outlet-->'`
@@ -466,6 +478,13 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
 
   // Normalize prefix entries: ensure leading slash, strip trailing slash
   const prefixes = normalizePrefixes(options.prefix)
+  const pwa =
+    options.pwa &&
+    createPwa(options.pwa, {
+      middleware: options.middleware,
+      prefix: prefixes,
+      ssrEntry: options.ssrEntry,
+    })
   /** The API mounts of the dev server: `createSSRServer()` puts its overrides here. */
   const devMounts: TDevMounts = { prefixes, prefixFallthrough: options.prefixFallthrough === true }
 
@@ -934,13 +953,14 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
           )
         }
         const client = builder.environments.client
-        if (!options.middleware || precompress === false || !client?.isBuilt) {
+        if (!options.middleware || !client?.isBuilt || client.config.build.write === false) {
+          return
+        }
+        await pwa?.writeWorker(client.config)
+        if (precompress === false) {
           return
         }
         const { root, build } = client.config
-        if (build.write === false) {
-          return
-        }
         const result = await precompressDir(resolve(root, build.outDir), {
           ...(precompress === true ? {} : precompress),
           // With SSR the root index.html is a template, never served as a file.
@@ -1363,5 +1383,6 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
     headersPlugin,
     options.middleware ? buildIdPlugin() : null,
     options.middleware && options.ssrEntry ? chunkLinksPlugin() : null,
+    ...(pwa?.plugins ?? []),
   ]
 }

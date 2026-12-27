@@ -23,6 +23,15 @@ export async function getPrompts(inputs: Partial<TInputs>): Promise<TPrompts> {
   if (inputs.ssr) {
     predefined.ssr = true
   }
+  if (inputs.pwa) {
+    if (inputs.ssr) {
+      console.log('--pwa makes an app without SSR: leave out --ssr')
+      process.exit(1)
+    }
+    predefined.type = 'ssr'
+    predefined.ssr = false
+    predefined.pwa = true
+  }
   if (inputs.oxc) {
     predefined.oxc = true
   }
@@ -64,6 +73,9 @@ export async function getPrompts(inputs: Partial<TInputs>): Promise<TPrompts> {
         {
           name: 'type',
           type: () => {
+            if (inputs.pwa) {
+              return null
+            }
             const typeFlags = ['http', 'cli', 'ws', 'ssr'] as const
             // `--ws` combined with `--http` means the WebSocket add-on, not the ws app type
             const selected = typeFlags.filter((t) => inputs[t] && !(t === 'ws' && inputs.http))
@@ -92,7 +104,7 @@ export async function getPrompts(inputs: Partial<TInputs>): Promise<TPrompts> {
           name: 'ssr',
           type: (prev, values) => {
             const type = values.type || predefined.type
-            if (type !== 'ssr' || inputs.ssr) {
+            if (type !== 'ssr' || inputs.ssr || inputs.pwa) {
               return null
             }
             return 'toggle'
@@ -101,6 +113,15 @@ export async function getPrompts(inputs: Partial<TInputs>): Promise<TPrompts> {
           initial: true,
           active: 'Yes',
           inactive: 'No (SPA only)',
+        },
+        {
+          name: 'pwa',
+          // only an app without SSR opens without a network
+          type: (prev, values) => (values.ssr === false && !inputs.pwa ? 'toggle' : null),
+          message: 'Make it installable (PWA)?',
+          initial: false,
+          active: 'Yes',
+          inactive: 'No',
         },
         {
           name: 'ws',
