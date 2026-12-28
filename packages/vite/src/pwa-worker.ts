@@ -170,6 +170,29 @@ async function remove() {
 }
 `
 
+// Nothing is kept, so that every reload shows the last change.
+const DEV = `
+self.addEventListener('install', () => {
+  self.skipWaiting()
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(forget())
+})
+
+async function forget() {
+  const names = await caches.keys()
+  const own = names.filter((name) => name.startsWith('moost-pwa:' + CONFIG.scope + ':'))
+  await Promise.all(own.map((name) => caches.delete(name)))
+  await self.clients.claim()
+  if (own.length > 0) {
+    // The open pages are of a build. Not awaited: they load only once this worker is active.
+    const pages = await self.clients.matchAll({ type: 'window' })
+    pages.forEach((page) => page.navigate(page.url).catch(() => {}))
+  }
+}
+`
+
 const REGISTER = `
 ;(() => {
   // Chrome and Edge say once, early, that the app can be installed: see onInstallable()
@@ -211,20 +234,46 @@ const REGISTER = `
       console.warn('The app cannot be used offline:', error)
     }
   }
+  const begin = async () => {
+    const known = CONFIG.manual && (await workers.getRegistration(CONFIG.scope).catch(() => {}))
+    const isHere = known?.scope === new URL(CONFIG.scope, location.href).href
+    if (!CONFIG.manual || isHere || window.__moostStart) {
+      start()
+    } else {
+      // see startPwa()
+      addEventListener('moost:start', start, { once: true })
+    }
+  }
   if (document.readyState === 'complete') {
-    start()
+    begin()
   } else {
-    addEventListener('load', start)
+    addEventListener('load', begin)
   }
 })()
+`
+
+/** The app's part: a mistake in it must not take the rest of the worker, and every update, with it. */
+const guarded = (own: string) =>
+  own &&
+  `
+try {
+${own}
+} catch (error) {
+  console.error('The part of the app in this service worker does not start:', error)
+}
 `
 
 const render = (config: object, code: string) =>
   `// Written by @moostjs/vite (option pwa).\nconst CONFIG = ${JSON.stringify(config)}\n${code}`
 
-/** The service worker: keeps the files of the build on the device. */
-export function renderWorker(data: TWorkerData): string {
-  return render(data, WORKER)
+/** The service worker: keeps the files of the build on the device. `own` is the app's part. */
+export function renderWorker(data: TWorkerData, own = ''): string {
+  return render(data, WORKER + guarded(own))
+}
+
+/** The worker in development: the app's part alone, and nothing on the device. */
+export function renderDevWorker(scope: string, own: string): string {
+  return render({ scope }, DEV + guarded(own))
 }
 
 /** A worker that takes the files of all builds off the device, and then itself. */
@@ -233,6 +282,6 @@ export function renderRemover(scope: string): string {
 }
 
 /** The script in the page that starts the worker. */
-export function renderRegister(scope: string, worker: string): string {
-  return render({ scope, worker }, REGISTER)
+export function renderRegister(scope: string, worker: string, manual = false): string {
+  return render({ scope, worker, manual: manual || undefined }, REGISTER)
 }

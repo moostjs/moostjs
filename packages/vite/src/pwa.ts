@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join, relative, resolve, sep } from 'node:path'
-import type { HtmlTagDescriptor, Plugin, ResolvedConfig } from 'vite'
+import { build as viteBuild } from 'vite'
+import type { HtmlTagDescriptor, Plugin, ResolvedConfig, Rollup } from 'vite'
 
 import { collectFiles } from './precompress'
 import { BUILD_ID_FILE } from './prod-static'
-import { renderRegister, renderRemover, renderWorker } from './pwa-worker'
+import { renderDevWorker, renderRegister, renderRemover, renderWorker } from './pwa-worker'
 import { normalizePrefixes, PLUGIN_NAME } from './utils'
 
 /** An icon of the app: a square PNG, or an SVG, in the `public` folder. */
@@ -45,6 +46,21 @@ export interface TPwaOptions {
    * below such a path are not kept on the device.
    */
   online?: string[]
+  /**
+   * A file with your own part of the service worker, for notifications for example:
+   * `'src/notifications.ts'`. The build makes one script of it and what it imports, and puts it
+   * behind the part that keeps the app on the device. The plugins of your config do not run for
+   * it. It listens to `push`, `notificationclick`
+   * and the like, not to `install`, `activate` or `fetch`. In development the service worker has
+   * this part alone.
+   */
+  worker?: string
+  /**
+   * `'manual'`: the files are loaded onto a device only after the page has called `startPwa()` of
+   * `@moostjs/vite/client`, after a sign-in for example, and not at the first visit of everybody. A device
+   * that has the app already goes on without it. Default: `'auto'`, at the first visit.
+   */
+  start?: 'auto' | 'manual'
   /** See {@link TPwaRemove}. */
   remove?: boolean
 }
@@ -67,6 +83,10 @@ const MAX_FILE_SIZE = 2 * 1024 * 1024
 const fail = (message: string): never => {
   throw new Error(`[${PLUGIN_NAME}] pwa: ${message}`)
 }
+
+/** Starts the worker in development, where it has the app's own part alone. */
+const devRegister = (base: string) =>
+  `navigator.serviceWorker?.register(${JSON.stringify(base + WORKER_FILE)}, { scope: ${JSON.stringify(base)}, updateViaCache: 'none' })`
 
 /** The options that `pwa` depends on. */
 interface TPwaContext {
@@ -193,6 +213,32 @@ function tagsOf(pwa: TPwaOptions, icons: TIcon[], base: string, html: string): H
   return tags
 }
 
+/** The app's own part of the worker, as one plain script. */
+async function bundleWorker(config: ResolvedConfig, file: string): Promise<string> {
+  const { root, base, mode, define, envDir, envPrefix, resolve: resolving, build } = config
+  const result = await viteBuild({
+    configFile: false,
+    root,
+    base,
+    mode,
+    // Vite leaves this one to the user of a library, and a worker has no `process`
+    define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV), ...define },
+    envDir,
+    envPrefix,
+    publicDir: false,
+    logLevel: 'warn',
+    resolve: { alias: resolving.alias, conditions: resolving.conditions },
+    build: {
+      write: false,
+      target: build.target,
+      minify: build.minify,
+      lib: { entry: file, formats: ['iife'], name: 'worker', fileName: 'worker' },
+    },
+  })
+  const [{ output }] = [result].flat() as Rollup.RollupOutput[]
+  return output[0].code
+}
+
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')
 
 export interface TPwa {
@@ -212,6 +258,17 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
   ]
   let base = '/'
   let icons: TIcon[] = []
+  /** The file of the option `worker`. */
+  let own = ''
+
+  function findOwn(root: string): void {
+    if (pwa.worker && !pwa.remove) {
+      own = join(root, pwa.worker)
+      if (!existsSync(own)) {
+        fail(`the file of \`worker\` is not there: ${own}.`)
+      }
+    }
+  }
 
   const build: Plugin = {
     name: `${PLUGIN_NAME}:pwa`,
@@ -227,6 +284,7 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
         }
       }
       icons = pwa.remove ? [] : await readIcons(pwa, config.publicDir)
+      findOwn(config.root)
     },
     transformIndexHtml(html) {
       return pwa.remove ? [] : tagsOf(pwa, icons, base, html)
@@ -238,7 +296,8 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
       const emit = (fileName: string, source: string) =>
         this.emitFile({ type: 'asset', fileName, source })
       emit(MANIFEST_FILE, manifestOf(pwa, icons))
-      emit(REGISTER_FILE, renderRegister(base, base + WORKER_FILE))
+      const isManual = pwa.start === 'manual'
+      emit(REGISTER_FILE, renderRegister(base, base + WORKER_FILE, isManual))
     },
   }
 
@@ -246,16 +305,32 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
   const dev: Plugin = {
     name: `${PLUGIN_NAME}:pwa-dev`,
     apply: 'serve',
-    configureServer(server) {
-      const { base: devBase } = server.config
-      server.middlewares.use((req, res, next) => {
-        if (req.url !== devBase + WORKER_FILE) {
+    configResolved(config) {
+      ;({ base } = config)
+    },
+    transformIndexHtml() {
+      return own
+        ? [{ tag: 'script', attrs: { type: 'module' }, children: devRegister(base) }]
+        : undefined
+    },
+    configureServer({ config, middlewares }) {
+      findOwn(config.root)
+      const scope = decodeURI(config.base)
+      middlewares.use((req, res, next) => {
+        if (req.url !== config.base + WORKER_FILE) {
           next()
           return
         }
-        res.setHeader('content-type', 'text/javascript')
-        res.setHeader('cache-control', 'no-cache')
-        res.end(renderRemover(decodeURI(devBase)))
+        const send = (script: string) => {
+          res.setHeader('content-type', 'text/javascript')
+          res.setHeader('cache-control', 'no-cache')
+          res.end(script)
+        }
+        if (own) {
+          bundleWorker(config, own).then((code) => send(renderDevWorker(scope, code)), next)
+        } else {
+          send(renderRemover(scope))
+        }
       })
     },
   }
@@ -306,18 +381,22 @@ export function createPwa(options: TPwaOptions | TPwaRemove, context: TPwaContex
         hashes.push(`${path} ${sha256(await readFile(file))}`)
         size += fileSize
       }
+      const code = own && (await bundleWorker(config, own))
       const worker = (buildId: string) =>
-        renderWorker({
-          scope,
-          buildId,
-          page: html.includes(id) ? id : '',
-          keep,
-          extra,
-          others,
-          assets,
-          online,
-        })
-      // over the script too: a new version of this plugin is a new build
+        renderWorker(
+          {
+            scope,
+            buildId,
+            page: html.includes(id) ? id : '',
+            keep,
+            extra,
+            others,
+            assets,
+            online,
+          },
+          code,
+        )
+      // over the script too: a new version of this plugin, or of the app's own part, is a new build
       const buildId = sha256([worker(''), ...hashes].join('\n')).slice(0, 12)
       await writeFile(target, worker(buildId))
       config.logger.info(

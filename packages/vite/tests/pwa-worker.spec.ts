@@ -1,7 +1,7 @@
 import { createContext, runInContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { renderRegister, renderRemover, renderWorker } from '../src/pwa-worker'
+import { renderDevWorker, renderRegister, renderRemover, renderWorker } from '../src/pwa-worker'
 import type { TWorkerData } from '../src/pwa-worker'
 
 /** The scripts as a browser runs them: `self`, `caches` and `fetch` are stand-ins. */
@@ -72,7 +72,10 @@ class Device {
       clients: { claim: async () => this.log('claim'), matchAll: async () => [page] },
       registration: { unregister: async () => this.log('unregister') },
     }
-    const console = { warn: (text: string) => this.log('warn', text) }
+    const console = {
+      warn: (text: string) => this.log('warn', text),
+      error: (text: string) => this.log('error', text),
+    }
     runInContext(
       source,
       createContext({ self, caches: this.caches, fetch: this.fetch, URL, console }),
@@ -92,7 +95,7 @@ class Device {
       return response ? response.body : 'browser'
     }
     const go = (path: string) => get(path, { mode: 'navigate' })
-    return { install: () => run('install'), activate: () => run('activate'), get, go }
+    return { run, install: () => run('install'), activate: () => run('activate'), get, go }
   }
 
   private log(...call: string[]) {
@@ -264,6 +267,51 @@ describe('requests', () => {
   })
 })
 
+describe('the part of the app', () => {
+  const PUSH = "self.addEventListener('push', (event) => event.waitUntil(self.clients.claim()))"
+
+  it('runs next to ours', async () => {
+    const device = new Device()
+    const worker = device.start(renderWorker(data(), PUSH))
+    await worker.install()
+    await worker.activate()
+    device.calls.length = 0
+    await worker.run('push')
+    expect(device.calls).toEqual(['claim'])
+    expect(await worker.go('/orders')).toBe('server /')
+  })
+
+  it('a mistake in it stops neither the app nor its updates', async () => {
+    const device = new Device()
+    const worker = device.start(renderWorker(data(), 'gone.start()'))
+    expect(device.calls[0]).toMatch(/^error The part of the app/)
+    await worker.install()
+    await worker.activate()
+    expect(await worker.go('/orders')).toBe('server /')
+  })
+
+  it('is alone in development, and what a build has kept is deleted', async () => {
+    const device = new Device()
+    device.stores.set('of-the-app', new Map())
+    await installed(device)
+    device.stores.set('moost-pwa:/admin/:one', new Map())
+    device.calls.length = 0
+    const worker = device.start(renderDevWorker('/', PUSH))
+    await worker.install()
+    await worker.activate()
+    expect([...device.stores.keys()]).toEqual(['of-the-app', 'moost-pwa:/admin/:one'])
+    // the open page of the build is loaded again
+    expect(device.calls).toEqual(['skipWaiting', 'claim', `load ${ORIGIN}/orders`])
+    device.calls.length = 0
+    await worker.activate()
+    expect(device.calls).toEqual(['claim'])
+    device.calls.length = 0
+    await worker.run('push')
+    expect(device.calls).toEqual(['claim'])
+    expect(await worker.go('/orders')).toBe('browser')
+  })
+})
+
 it('the remover deletes the files, then itself, and loads the open pages again', async () => {
   const device = new Device()
   device.stores.set('of-the-app', new Map())
@@ -281,9 +329,12 @@ describe('the script in the page', () => {
   afterEach(() => vi.useRealTimers())
 
   /** Runs the script in a page; `controller`: the app is on the device already. */
-  async function open(controller: object | null) {
+  async function open(
+    controller: object | null,
+    { manual = false, known = '', asked = false } = {},
+  ) {
     vi.useFakeTimers({ toFake: ['Date'] })
-    const window = new EventTarget()
+    const window = Object.assign(new EventTarget(), { __moostStart: asked })
     const document = Object.assign(new EventTarget(), {
       readyState: 'complete',
       visibilityState: 'visible',
@@ -296,14 +347,22 @@ describe('the script in the page', () => {
     const context = createContext({
       window,
       document,
-      navigator: { serviceWorker: { controller, register } },
+      location: new URL(`${ORIGIN}/app/orders`),
+      URL,
+      navigator: {
+        serviceWorker: {
+          controller,
+          register,
+          getRegistration: async () => (known ? { scope: ORIGIN + known } : undefined),
+        },
+      },
       addEventListener: window.addEventListener.bind(window),
       dispatchEvent: window.dispatchEvent.bind(window),
       Date,
       Event,
       console: { warn },
     })
-    runInContext(renderRegister('/app/', '/app/sw.js'), context)
+    runInContext(renderRegister('/app/', '/app/sw.js', manual), context)
     await new Promise((resolve) => setTimeout(resolve, 0))
     const show = () => document.dispatchEvent(new Event('visibilitychange'))
     const become = (state: string) => {
@@ -322,6 +381,23 @@ describe('the script in the page', () => {
     vi.setSystemTime(Date.now() + 600_001)
     show()
     expect(update).toHaveBeenCalledTimes(2)
+  })
+
+  it('manual: waits for the page, and goes on where the app is on the device already', async () => {
+    const { window, register } = await open(null, { manual: true })
+    expect(register).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('moost:start'))
+    window.dispatchEvent(new Event('moost:start'))
+    expect(register).toHaveBeenCalledTimes(1)
+
+    const installed = await open({}, { manual: true, known: '/app/' })
+    expect(installed.register).toHaveBeenCalledTimes(1)
+    // startPwa() came before this script
+    const called = await open(null, { manual: true, asked: true })
+    expect(called.register).toHaveBeenCalledTimes(1)
+    // the worker of another app above this one
+    const above = await open({}, { manual: true, known: '/' })
+    expect(above.register).not.toHaveBeenCalled()
   })
 
   it('says in the console when a version could not be kept', async () => {

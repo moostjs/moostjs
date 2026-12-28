@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBuilder, createServer } from 'vite'
-import { afterAll, describe, expect, it } from 'vitest'
+import type { InlineConfig } from 'vite'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 import { moostVite } from '../src/moost-vite'
 import type { TMoostViteDevOptions } from '../src/moost-vite'
@@ -58,9 +59,10 @@ async function build(
   root: string,
   pwa: Partial<TPwaOptions> = {},
   options: Partial<TMoostViteDevOptions> = {},
-  base?: string,
+  { base, ...others }: InlineConfig = {},
 ) {
   const builder = await createBuilder({
+    ...others,
     root,
     base,
     configFile: false,
@@ -111,13 +113,15 @@ describe('the build', () => {
   })
 
   it('adds the tags to the page, and starts the worker, below the base', async () => {
-    const { html, read } = await build(makeApp(), { themeColor: '#123456' }, {}, '/app/')
+    const { html, read } = await build(makeApp(), { themeColor: '#123456' }, {}, { base: '/app/' })
     expect(html).toContain('<link rel="manifest" href="/app/manifest.webmanifest">')
     expect(html).toContain('<script type="module" src="/app/moost-pwa.js" data-moost-pwa>')
     expect(html).toContain('<link rel="apple-touch-icon" href="/app/icons/192.png">')
     expect(html).toContain('<meta name="theme-color" content="#123456">')
     expect(html).toContain('<meta name="apple-mobile-web-app-title" content="My Shop">')
     expect(read('moost-pwa.js')).toContain('{"scope":"/app/","worker":"/app/sw.js"}')
+    const manual = await build(makeApp(), { start: 'manual' })
+    expect(manual.read('moost-pwa.js')).toContain('"manual":true')
   })
 
   it('leaves the tags that the page has of its own', async () => {
@@ -170,12 +174,12 @@ describe('the build', () => {
   })
 
   it('takes a base with other letters as the browser and the folder do', async () => {
-    const { config, read } = await build(makeApp(), {}, {}, '/büro 1/')
+    const { config, read } = await build(makeApp(), {}, {}, { base: '/büro 1/' })
     const { scope, assets, keep } = config()
     expect({ scope, assets }).toEqual({ scope: '/büro 1/', assets: '/büro 1/assets/' })
     expect(keep.every((path: string) => path.startsWith(scope))).toBe(true)
     expect(read('moost-pwa.js')).toContain('"worker":"/b%C3%BCro%201/sw.js"')
-    const removed = await build(makeApp(), { remove: true }, {}, '/büro 1/')
+    const removed = await build(makeApp(), { remove: true }, {}, { base: '/büro 1/' })
     expect(removed.config()).toEqual({ scope: '/büro 1/' })
   })
 
@@ -200,9 +204,77 @@ describe('the build', () => {
     expect(await id()).not.toBe(second)
   })
 
+  it('worker: the part of the app is in the worker, as one script', async () => {
+    const root = makeApp({
+      'src/shared.ts': `export const title: string = 'TITLE_V1'\n`,
+      'src/notifications.ts': `import { title } from './shared'
+declare const self: any
+self.addEventListener('push', (event: any) => {
+  event.waitUntil(self.registration.showNotification(title, { data: import.meta.env.BASE_URL }))
+})
+`,
+    })
+    const files = (config: { keep: string[]; extra: string[] }) => [...config.keep, ...config.extra]
+    const plain = await build(root)
+    const without = files(plain.config())
+    expect(plain.read('sw.js')).not.toContain('push')
+
+    const { read, config } = await build(
+      root,
+      { worker: '/src/notifications.ts' },
+      {},
+      { base: '/app/' },
+    )
+    const script = read('sw.js')
+    expect(script).toMatch(/addEventListener\(['"`]push/)
+    expect(script).toMatch(/TITLE_V1/)
+    expect(script).toMatch(/['"`]\/app\/['"`]/)
+    expect(script).not.toMatch(/^\s*(?:import|export) /m)
+    // It is no file of its own.
+    expect(files(config())).toHaveLength(without.length)
+
+    const before = config().buildId
+    writeFileSync(join(root, 'src/shared.ts'), `export const title = 'TITLE_V2'\n`)
+    const next = await build(root, { worker: 'src/notifications.ts' }, {}, { base: '/app/' })
+    expect(next.read('sw.js')).toContain('TITLE_V2')
+    expect(next.config().buildId).not.toBe(before)
+    const again = await build(root, { worker: 'src/notifications.ts' }, {}, { base: '/app/' })
+    expect(again.config().buildId).toBe(next.config().buildId)
+  })
+
+  it('worker: is built with the settings of the app', async () => {
+    const root = makeApp({
+      '.env.staging': 'VITE_TITLE=FROM_ENV\n',
+      'src/shared.ts': `export const shared = 'FROM_ALIAS'\n`,
+      'node_modules/lib/package.json': JSON.stringify({ name: 'lib', main: 'index.js' }),
+      'node_modules/lib/index.js': `module.exports = process.env.NODE_ENV === 'production' ? 'LIB_PROD' : 'LIB_DEV'\n`,
+      'src/notifications.ts': `import { shared } from '@/shared'
+import lib from 'lib'
+declare const __VERSION__: string
+self.addEventListener('push', () => console.log(shared, lib, __VERSION__, import.meta.env.VITE_TITLE))
+`,
+    })
+    vi.stubEnv('NODE_ENV', 'production') // as `vite build` has it
+    const { read } = await build(
+      root,
+      { worker: 'src/notifications.ts' },
+      {},
+      {
+        mode: 'staging',
+        define: { __VERSION__: '"FROM_DEFINE"' },
+        resolve: { alias: { '@': join(root, 'src') } },
+      },
+    ).finally(() => vi.unstubAllEnvs())
+    const script = read('sw.js')
+    for (const text of ['FROM_ALIAS', 'FROM_ENV', 'FROM_DEFINE', 'LIB_PROD']) {
+      expect(script).toContain(text)
+    }
+    expect(script).not.toContain('process.env')
+  })
+
   it('remove: a worker that removes the app, and no tags', async () => {
     const root = makeApp({ 'public/manifest.webmanifest': '{}' })
-    const options = { pwa: { remove: true as const }, prefix: undefined }
+    const options = { pwa: { remove: true as const, worker: 'src/gone.ts' }, prefix: undefined }
     const { html, has, read } = await build(root, {}, options)
     expect(html).not.toMatch(/manifest|moost-pwa/)
     expect(has('moost-pwa.js')).toBe(false)
@@ -254,30 +326,66 @@ describe('mistakes stop the build with a sentence', () => {
   it('a file with the same name, and a base that no worker can have', async () => {
     const root = makeApp({ 'public/sw.js': '' })
     await expect(build(root)).rejects.toThrow(/writes "sw\.js": take it out/)
-    await expect(build(makeApp(), {}, {}, './')).rejects.toThrow(/`base` that starts with "\/"/)
-    await expect(build(makeApp(), {}, {}, 'https://cdn.test/')).rejects.toThrow(/`base`/)
+    await expect(build(makeApp(), { worker: 'src/gone.ts' })).rejects.toThrow(
+      /file of `worker` is not there: .*gone\.ts/,
+    )
+    await expect(build(makeApp(), {}, {}, { base: './' })).rejects.toThrow(
+      /`base` that starts with "\/"/,
+    )
+    await expect(build(makeApp(), {}, {}, { base: 'https://cdn.test/' })).rejects.toThrow(/`base`/)
   })
 })
 
-it('dev: no tags, and a worker of an earlier build is removed', async () => {
+/** What the dev server answers for the page and for `/sw.js`. */
+async function dev(root: string, pwa: Partial<TPwaOptions> = {}, base = '/') {
   const server = await createServer({
-    root: makeApp(),
+    root,
+    base,
     configFile: false,
     logLevel: 'silent',
     server: { middlewareMode: true, ws: false },
-    plugins: [moostVite({ entry: './src/main.ts', middleware: true, prefix: '/api', pwa: PWA })],
+    plugins: [
+      moostVite({
+        entry: './src/main.ts',
+        middleware: true,
+        prefix: '/api',
+        pwa: { ...PWA, ...pwa },
+      }),
+    ],
   })
   const http = createHttpServer(server.middlewares)
   try {
-    expect(await server.transformIndexHtml('/', page())).not.toMatch(/moost-pwa|webmanifest/)
+    const html = await server.transformIndexHtml(base, page())
     http.listen(0, '127.0.0.1')
     await once(http, 'listening')
     const { port } = http.address() as AddressInfo
-    const response = await fetch(`http://127.0.0.1:${port}/sw.js`)
-    expect(response.headers.get('content-type')).toBe('text/javascript')
-    expect(await response.text()).toContain('unregister()')
+    const response = await fetch(`http://127.0.0.1:${port}${base}sw.js`)
+    const { status, headers } = response
+    return { html, status, type: headers.get('content-type'), script: await response.text() }
   } finally {
     http.close()
     await server.close()
   }
+}
+
+it('dev: no tags, and a worker of an earlier build is removed', async () => {
+  const { html, script, type } = await dev(makeApp())
+  expect(type).toBe('text/javascript')
+  expect(html).not.toMatch(/moost-pwa|webmanifest|serviceWorker/)
+  expect(script).toContain('unregister()')
+})
+
+it('dev: with `worker` the part of the app runs, and nothing is kept', async () => {
+  const root = makeApp({ 'src/notifications.ts': `self.addEventListener('push', () => {})\n` })
+  const { html, script, type } = await dev(root, { worker: 'src/notifications.ts' }, '/app/')
+  expect(type).toBe('text/javascript')
+  expect(html).toContain('register("/app/sw.js", { scope: "/app/", updateViaCache: \'none\' })')
+  expect(html).not.toMatch(/moost-pwa|webmanifest/)
+  expect(script).toMatch(/addEventListener\(['"`]push/)
+  expect(script).not.toMatch(/unregister|respondWith/)
+
+  writeFileSync(join(root, 'src/notifications.ts'), 'self.addEventListener(')
+  // (500 of `vite`; with `middlewareMode` Vite logs the error and lets the request go on)
+  const broken = await dev(root, { worker: 'src/notifications.ts' })
+  expect(broken.status).toBeGreaterThanOrEqual(400)
 })

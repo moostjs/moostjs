@@ -209,8 +209,12 @@ The moost/wooks runtime relies on per-module `Symbol` slot keys (`cached()`/`key
 | 5 | Every navigation is answered with the app. A URL the browser opens that the SERVER must answer outside `prefix` (download, OAuth callback, mail link) → `online: ['/invoices', '/login/callback']` (covers everything below). |
 | 6 | New deploy: loaded in the background, used from the next start or reload; open pages keep the files of their own version. `watchBuild()` / `checkBuild()` report a new build only when it is on the device, so `reload()` shows it. |
 | 7 | `onInstallable((install) => …)` from `@moostjs/vite/client`: own install button (Chrome, Edge). `install()` opens the browser's question, resolves `true` when accepted, works once: hide the button after the click. Returns `stop()`. Never called in Safari / Firefox or when installed. |
-| 8 | Removing: deleting the option leaves the old app on devices. Deploy `pwa: { remove: true }` and keep it (allowed with `ssrEntry` too). |
-| 9 | Dev (`vite`): off, and a worker of an earlier build on the same port is removed. Test with `vite build` + `node dist/server/server.js`; other hosts than `localhost` need HTTPS. |
+| 8 | Removing: deleting the option leaves the old app on devices. Deploy `pwa: { remove: true }` and keep it (allowed with `ssrEntry` too). A rollback to a release from before `pwa` needs `remove` as well. |
+| 9 | Notifications: `worker: 'src/notifications.ts'` puts the app's own part into the same `sw.js` (TS, may import TS and packages; config plugins do not run for it: no `.vue`, no `.as`). It listens to `push` / `notificationclick`, never to `install` / `activate` / `fetch`. First lines: `/// <reference lib="webworker" />` and `declare const self: ServiceWorkerGlobalScope` (a module: needs an import or `export {}`). In the page `await navigator.serviceWorker.ready`, then `pushManager.subscribe()`: do not register `sw.js` yourself. An own `public/sw.js` moves into this file, subscriptions stay. |
+| 10 | `index.html` that the server changes per user: send a neutral one when `Sec-Fetch-Mode` is `cors` (the request of the worker), as one page is kept for everybody. |
+| 11 | Public pages: `start: 'manual'` loads nothing onto the device before `startPwa()` of `@moostjs/vite/client`; call it at each start with a signed-in user. |
+| 12 | The app opens without the server, so its first request can fail: show "You are offline" with "Try again", not the sign-in form. |
+| 13 | Dev (`vite`): off (with `worker` only the app's part runs), and a worker of an earlier build on the same port is removed. Test with `vite build` + `node dist/server/server.js`; other hosts than `localhost` need HTTPS. |
 
 ## Key imports
 

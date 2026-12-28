@@ -313,7 +313,19 @@ export function watchBuild(options: TWatchBuildOptions): () => void {
 interface TInstallEvent {
   prompt(): Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
-type TInstallWindow = Window & { __moostInstall?: TInstallEvent }
+type TInstallWindow = Window & { __moostInstall?: TInstallEvent; __moostStart?: boolean }
+
+/**
+ * Loads the app onto this device, for the option `pwa` with `start: 'manual'`: call it once the
+ * visitor has become a user, after the sign-in for example. More calls, and calls on a device that
+ * has the app already, do nothing.
+ */
+export function startPwa(): void {
+  if (typeof window !== 'undefined') {
+    ;(window as TInstallWindow).__moostStart = true // the script of the page may come later
+    window.dispatchEvent(new Event('moost:start'))
+  }
+}
 
 /**
  * For an "Install" button of your own (with the option `pwa`). Calls `callback` once the browser

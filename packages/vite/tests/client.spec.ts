@@ -20,6 +20,7 @@ const FILE_URL = 'https://app.test/moost-build.json'
 let watchBuild: typeof import('../src/client').watchBuild
 let checkBuild: typeof import('../src/client').checkBuild
 let onInstallable: typeof import('../src/client').onInstallable
+let startPwa: typeof import('../src/client').startPwa
 let server: { id: string; fail?: 'network' | 'status' | 'json' }
 let doc: EventTarget & { visibilityState: string; baseURI: string; querySelector: Function }
 let win: EventTarget & { location: { reload: ReturnType<typeof vi.fn> } }
@@ -50,7 +51,7 @@ async function page(
   vi.stubGlobal('document', doc)
   vi.stubGlobal('window', win)
   vi.resetModules()
-  ;({ watchBuild, checkBuild, onInstallable } = await import('../src/client'))
+  ;({ watchBuild, checkBuild, onInstallable, startPwa } = await import('../src/client'))
 }
 
 beforeEach(async () => {
@@ -656,6 +657,14 @@ describe('with the option pwa: a reload shows what is on the device', () => {
     expect(await checkBuild()).toEqual({ current: A, latest: B })
     expect(own.registration.update).not.toHaveBeenCalled()
   })
+})
+
+it('startPwa tells the script of the page, also one that comes later', () => {
+  const heard = vi.fn()
+  win.addEventListener('moost:start', heard)
+  startPwa()
+  expect(heard).toHaveBeenCalledTimes(1)
+  expect(win).toMatchObject({ __moostStart: true })
 })
 
 describe('onInstallable', () => {
