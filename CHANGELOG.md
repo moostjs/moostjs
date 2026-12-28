@@ -1,3 +1,17 @@
+## [0.7.47](https://github.com/moostjs/moostjs/compare/v0.7.46...v0.7.47) (2026-12-28)
+
+
+### Bug Fixes
+
+* **moost:** the headline of an error is its first reason in the language of the request ([fa94c66](https://github.com/moostjs/moostjs/commit/fa94c669dd8ddc9662cf300a278f8cf80e16d5d2))
+
+
+### Features
+
+* **vite:** option preload links the app of a small start script ([4cf504c](https://github.com/moostjs/moostjs/commit/4cf504c7eb1acebc8d590ebb5f8282d7de4e9fdb))
+
+
+
 ## [0.7.46](https://github.com/moostjs/moostjs/compare/v0.7.45...v0.7.46) (2026-12-28)
 
 
