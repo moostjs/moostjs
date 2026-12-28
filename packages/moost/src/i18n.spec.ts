@@ -591,7 +591,7 @@ describe('translateErrorBody()', () => {
     setTranslator({ en: {}, de })
     const coded = { statusCode: 404, message: 'Not found: 7', code: 'NOT_FOUND', params: { id: 7 } }
     expect(withCtx('de', (ctx) => translateErrorBody(coded, ctx)).message).toBe('Nicht gefunden: 7')
-    // with errors too: the code wins over the first-entry rule (a DbError envelope)
+    // with errors too, when the first one has no translation (a DbError envelope)
     const db = {
       statusCode: 409,
       message: 'Unique violation',
@@ -601,6 +601,59 @@ describe('translateErrorBody()', () => {
     expect(withCtx('de', (ctx) => translateErrorBody(db, ctx)).message).toBe('Konflikt')
     const unknown = { statusCode: 409, message: 'Exact {x} text', code: 'NOPE', params: { x: 1 } }
     expect(withCtx('de', (ctx) => translateErrorBody(unknown, ctx)).message).toBe('Exact {x} text')
+  })
+
+  it('a coded top message that repeats the first entry is translated like it', () => {
+    const conflict = (path: string, message: string, top = message) => ({
+      statusCode: 409,
+      message: top,
+      code: 'CONFLICT',
+      errors: [{ path, message, code: 'UNIQUE' }],
+    })
+    const top = (body: Parameters<typeof translateErrorBody>[0]) =>
+      withCtx('de', (ctx) => translateErrorBody(body, ctx)).message
+    const taken = conflict('email', 'Value must be unique')
+
+    setTranslator({ en: {}, de: { ...de, UNIQUE: 'Wert ist vergeben' } })
+    expect(top(taken)).toBe('Wert ist vergeben')
+    expect(top(conflict('email', 'Taken', 'email: Taken'))).toBe('email: Wert ist vergeben')
+    expect(top(conflict('email', 'Taken', 'Another text'))).toBe('Konflikt')
+
+    // a translation that reads as the source text is one
+    setTranslator({ en: {}, de: { ...de, UNIQUE: 'Value must be unique' } })
+    expect(top(taken)).toBe('Value must be unique')
+  })
+
+  it('a top message whose first entry has no translation: by the code, by the text, or without the prefix', () => {
+    const body = (message: string, code?: string) => ({
+      statusCode: 400,
+      message,
+      code,
+      errors: [{ path: 'id', message: 'Order not found', code: 'NO_ORDER' }],
+    })
+    const top = (value: ReturnType<typeof body>) =>
+      withCtx('de', (ctx) => translateErrorBody(value, ctx)).message
+    setTranslator({ en: {}, de: { ...de, 'Order not found': 'Bestellung fehlt' } })
+    expect(top(body('Order not found'))).toBe('Bestellung fehlt')
+    expect(top(body('id: Order not found', 'CONFLICT'))).toBe('Konflikt')
+    setTranslator({ en: {}, de }, { pathPrefix: false })
+    expect(top(body('id: Order not found', 'NO_ORDER'))).toBe('Order not found')
+    setTranslator({ en: {}, de })
+    expect(top(body('id: Order not found', 'NO_ORDER'))).toBe('id: Order not found')
+  })
+
+  it('a text of the app at the top is never replaced by the text of the code', () => {
+    const own = (message: string) => ({
+      statusCode: 400,
+      message,
+      code: 'CONFLICT',
+      errors: [{ path: 'name', message, code: 'UNIQUE', custom: true }],
+    })
+    setTranslator({ en: {}, de: { ...de, UNIQUE: 'Wert ist vergeben' } })
+    const top = (message: string) =>
+      withCtx('de', (ctx) => translateErrorBody(own(message), ctx)).message
+    expect(top('Name is reserved')).toBe('Name ist reserviert')
+    expect(top('Schon fertig übersetzt')).toBe('Schon fertig übersetzt')
   })
 
   it('an uncoded top message that is not the first entry is translated as text', () => {
@@ -692,8 +745,8 @@ describe('translateErrorBody()', () => {
     expect(withCtx('de', (ctx) => translateErrorBody(other, ctx)).message).toBe(
       'Expected minimum length of 3 characters',
     )
-    // only the first-entry rule: a coded or unrelated top message is unaffected
-    const coded = { ...body, code: 'CONFLICT' }
+    // only the first-entry rule: another top message is unaffected
+    const coded = { ...body, message: 'Conflict', code: 'CONFLICT' }
     expect(withCtx('de', (ctx) => translateErrorBody(coded, ctx)).message).toBe('Konflikt')
     // the option belongs to its setTranslator call
     setTranslator({ en: {}, de })

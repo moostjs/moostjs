@@ -405,9 +405,10 @@ interface TErrorEntry {
  * - each entry of `errors` (and of its entries' `details`): by its `code` (unless `custom`),
  *   else by its message text, its English `message` being the fallback; the translator gets the
  *   entry's `path`, `code` and `custom` ({@link TTranslateContext});
- * - the top `message`: by `code` when the body has one (the translator gets that `code`); else,
- *   when it is the first entry's message (`path: message`), the first entry's translation
- *   (`path: ` dropped with `setTranslator(t, { pathPrefix: false })`); else by its text.
+ * - the top `message`: when it repeats the first entry (`message`, or `path: message`), the first
+ *   entry's translation (`path: ` dropped with `setTranslator(t, { pathPrefix: false })`); else,
+ *   and when that entry has no translation and is not `custom`, by the body's `code` if there is
+ *   one (the translator gets that `code`); else by its text.
  *
  * `MoostHttp` applies it to every error body when it creates the HTTP app.
  */
@@ -422,22 +423,29 @@ export function translateErrorBody<
   }
   // (no memo key: an error body is never memoized, so the translator may word it per path)
   const base = translateContext(event, locale, readScope(event))
-  const t: TEntryTranslateFn = (id, params, fallback, entry) =>
-    callTranslator(translate, id, params, entry ? entryContext(base, entry) : base) ??
-    untranslated(id, params, fallback)
+  const code = typeof body.code === 'string' ? body.code : ''
   const source: unknown[] | undefined = Array.isArray(body.errors) ? body.errors : undefined
+  const first = source && isEntry(source[0]) ? source[0] : undefined
+  let isFirstTranslated = first?.custom === true // (the app's own text needs no translation)
+  const t: TEntryTranslateFn = (id, params, fallback, entry) => {
+    const text = callTranslator(translate, id, params, entry ? entryContext(base, entry) : base)
+    if (entry && entry === first && text !== undefined) {
+      isFirstTranslated = true
+    }
+    return text ?? untranslated(id, params, fallback)
+  }
   const errors = source && translateEntries(source, t)
-  let message: string
-  if (typeof body.code === 'string' && body.code) {
-    message =
-      callTranslator(translate, body.code, body.params, { ...base, code: body.code }) ??
-      untranslated(body.code, body.params, body.message)
-  } else if (source && errors && isEntry(source[0]) && body.message === topMessage(source[0])) {
+  const isPrefixed = first !== undefined && body.message === topMessage(first)
+  const repeatsFirst = isPrefixed || (first !== undefined && body.message === first.message)
+  let { message } = body
+  if (repeatsFirst) {
     // (translateEntries keeps an entry an entry)
-    const first = errors[0] as TErrorEntry
-    message = state.noPathPrefix === translate ? first.message : topMessage(first)
-  } else {
-    message = t(body.message, body.params, body.message)
+    const out = (errors as TErrorEntry[])[0]
+    message = isPrefixed && state.noPathPrefix !== translate ? topMessage(out) : out.message
+  }
+  if (!repeatsFirst || !isFirstTranslated) {
+    const ownBase = code ? { ...base, code } : base
+    message = callTranslator(translate, code || body.message, body.params, ownBase) ?? message
   }
   return errors ? { ...body, message, errors } : { ...body, message }
 }
