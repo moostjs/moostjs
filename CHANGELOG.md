@@ -1,3 +1,12 @@
+## [0.7.46](https://github.com/moostjs/moostjs/compare/v0.7.45...v0.7.46) (2026-12-28)
+
+
+### Features
+
+* **vite:** pwa takes the app's part of the service worker, and starts by hand ([58c6c49](https://github.com/moostjs/moostjs/commit/58c6c4941d076fd2ee0b918762b0fa7eb483d759))
+
+
+
 ## [0.7.45](https://github.com/moostjs/moostjs/compare/v0.7.44...v0.7.45) (2026-12-27)
 
 
