@@ -31,7 +31,7 @@ router.afterEach(() => {
 
 `vite build` gives every build an id and writes it into the page and into a small file, `/moost-build.json`. `watchBuild()` compares the two and calls `onNewBuild` when the server has another build. Here the app then waits for the next page change, because nobody loses anything at that moment. The visitor lands on the page that they asked for, in the new release.
 
-To switch at once, call `reload()` inside `onNewBuild`. Do that only when nothing on the page can be lost, such as a half-filled form.
+To switch at once, call `reload()` inside `onNewBuild`. Do that only when nothing on the page can be lost, such as a half-filled form, a save that is still running, or the way back from a sign-in at another company.
 
 ## When it checks
 
