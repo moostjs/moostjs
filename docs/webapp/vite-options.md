@@ -46,6 +46,7 @@ These need `middleware: true`.
 | `precompress` | `true` | write compressed copies of the files. `false`, or [an object](#precompress) |
 | `cacheControl` | `true` | send `Cache-Control` for files and pages. `false`, or [an object](#cachecontrol) |
 | `pwa` | none | an [app that people can install](./pwa) and that opens without a network. An object: [its options](./pwa#options) |
+| `preload` | none | `string[]`: files that a small start script loads with `import()`, to [load them earlier](./assets#load-the-app-earlier). Not with `ssrEntry` |
 | `ssrExternal` | none | `string[]`: packages to [keep out](./bundling#keep-a-package-out) of `dist/server`, added to `ssr.external` |
 | `ssrEntry` | none | the file with [`render`](./ssr-render). Without it, pages are not rendered on the server |
 | `ssrFetchForwarding` | `true` | `fetch` calls during rendering act [for the visitor](./ssr-data#the-signed-in-user) |

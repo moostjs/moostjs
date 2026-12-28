@@ -18,7 +18,7 @@ import {
   loadAdapterVirtualModule,
 } from './adapter-detector'
 import { buildIdPlugin } from './build-id'
-import { chunkLinksPlugin } from './chunk-links'
+import { chunkLinksPlugin, preloadPlugin } from './chunk-links'
 import { captureMoostInit, patchMoostHandlerLogging } from './moost-logging'
 import { EJECT_ALL, mergeCleanup, moostRestartCleanup, VITE_ID_KEY } from './restart-cleanup'
 import type { TRestartCleanup } from './restart-cleanup'
@@ -237,6 +237,13 @@ export interface TMoostViteDevOptions {
    * Needs `middleware: true` and `prefix`, and works without `ssrEntry` only.
    */
   pwa?: TPwaOptions | TPwaRemove
+  /**
+   * Middleware mode, `vite build`: files that a small start script loads with `import()`, such as
+   * `['/src/app.ts']`. The built page links their chunks, what these import and their styles, so
+   * the browser gets them beside the start script and not after it. Works without `ssrEntry`
+   * only: a rendered page links the files it needs by itself.
+   */
+  preload?: string[]
   /**
    * HTML placeholder for SSR-rendered content.
    * Default: `'<!--ssr-outlet-->'`
@@ -485,6 +492,11 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
       prefix: prefixes,
       ssrEntry: options.ssrEntry,
     })
+  if (options.preload && options.ssrEntry) {
+    throw new Error(
+      `[${PLUGIN_NAME}] preload: works without \`ssrEntry\` only: a rendered page links the files it needs by itself.`,
+    )
+  }
   /** The API mounts of the dev server: `createSSRServer()` puts its overrides here. */
   const devMounts: TDevMounts = { prefixes, prefixFallthrough: options.prefixFallthrough === true }
 
@@ -1383,6 +1395,7 @@ export function moostVite(options: TMoostViteDevOptions): PluginOption {
     headersPlugin,
     options.middleware ? buildIdPlugin() : null,
     options.middleware && options.ssrEntry ? chunkLinksPlugin() : null,
+    options.middleware && options.preload ? preloadPlugin(options.preload) : null,
     ...(pwa?.plugins ?? []),
   ]
 }

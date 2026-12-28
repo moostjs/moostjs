@@ -48,6 +48,31 @@ A `cache-control` header that your middleware, the [`headers` option](./producti
 Files in there keep their name, but are sent as if they never change. A visitor who has the old version keeps it for a year. Put such files into another folder of `public/`.
 :::
 
+## Load the app earlier
+
+Some pages begin with a very small script that shows something at once and then loads the app:
+
+```ts
+// src/entry-client.ts
+showFrame() // a function of yours
+void import('./app')
+```
+
+The browser learns about the files of the app only when this script runs, which costs one more trip to the server. Name the file in `preload`, and the browser loads both at the same time:
+
+```ts
+moostVite({
+  entry: '/src/main.ts',
+  middleware: true,
+  prefix: '/api',
+  preload: ['/src/app.ts'],
+})
+```
+
+The build adds links to `index.html` for this file, for what it imports, and for its styles. The app still starts when your script says so. A file that no page loads stops the build.
+
+Name only what every visitor needs. With [`ssrEntry`](./ssr) the option is not allowed: a rendered page links the files it needs by itself.
+
 ## Change it when the server starts
 
 The settings are fixed by the build. In a [server file of your own](./production-server#custom-server-entry) you can still change them:
